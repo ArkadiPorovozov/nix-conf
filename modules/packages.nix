@@ -1,0 +1,30 @@
+{
+  pkgs,
+  ...
+}:
+{
+  environment.systemPackages = with pkgs; [
+    git
+    curl
+    wget
+    firefox
+    kitty
+    btop
+    fastfetch
+    wl-clipboard
+    grim
+    slurp
+    pavucontrol
+    networkmanagerapplet
+    polkit_gnome
+    adwaita-icon-theme
+    papirus-icon-theme
+    xdg-utils
+    xdg-user-dirs
+    unzip
+    zip
+    p7zip
+    brightnessctl
+    playerctl
+  ];
+}

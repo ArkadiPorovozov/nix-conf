@@ -1,0 +1,146 @@
+# nixos-config
+
+NixOS 26.11 + Hyprland + [Noctalia](https://noctalia.dev) + NVIDIA, одной командой.
+Рассчитан на **уже установленную** NixOS (UEFI, systemd-boot, dual-boot с Windows).
+
+## Что внутри
+
+| Путь | Что это |
+|---|---|
+| `flake.nix` | входная точка, `nixosConfigurations.nixos` |
+| `hosts/nixos/default.nix` | хост: hostname, юзер, загрузчик, nix, локаль |
+| `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
+| `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
+| `modules/desktop.nix` | Hyprland, pipewire, greetd/tuigreet, bluetooth, шрифты |
+| `modules/noctalia.nix` | пакет Noctalia |
+| `modules/packages.nix` | системные пакеты |
+| `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk |
+| `home/eblan/hyprland.nix` | конфиг Hyprland + автозапуск Noctalia |
+| `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
+
+## 1. Подготовка репозитория
+
+```bash
+cd nixos-config
+git init -b main
+git add .
+git commit -m "initial"
+git remote add origin git@github.com:ТВОЙ_НИК/nixos-config.git
+git push -u origin main
+```
+
+Потом поменяй ник в двух местах:
+
+* `install.sh` → `REPO="ТВОЙ_НИК/nixos-config"`
+* этот README (ссылки ниже) — по желанию
+
+Репозиторий должен быть **публичным**, иначе установщик не сможет его скачать.
+
+## 2. Установка NixOS
+
+Ставь обычный ISO 26.11 (графический или minimal) и проследи за тремя вещами:
+
+* пользователь — **eblan** (иначе поправь `hosts/nixos/default.nix` и `home/eblan/default.nix`);
+* hostname — **nixos** (не критично, поменяешь в конфиге);
+* загрузчик — **systemd-boot**, Secure Boot **выключен** (иначе NVIDIA не заведётся);
+* диск — свободное место рядом с Windows, ESP не форматировать заново.
+
+Windows: выключи «Быстрый запуск» (Fast Startup), иначе разделы будут в грязном состоянии.
+
+## 3. Установка конфига одной командой
+
+После первого входа в установленную систему:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ТВОЙ_НИК/nixos-config/main/install.sh | bash
+```
+
+Альтернатива без curl-пайпа:
+
+```bash
+nix --extra-experimental-features "nix-command flakes" run github:ТВОЙ_НИК/nixos-config#install
+```
+
+Скрипт:
+
+1. скачивает репозиторий в `~/nixos-config`;
+2. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
+3. делает `nixos-rebuild switch --flake ~/nixos-config#nixos`.
+
+Первый билд долгий (NVIDIA, Hyprland, Noctalia). Потом — ребут.
+
+## 4. После ребута
+
+* В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
+* Должен подняться Hyprland, сверху — бар Noctalia.
+* `SUPER + Return` — kitty.
+
+При первом запуске Noctalia покажет мастер настройки (тема, обои, раскладка) —
+это нормально, настройки сохранятся в `~/.config/noctalia` и
+`~/.local/state/noctalia`.
+
+Основные бинды:
+
+| Клавиши | Действие |
+|---|---|
+| `SUPER + Return` | терминал |
+| `SUPER + Q` | закрыть окно |
+| `SUPER + F` | fullscreen |
+| `SUPER + D` | лаунчер Noctalia |
+| `SUPER + S` | control center |
+| `SUPER + C` | история буфера обмена |
+| `SUPER + Esc` | заблокировать |
+| `SUPER + Shift + E` | меню выхода |
+| `Print` | скриншот области |
+| `SUPER + 1..0` | рабочие столы |
+| `SUPER + Shift + 1..0` | перенести окно на стол |
+| `SUPER + ЛКМ/ПКМ` | таскать/ресайзить |
+| `Alt + Shift` | переключение ru/en |
+
+## 5. Обновление конфига
+
+Меняешь файлы в репозитории, пушишь, потом на машине:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ТВОЙ_НИК/nixos-config/main/install.sh | bash
+```
+
+или локально, если правил прямо в `~/nixos-config`:
+
+```bash
+rebuild          # алиас из home-manager
+```
+
+## 6. Откат
+
+* В меню systemd-boot выбери предыдущую генерацию.
+* Или из работающей системы: `rollback` (алиас) / `sudo nixos-rebuild switch --rollback`.
+
+## Частые правки
+
+**GRUB вместо systemd-boot** — замени блок `boot.loader` в `hosts/nixos/default.nix`:
+
+```nix
+boot.loader = {
+  grub = {
+    enable = true;
+    efiSupport = true;
+    device = "nodev";
+    useOSProber = true;
+  };
+  efi.canTouchEfiVariables = true;
+  timeout = 5;
+};
+```
+
+**Другая видеокарта** — убери `modules/nvidia.nix` из импортов и поставь
+`hardware.graphics.enable = true;` в `desktop.nix`.
+
+**Ноутбук** — в `modules/nvidia.nix` поставь `powerManagement.enable = true;`.
+
+**Другой ник** — `users.users.<ник>` в хосте и `home.username`/`homeDirectory`
+в `home/<ник>/default.nix`, плюс `home-manager.users.<ник>` в `flake.nix`.
+
+**Noctalia** настраивается в рантайме, конфиг лежит в `~/.config/noctalia/`
+(TOML) и создаётся при первом запуске. Хочешь держать его в git — добавь
+`xdg.configFile` в `home/eblan/default.nix`.

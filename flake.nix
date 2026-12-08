@@ -1,0 +1,59 @@
+{
+  description = "eblan's NixOS + Hyprland + Noctalia flake";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+
+    home-manager = {
+      url = "github:nix-community/home-manager/release-26.11";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    {
+      self,
+      nixpkgs,
+      home-manager,
+      ...
+    }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+
+      # `nix run .#install` / `curl ... | bash` -> один и тот же скрипт
+      installer = pkgs.writeShellScriptBin "install" (
+        ''
+          export FLAKE_SRC=${self}
+        ''
+        + builtins.readFile ./install.sh
+      );
+
+      installApp = {
+        type = "app";
+        program = "${installer}/bin/install";
+      };
+    in
+    {
+      nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [
+          ./hosts/nixos
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "bak";
+            home-manager.users.eblan = import ./home/eblan;
+          }
+        ];
+      };
+
+      apps.${system} = {
+        install = installApp;
+        default = installApp;
+      };
+
+      formatter.${system} = pkgs.nixfmt-rfc-style;
+    };
+}

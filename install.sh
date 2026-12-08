@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Установка/обновление этого конфига на уже установленной NixOS.
+# Запускать обычным пользователем. Использование:
+#   curl -fsSL https://raw.githubusercontent.com/<user>/nixos-config/main/install.sh | bash
+# или:
+#   nix run github:<user>/nixos-config#install
+set -euo pipefail
+
+# запуск через `curl | bash`: не даём sudo читать скрипт из stdin
+exec </dev/null
+
+# >>> поменяй на свой репозиторий <<<
+REPO="${REPO:-eblan/nixos-config}"
+BRANCH="${BRANCH:-main}"
+
+DEST="${DEST:-$HOME/nixos-config}"
+SRC="${FLAKE_SRC:-}"
+
+log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -ne 0 ] || die "Запусти как обычный пользователь, не через sudo."
+
+# Если запускаем из скачанного tarball'а или из nix run — SRC уже задан,
+# иначе качаем репозиторий с GitHub.
+if [ -z "$SRC" ]; then
+  if [ -f "./flake.nix" ]; then
+    SRC="$PWD"
+  else
+    command -v curl >/dev/null || die "Нужен curl."
+    command -v tar >/dev/null || die "Нужен tar."
+    SRC="$(mktemp -d)"
+    log "Качаю $REPO@$BRANCH"
+    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
+      | tar -xz -C "$SRC" --strip-components=1
+  fi
+fi
+
+[ -f "$SRC/flake.nix" ] || die "В $SRC нет flake.nix"
+
+if [ "$SRC" != "$DEST" ]; then
+  log "Копирую конфиг в $DEST"
+  mkdir -p "$DEST"
+  cp -a "$SRC"/. "$DEST"/
+  chmod -R u+w "$DEST"
+  # чтобы flake не игнорировал hardware-configuration.nix как untracked
+  rm -rf "$DEST/.git"
+fi
+
+HW="$DEST/hosts/nixos/hardware-configuration.nix"
+
+if [ -f /etc/nixos/hardware-configuration.nix ]; then
+  log "Беру железо из /etc/nixos/hardware-configuration.nix"
+  install -m 0644 /etc/nixos/hardware-configuration.nix "$HW"
+else
+  log "Генерирую hardware-configuration.nix"
+  sudo nixos-generate-config --show-hardware-config > "$HW"
+fi
+
+log "Запрашиваю sudo..."
+sudo -v
+
+log "Собираю и переключаю систему (первый раз это долго)"
+sudo nixos-rebuild switch --flake "$DEST#nixos" \
+  --extra-experimental-features "nix-command flakes"
+
+log "Готово. Конфиг лежит в $DEST"
+log "Перезагрузись, залогинься под eblan — и должен подняться Hyprland + Noctalia."
