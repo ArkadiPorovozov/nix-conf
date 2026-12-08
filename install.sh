@@ -65,4 +65,4 @@ sudo nixos-rebuild switch --flake "$DEST#nixos" \
   --extra-experimental-features "nix-command flakes"
 
 log "Готово. Конфиг лежит в $DEST"
-log "Перезагрузись, залогинься под eblan — и должен подняться Hyprland + Noctalia."
+log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."

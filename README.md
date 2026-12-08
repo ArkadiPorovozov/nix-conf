@@ -1,6 +1,6 @@
 # nixos-config
 
-NixOS 26.11 + Hyprland + [Noctalia](https://noctalia.dev) + NVIDIA, одной командой.
+NixOS 26.11 + Niri + [Noctalia](https://noctalia.dev) + NVIDIA, одной командой.
 Рассчитан на **уже установленную** NixOS (UEFI, systemd-boot, dual-boot с Windows).
 
 ## Что внутри
@@ -11,11 +11,11 @@ NixOS 26.11 + Hyprland + [Noctalia](https://noctalia.dev) + NVIDIA, одной �
 | `hosts/nixos/default.nix` | хост: hostname, юзер, загрузчик, nix, локаль |
 | `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
 | `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
-| `modules/desktop.nix` | Hyprland, pipewire, greetd/tuigreet, bluetooth, шрифты |
+| `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk |
-| `home/eblan/hyprland.nix` | конфиг Hyprland + автозапуск Noctalia |
+| `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
 ## 1. Подготовка репозитория
@@ -67,13 +67,13 @@ nix --extra-experimental-features "nix-command flakes" run github:ТВОЙ_НИ�
 2. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
 3. делает `nixos-rebuild switch --flake ~/nixos-config#nixos`.
 
-Первый билд долгий (NVIDIA, Hyprland, Noctalia). Потом — ребут.
+Первый билд долгий (NVIDIA, Niri, Noctalia). Потом — ребут.
 
 ## 4. После ребута
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
-* Должен подняться Hyprland, сверху — бар Noctalia.
-* `SUPER + Return` — kitty.
+* Должен подняться Niri, сверху — бар Noctalia.
+* `Mod + Return` — kitty. `Mod` — это Super (Win).
 
 При первом запуске Noctalia покажет мастер настройки (тема, обои, раскладка) —
 это нормально, настройки сохранятся в `~/.config/noctalia` и
@@ -83,18 +83,20 @@ nix --extra-experimental-features "nix-command flakes" run github:ТВОЙ_НИ�
 
 | Клавиши | Действие |
 |---|---|
-| `SUPER + Return` | терминал |
-| `SUPER + Q` | закрыть окно |
-| `SUPER + F` | fullscreen |
-| `SUPER + D` | лаунчер Noctalia |
-| `SUPER + S` | control center |
-| `SUPER + C` | история буфера обмена |
-| `SUPER + Esc` | заблокировать |
-| `SUPER + Shift + E` | меню выхода |
+| `Mod + Return` | терминал |
+| `Mod + Q` | закрыть окно |
+| `Mod + F` | развернуть колонку |
+| `Mod + Shift + F` | fullscreen |
+| `Mod + D` | лаунчер Noctalia |
+| `Mod + S` | control center |
+| `Mod + Shift + C` | история буфера обмена |
+| `Mod + Esc` | заблокировать |
+| `Mod + Shift + Esc` | меню выхода |
 | `Print` | скриншот области |
-| `SUPER + 1..0` | рабочие столы |
-| `SUPER + Shift + 1..0` | перенести окно на стол |
-| `SUPER + ЛКМ/ПКМ` | таскать/ресайзить |
+| `Mod + 1..9` | рабочие столы |
+| `Mod + Ctrl + 1..9` | перенести колонку на стол |
+| `Mod + U / I` | стол вниз / вверх |
+| `Mod + Shift + E` | выйти из Niri |
 | `Alt + Shift` | переключение ru/en |
 
 ## 5. Обновление конфига

@@ -5,7 +5,7 @@
   ...
 }:
 {
-  imports = [ ./hyprland.nix ];
+  imports = [ ./niri.nix ];
 
   home.username = "eblan";
   home.homeDirectory = "/home/eblan";

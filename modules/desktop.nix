@@ -5,18 +5,15 @@
   ...
 }:
 {
-  # --- Hyprland -------------------------------------------------------------
-  programs.hyprland = {
+  # --- Niri ----------------------------------------------------------------
+  programs.niri = {
     enable = true;
-    xwayland.enable = true;
+    # файловый пикер через gtk-портал, без nautilus
+    useNautilus = false;
   };
 
-  # файловые пикеры и прочее для gtk-приложений
-  xdg.portal = {
-    enable = true;
-    extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
-    config.common.default = "*";
-  };
+  # X11-приложения через xwayland-satellite (niri >= 25.08 сам его поднимает)
+  environment.systemPackages = [ pkgs.xwayland-satellite ];
 
   security.rtkit.enable = true;
 
@@ -29,12 +26,12 @@
   };
 
   # --- логин ----------------------------------------------------------------
-  # текстовый greeter, после входа поднимается Hyprland
+  # текстовый greeter, после входа поднимается niri
   services.greetd = {
     enable = true;
     settings = {
       default_session = {
-        command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --remember-user-session --cmd start-hyprland";
+        command = "${config.programs.niri.package}/bin/niri-session";
         user = "greeter";
       };
     };

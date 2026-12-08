@@ -1,5 +1,5 @@
 {
-  description = "eblan's NixOS + Hyprland + Noctalia flake";
+  description = "eblan's NixOS + Niri + Noctalia flake";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";

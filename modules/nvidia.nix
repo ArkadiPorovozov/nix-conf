@@ -41,4 +41,25 @@
     GBM_BACKEND = "nvidia-drm";
     __GLX_VENDOR_LIBRARY_NAME = "nvidia";
   };
+
+  # niri на NVIDIA: драйвер иначе копит VRAM (баг egl-wayland).
+  # Профиль ставит GLVidHeapReuseRatio=0 только для процесса niri.
+  environment.etc."nvidia/nvidia-application-profiles-rc.d/50-niri-vram.json".text = ''
+    {
+      "rules": [
+        {
+          "pattern": { "feature": "procname", "matches": "niri" },
+          "profile": "Limit Free Buffer Pool On Wayland Compositors"
+        }
+      ],
+      "profiles": [
+        {
+          "name": "Limit Free Buffer Pool On Wayland Compositors",
+          "settings": [
+            { "key": "GLVidHeapReuseRatio", "value": 0 }
+          ]
+        }
+      ]
+    }
+  '';
 }
