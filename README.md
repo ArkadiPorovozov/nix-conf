@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/ТВОЙ_НИК/nixos-config/main/i
 Альтернатива без curl-пайпа:
 
 ```bash
-nix --extra-experimental-features "nix-command flakes" run github:ТВОЙ_НИК/nixos-config#install
+NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ТВОЙ_НИК/nixos-config#install
 ```
 
 Скрипт:

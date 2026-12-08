@@ -60,9 +60,15 @@ fi
 log "Запрашиваю sudo..."
 sudo -v
 
+# Некоторые версии nixos-rebuild не понимают --extra-experimental-features,
+# поэтому включаем nix-command/flakes напрямую в конфиге nix.
+if ! grep -qs "experimental-features" /etc/nix/nix.conf; then
+  log "Включаю flakes в /etc/nix/nix.conf"
+  printf 'experimental-features = nix-command flakes\n' | sudo tee -a /etc/nix/nix.conf >/dev/null
+fi
+
 log "Собираю и переключаю систему (первый раз это долго)"
-sudo nixos-rebuild switch --flake "$DEST#nixos" \
-  --extra-experimental-features "nix-command flakes"
+sudo nixos-rebuild switch --flake "$DEST#nixos"
 
 log "Готово. Конфиг лежит в $DEST"
 log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."
