@@ -10,7 +10,7 @@ set -euo pipefail
 exec </dev/null
 
 # >>> поменяй на свой репозиторий <<<
-REPO="${REPO:-eblan/nixos-config}"
+REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 DEST="${DEST:-$HOME/nixos-config}"

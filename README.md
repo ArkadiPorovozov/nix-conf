@@ -25,14 +25,12 @@ cd nixos-config
 git init -b main
 git add .
 git commit -m "initial"
-git remote add origin git@github.com:ТВОЙ_НИК/nixos-config.git
+git remote add origin https://github.com/ArkadiPorovozov/nix-conf.git
 git push -u origin main
 ```
 
-Потом поменяй ник в двух местах:
-
-* `install.sh` → `REPO="ТВОЙ_НИК/nixos-config"`
-* этот README (ссылки ниже) — по желанию
+URL уже проставлен под репозиторий `ArkadiPorovozov/nix-conf`.
+Если форкаешь или переименовываешь — поменяй `REPO` в `install.sh` и ссылки ниже.
 
 Репозиторий должен быть **публичным**, иначе установщик не сможет его скачать.
 
@@ -52,13 +50,13 @@ Windows: выключи «Быстрый запуск» (Fast Startup), инач
 После первого входа в установленную систему:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ТВОЙ_НИК/nixos-config/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
 ```
 
 Альтернатива без curl-пайпа:
 
 ```bash
-NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ТВОЙ_НИК/nixos-config#install
+NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPorovozov/nix-conf#install
 ```
 
 Скрипт:
@@ -104,7 +102,7 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ТВОЙ_
 Меняешь файлы в репозитории, пушишь, потом на машине:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ТВОЙ_НИК/nixos-config/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
 ```
 
 или локально, если правил прямо в `~/nixos-config`:
