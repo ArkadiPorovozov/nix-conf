@@ -16,6 +16,17 @@ BRANCH="${BRANCH:-main}"
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
 
+# --- профиль: VM или обычное железо -----------------------------------------
+# На VM нельзя включать проприетарный NVIDIA (его там нет) — берём #vm.
+HOST="${HOST:-}"
+if [ -z "$HOST" ]; then
+  if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --quiet; then
+    HOST="vm"
+  else
+    HOST="nixos"
+  fi
+fi
+
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -74,8 +85,8 @@ if ! grep -qs "experimental-features" /etc/nix/nix.conf; then
   printf 'experimental-features = nix-command flakes\n' | sudo tee -a /etc/nix/nix.conf >/dev/null
 fi
 
-log "Собираю и переключаю систему (первый раз это долго)"
-sudo nixos-rebuild switch --flake "$DEST#nixos"
+log "Собираю и переключаю систему (профиль: $HOST, первый раз это долго)"
+sudo nixos-rebuild switch --flake "$DEST#$HOST"
 
 log "Готово. Конфиг лежит в $DEST"
 log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."

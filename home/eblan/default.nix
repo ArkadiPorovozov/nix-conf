@@ -49,12 +49,17 @@
   programs.bash = {
     enable = true;
     shellAliases = {
-      rebuild = "sudo nixos-rebuild switch --flake ~/nixos-config#nixos";
-      boot = "sudo nixos-rebuild boot --flake ~/nixos-config#nixos";
       rollback = "sudo nixos-rebuild switch --rollback";
       ll = "ls -alF";
       grep = "grep --color=auto";
     };
+    initExtra = ''
+      _nixos_host() {
+        if systemd-detect-virt --quiet 2>/dev/null; then echo vm; else echo nixos; fi
+      }
+      rebuild() { sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)"; }
+      boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
+    '';
   };
 
   programs.starship.enable = true;

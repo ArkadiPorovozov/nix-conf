@@ -33,21 +33,33 @@
         type = "app";
         program = "${installer}/bin/install";
       };
+      mkSystem =
+        extraModules:
+        nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [
+            ./hosts/nixos
+            home-manager.nixosModules.home-manager
+            {
+              home-manager.useGlobalPkgs = true;
+              home-manager.useUserPackages = true;
+              home-manager.backupFileExtension = "bak";
+              home-manager.users.eblan = import ./home/eblan;
+            }
+          ]
+          ++ extraModules;
+        };
     in
     {
-      nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [
-          ./hosts/nixos
-          home-manager.nixosModules.home-manager
-          {
-            home-manager.useGlobalPkgs = true;
-            home-manager.useUserPackages = true;
-            home-manager.backupFileExtension = "bak";
-            home-manager.users.eblan = import ./home/eblan;
-          }
-        ];
-      };
+      # обычная машина с NVIDIA
+      nixosConfigurations.nixos = mkSystem [ ];
+
+      # VM / железо без NVIDIA (virtio-gpu, vmwgfx, Intel/AMD)
+      nixosConfigurations.vm = mkSystem [
+        {
+          my.nvidia.enable = false;
+        }
+      ];
 
       apps.${system} = {
         install = installApp;
