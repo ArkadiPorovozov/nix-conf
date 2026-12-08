@@ -63,6 +63,19 @@
 
     prefer-no-csd
 
+    // Окно настроек Noctalia — плавающее, а не колонкой
+    window-rule {
+        match app-id="dev.noctalia.Noctalia"
+        open-floating true
+        default-column-width { fixed 1080; }
+        default-window-height { fixed 920; }
+    }
+
+    // Нужен Noctalia для активации окон и действий из уведомлений
+    debug {
+        honor-xdg-activation-with-invalid-serial
+    }
+
     binds {
         Mod+Shift+Slash { show-hotkey-overlay; }
 
@@ -73,6 +86,7 @@
         // --- Noctalia ---
         Mod+D { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
         Mod+S { spawn "noctalia" "msg" "panel-toggle" "control-center"; }
+        Mod+Shift+Comma { spawn "noctalia" "msg" "settings-toggle"; }
         Mod+Shift+C { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
         Mod+Escape { spawn "noctalia" "msg" "session" "lock"; }
         Mod+Shift+Escape { spawn "noctalia" "msg" "panel-toggle" "session"; }

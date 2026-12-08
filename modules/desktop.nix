@@ -26,12 +26,14 @@
   };
 
   # --- логин ----------------------------------------------------------------
-  # текстовый greeter, после входа поднимается niri
+  # tuigreet спрашивает логин/пароль, затем от имени пользователя запускает
+  # niri-session. Нельзя запускать niri-session напрямую от greeter —
+  # тогда сессия открывается под системным пользователем greeter.
   services.greetd = {
     enable = true;
     settings = {
       default_session = {
-        command = "${config.programs.niri.package}/bin/niri-session";
+        command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --remember-user-session --cmd ${config.programs.niri.package}/bin/niri-session";
         user = "greeter";
       };
     };

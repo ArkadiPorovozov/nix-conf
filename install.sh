@@ -57,6 +57,13 @@ else
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
+# Если конфиг — git-клон, flake увидит только отслеживаемые файлы,
+# поэтому добавляем hardware-configuration.nix и правки в индекс.
+if [ -d "$DEST/.git" ]; then
+  log "Индексирую изменения для flake"
+  git -C "$DEST" add -A
+fi
+
 log "Запрашиваю sudo..."
 sudo -v
 
