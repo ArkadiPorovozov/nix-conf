@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
 # Установка/обновление этого конфига на уже установленной NixOS.
 # Запускать обычным пользователем. Использование:
-#   curl -fsSL https://raw.githubusercontent.com/<user>/nixos-config/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
 # или:
-#   nix run github:<user>/nixos-config#install
+#   nix run github:ArkadiPorovozov/nix-conf#install
 set -euo pipefail
-
-# запуск через `curl | bash`: не даём sudo читать скрипт из stdin
-exec </dev/null
 
 # >>> поменяй на свой репозиторий <<<
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
