@@ -2,7 +2,6 @@
   config,
   pkgs,
   lib,
-  pixora-icons,
   ...
 }:
 let
@@ -20,15 +19,23 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Пиксельная тема иконок Pixora: ставим три варианта в share/icons и
-  # добавляем Adwaita в Inherits, чтобы ничего не пропадало.
+  # Пиксельная тема иконок Pixora. Тарболл пиннут по коммиту и sha256 —
+  # никаких обращений к GitHub API (он режет по лимиту без токена).
+  pixoraSrc = pkgs.fetchurl {
+    url = "https://codeload.github.com/tsora1603/pixora-icons/tar.gz/4b3ba3616e128a893730d85dcbf0227f61699d0c";
+    sha256 = "sha256-sbFdiKYygnxthS9iCGe0ZG02pSv9xBKXiFm3TWR60Pc=";
+  };
+
+  # Ставим три варианта в share/icons, в Inherits дописан Adwaita, чтобы
+  # иконок, которых нет в Pixora, не пропадали.
   pixora = pkgs.runCommand "pixora-icons" {
-    nativeBuildInputs = [ pkgs.gtk3 ];
+    nativeBuildInputs = [ pkgs.gtk3 pkgs.gnutar pkgs.gzip ];
   } ''
+    tar -xzf ${pixoraSrc}
     mkdir -p $out/share/icons
-    cp -a ${pixora-icons}/pixora $out/share/icons/pixora
-    cp -a ${pixora-icons}/pixora-dark $out/share/icons/pixora-dark
-    cp -a ${pixora-icons}/pixora-accent $out/share/icons/pixora-accent
+    for t in pixora pixora-dark pixora-accent; do
+      cp -a pixora-icons-*/$t $out/share/icons/$t
+    done
     chmod -R u+w $out/share/icons
     sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora/index.theme
     sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora-dark/index.theme

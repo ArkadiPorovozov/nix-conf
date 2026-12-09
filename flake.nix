@@ -14,12 +14,6 @@
       url = "github:Gerg-L/spicetify-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # Пиксельная тема иконок Pixora (16-bit, CC-BY-4.0).
-    pixora-icons = {
-      url = "github:tsora1603/pixora-icons";
-      flake = false;
-    };
   };
 
   outputs =
@@ -28,7 +22,6 @@
       nixpkgs,
       home-manager,
       spicetify-nix,
-      pixora-icons,
       ...
     }:
     let
@@ -59,7 +52,6 @@
               home-manager.useUserPackages = true;
               home-manager.backupFileExtension = "bak";
               home-manager.sharedModules = [ spicetify-nix.homeManagerModules.default ];
-              home-manager.extraSpecialArgs = { inherit pixora-icons; };
               home-manager.users.eblan = import ./home/eblan;
             }
           ]
