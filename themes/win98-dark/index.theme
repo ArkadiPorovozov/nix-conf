@@ -8,5 +8,5 @@ Encoding=UTF-8
 GtkTheme=Win98Dark
 MetacityTheme=Win98Dark
 IconTheme=Chicago95
-CursorTheme=Chicago95
+CursorTheme=Chicago95-Cursors
 ButtonLayout=menu:minimize,maximize,close

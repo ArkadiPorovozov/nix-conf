@@ -13,9 +13,10 @@ let
 
   # Пиксельные курсоры из Chicago95 (в самом пакете они не ставятся).
   # В теге v3.0.1 папка называется с пробелами, поэтому берём по маске.
+  # Имя Chicago95-Cursors, чтобы не пересекаться с иконками Chicago95.
   win98Cursors = pkgs.runCommand "chicago95-cursors" { } ''
     mkdir -p $out/share/icons
-    cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95
+    cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 in
 {
@@ -217,7 +218,7 @@ in
 
   home.pointerCursor = {
     enable = true;
-    name = "Chicago95";
+    name = "Chicago95-Cursors";
     package = win98Cursors;
     size = 24;
     gtk.enable = true;
