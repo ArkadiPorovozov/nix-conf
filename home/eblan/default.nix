@@ -96,27 +96,27 @@ in
       cursor_shape = "block";
       tab_bar_style = "separator";
       tab_bar_edge = "top";
-      # тёмная палитра в духе Win98
-      foreground = "#d8d8d8";
-      background = "#0c0c0c";
+      # только чёрный / красный / синий / белый
+      foreground = "#ffffff";
+      background = "#000000";
       selection_foreground = "#ffffff";
-      selection_background = "#0a246a";
-      cursor = "#d8d8d8";
-      color0 = "#1b1b1b";
+      selection_background = "#0000aa";
+      cursor = "#ffffff";
+      color0 = "#000000";
       color8 = "#555555";
-      color1 = "#b04a4a";
-      color9 = "#d06a6a";
-      color2 = "#4a8a4a";
-      color10 = "#6bb36b";
-      color3 = "#b08a3a";
-      color11 = "#d0ab5a";
-      color4 = "#3a6ea5";
-      color12 = "#5a8fd0";
-      color5 = "#8a5a9a";
-      color13 = "#b07ac0";
-      color6 = "#3a8a8a";
-      color14 = "#5ab0b0";
-      color7 = "#c0c0c0";
+      color1 = "#aa0000";
+      color9 = "#ff5555";
+      color2 = "#0000aa";
+      color10 = "#5555ff";
+      color3 = "#ffffff";
+      color11 = "#ffffff";
+      color4 = "#0000aa";
+      color12 = "#5555ff";
+      color5 = "#aa0000";
+      color13 = "#ff5555";
+      color6 = "#0000aa";
+      color14 = "#5555ff";
+      color7 = "#ffffff";
       color15 = "#ffffff";
     };
   };
@@ -164,13 +164,23 @@ in
     open_near_click_control_center = true
     transparency_mode = "solid"
     borders = true
-    border_color = "#4f4f4f"
+    border_color = "#ffffff"
     border_width = 1.0
 
     [theme]
     mode = "dark"
-    source = "builtin"
+    source = "custom"
+    custom_palette = "Win98"
     pure_black_dark = true
+
+    # Обои — сплошной чёрный, без картинки.
+    [wallpaper]
+    enabled = true
+    fill_mode = "crop"
+    fill_color = "#000000"
+
+    [wallpaper.default]
+    path = "color:#000000"
 
     [bar.main]
     position = "bottom"
@@ -190,7 +200,7 @@ in
     capsule = true
     capsule_fill = "surface_container"
     capsule_radius = 0.0
-    capsule_border = "#4f4f4f"
+    capsule_border = "#ffffff"
     capsule_border_width = 1.0
     start = ["launcher", "taskbar"]
     center = []
@@ -210,6 +220,9 @@ in
     show_active_indicator = true
     pinned = ["firefox", "codium", "kitty", "spotify"]
   '';
+
+  # Палитра Noctalia: только чёрный, белый, синий, красный.
+  xdg.configFile."noctalia/palettes/Win98.json".source = ./noctalia-palette.json;
 
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   programs.spicetify = {

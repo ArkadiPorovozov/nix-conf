@@ -39,8 +39,8 @@
 
         focus-ring {
             width 2
-            active-color "#c0c0c0"
-            inactive-color "#3a3a3a"
+            active-color "#ffffff"
+            inactive-color "#0000aa"
         }
 
         border {

@@ -1,12 +1,13 @@
-/* Win98Dark для GTK4: те же фаски, но без селекторов, которых нет в GTK4. */
+/* Win98Dark для GTK4 — те же цвета и фаски, без скруглений. */
 
-@define-color bg     #1b1b1b;
-@define-color bg2    #242424;
-@define-color fg     #d8d8d8;
-@define-color light  #4f4f4f;
-@define-color shadow #000000;
-@define-color sel    #0a246a;
-@define-color sel_fg #ffffff;
+@define-color black #000000;
+@define-color white #ffffff;
+@define-color blue  #0000aa;
+@define-color blue2 #000080;
+@define-color blue3 #5555ff;
+@define-color red   #aa0000;
+@define-color red2  #ff5555;
+@define-color gray  #c0c0c0;
 
 * {
   border-radius: 0;
@@ -17,197 +18,275 @@ window.csd,
 window.background,
 .background,
 decoration {
-  background-color: @bg;
-  color: @fg;
+  background-color: @black;
+  color: @white;
   border-radius: 0;
   box-shadow: none;
 }
 
 headerbar,
 .titlebar {
-  min-height: 26px;
+  min-height: 24px;
   padding: 2px 4px;
-  background-image: linear-gradient(to bottom, #3f3f3f, #1e1e1e);
+  background-image: linear-gradient(to bottom, @blue, @blue2);
   border-bottom-width: 2px;
   border-bottom-style: solid;
-  border-bottom-color: @shadow;
-  box-shadow: inset 0 1px 0 @light;
-  color: @fg;
+  border-bottom-color: @black;
+  box-shadow: inset 0 1px 0 @blue3;
+  color: @white;
 }
 
-headerbar .title {
+headerbar:backdrop,
+.titlebar:backdrop {
+  background-image: none;
+  background-color: @black;
+  box-shadow: inset 0 1px 0 @white;
+}
+
+headerbar .title,
+headerbar:backdrop .title {
+  color: @white;
   font-weight: bold;
-  color: @fg;
+}
+
+headerbar button.titlebutton,
+windowcontrols button {
+  min-width: 18px;
+  min-height: 16px;
+  padding: 0;
+  margin: 2px;
+  background-color: @blue2;
+  border-width: 2px;
+  border-style: solid;
+  border-color: @blue3 @black @black @blue3;
+}
+
+headerbar button.titlebutton:hover,
+windowcontrols button:hover {
+  background-color: @blue;
+}
+
+headerbar button.titlebutton.close,
+windowcontrols button.close {
+  background-color: @red;
+  border-color: @red2 @black @black @red2;
+}
+
+headerbar button.titlebutton.close:hover,
+windowcontrols button.close:hover {
+  background-color: @red2;
 }
 
 button {
   min-height: 20px;
   padding: 3px 10px;
   background-image: none;
-  background-color: @bg2;
-  color: @fg;
+  background-color: @black;
+  color: @white;
   border-width: 2px;
   border-style: solid;
-  border-color: @light @shadow @shadow @light;
-  box-shadow: inset 1px 1px 0 #383838, inset -1px -1px 0 #0d0d0d;
+  border-color: @white @black @black @white;
+  box-shadow: inset 1px 1px 0 @gray, inset -1px -1px 0 @black;
 }
 
 button:hover {
-  background-color: #2f2f2f;
+  background-color: @blue;
+  color: @white;
 }
 
 button:active,
 button:checked {
-  border-color: @shadow @light @light @shadow;
-  box-shadow: inset 1px 1px 0 #111;
-  background-color: #2a2a2a;
+  border-color: @black @white @white @black;
+  box-shadow: inset 1px 1px 0 @black;
+  background-color: @blue2;
+  color: @white;
 }
 
 button:disabled {
-  color: #6a6a6a;
+  color: @gray;
+}
+
+button.destructive-action {
+  background-color: @red;
+  border-color: @red2 @black @black @red2;
+}
+
+button.destructive-action:hover {
+  background-color: @red2;
 }
 
 entry,
 spinbutton {
   padding: 3px 5px;
-  background-color: #0d0d0d;
-  color: @fg;
+  background-color: @black;
+  color: @white;
   border-width: 2px;
   border-style: solid;
-  border-color: @shadow @light @light @shadow;
-  caret-color: @fg;
+  border-color: @black @white @white @black;
+  caret-color: @white;
 }
 
-entry:focus {
-  border-color: #2b5b84;
+entry:focus,
+spinbutton:focus {
+  border-color: @blue3;
 }
 
 popover.background,
 popover.menu,
-popover {
-  background-color: @bg;
+popover,
+dropdown popover {
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @light @shadow @shadow @light;
+  border-color: @white @black @black @white;
 }
 
 popover modelbutton:hover,
-popover button:hover {
-  background-color: @sel;
-  color: @sel_fg;
+popover button:hover,
+dropdown popover button:hover {
+  background-color: @blue;
+  color: @white;
 }
 
 separator {
   min-height: 1px;
-  background-color: #3a3a3a;
+  background-color: @white;
 }
 
 notebook > header {
-  background-color: @bg;
+  background-color: @black;
 }
 
 notebook > header > tabs > tab {
   padding: 3px 12px;
-  background-color: @bg2;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @light @shadow @shadow @light;
+  border-color: @white @black @black @white;
+  color: @white;
 }
 
 notebook > header > tabs > tab:checked {
-  background-color: @bg;
+  background-color: @blue2;
+  color: @white;
 }
 
 columnview,
 listview {
-  background-color: #141414;
-  color: @fg;
+  background-color: @black;
+  color: @white;
 }
 
 columnview > listview > row:selected,
 listview > row:selected,
 row:selected {
-  background-color: @sel;
-  color: @sel_fg;
+  background-color: @blue;
+  color: @white;
 }
 
 scrollbar {
-  background-color: #141414;
+  background-color: @black;
+  border: 1px solid @white;
 }
 
 scrollbar slider {
   min-width: 12px;
   min-height: 12px;
-  background-color: #333333;
-  border-width: 1px;
+  background-color: @blue2;
+  border-width: 2px;
   border-style: solid;
-  border-color: @light;
+  border-color: @white;
+}
+
+scrollbar slider:hover {
+  background-color: @blue;
 }
 
 check,
 radio {
   min-width: 14px;
   min-height: 14px;
-  background-color: #0d0d0d;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @shadow @light @light @shadow;
+  border-color: @black @white @white @black;
 }
 
 check:checked,
 radio:checked {
-  background-color: @sel;
-  color: @sel_fg;
+  background-color: @blue;
+  color: @white;
 }
 
 switch {
   min-width: 40px;
   min-height: 18px;
-  background-color: #0d0d0d;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @shadow @light @light @shadow;
+  border-color: @black @white @white @black;
 }
 
 switch:checked {
-  background-color: #2b5b84;
+  background-color: @blue;
 }
 
 progressbar trough {
   min-height: 16px;
-  background-color: #0d0d0d;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @shadow @light @light @shadow;
+  border-color: @black @white @white @black;
 }
 
 progressbar progress {
-  background-color: #2b5b84;
+  background-color: @blue;
 }
 
 scale trough {
   min-height: 6px;
-  background-color: #0d0d0d;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @shadow @light @light @shadow;
+  border-color: @black @white @white @black;
 }
 
 scale highlight {
-  background-color: #2b5b84;
+  background-color: @blue;
 }
 
 scale slider {
-  background-color: @bg2;
+  background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @light @shadow @shadow @light;
+  border-color: @white @black @black @white;
 }
 
 tooltip {
-  background-color: #2a2a2a;
-  color: @fg;
+  background-color: @black;
+  color: @white;
   border-width: 1px;
   border-style: solid;
-  border-color: @light;
+  border-color: @white;
+}
+
+frame {
+  border-width: 2px;
+  border-style: solid;
+  border-color: @black @white @white @black;
+}
+
+infobar.error {
+  background-color: @red;
+  color: @white;
+}
+
+link,
+button.link {
+  color: @blue3;
+}
+
+link:hover,
+button.link:hover {
+  color: @red2;
 }

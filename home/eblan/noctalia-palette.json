@@ -1,0 +1,50 @@
+{
+  "version": 2,
+  "base": "Win98",
+  "dark": {
+    "primary": "#0000aa",
+    "on_primary": "#ffffff",
+    "secondary": "#000080",
+    "on_secondary": "#ffffff",
+    "tertiary": "#aa0000",
+    "on_tertiary": "#ffffff",
+    "error": "#aa0000",
+    "on_error": "#ffffff",
+    "surface": "#000000",
+    "on_surface": "#ffffff",
+    "on_surface_variant": "#c0c0c0",
+    "surface_container": "#000000",
+    "outline_variant": "#ffffff",
+    "shadow": "#000000",
+    "hover": "#0000aa",
+    "on_hover": "#ffffff",
+    "terminal": {
+      "background": "#000000",
+      "foreground": "#ffffff",
+      "cursor": "#ffffff",
+      "cursor_text": "#000000",
+      "selection_bg": "#0000aa",
+      "selection_fg": "#ffffff",
+      "normal": {
+        "black": "#000000",
+        "red": "#aa0000",
+        "green": "#0000aa",
+        "yellow": "#ffffff",
+        "blue": "#0000aa",
+        "magenta": "#aa0000",
+        "cyan": "#0000aa",
+        "white": "#ffffff"
+      },
+      "bright": {
+        "black": "#555555",
+        "red": "#ff5555",
+        "green": "#5555ff",
+        "yellow": "#ffffff",
+        "blue": "#5555ff",
+        "magenta": "#ff5555",
+        "cyan": "#5555ff",
+        "white": "#ffffff"
+      }
+    }
+  }
+}
