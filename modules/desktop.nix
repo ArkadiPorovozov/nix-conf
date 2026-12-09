@@ -82,4 +82,6 @@
   environment.sessionVariables.TERMINAL = "kitty";
   # Electron/Chromium (VSCodium, Spotify) — нативный Wayland
   environment.sessionVariables.NIXOS_OZONE_WL = "1";
+  # принудительно тянем нашу тему в GTK-программы
+  environment.sessionVariables.GTK_THEME = "Win98Dark";
 }

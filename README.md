@@ -88,10 +88,13 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 * Должен подняться Niri, снизу — таскбар Noctalia (кнопка «Пуск», кнопки окон, часы).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty.
 
-Тема: тёмный Win98 (`themes/win98-dark`, фаски через border-color, все углы
-квадратные), иконки и пиксельные курсоры Chicago95, шрифт Terminus без
-сглаживания (`fonts.fontconfig.antialias = false`), Noctalia в `dark` +
-`pure_black_dark`, панель снизу, радиусы 0.
+Тема: Win98 на чёрном (`themes/win98-dark`) — чёрное тело и кнопки, серые
+меню/поля, белые заголовки, пунктир из серых точек внутри кнопок и полей,
+синий только для ссылок/сообщений, красный для close/ошибок. Все углы
+квадратные, в том числе в Firefox (`programs.firefox` + `userChrome.css`).
+Иконки и курсоры — Chicago95, шрифт Terminus без сглаживания
+(`fonts.fontconfig.antialias = false`). Обои — сплошной чёрный
+(`color:#000000`). Панель Noctalia снизу, радиусы 0.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
 `programs.throne`), nodejs/npm, lua 5.4, JDK, python3.

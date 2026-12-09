@@ -1,14 +1,15 @@
-/* Win98Dark — строго чёрный/белый/синий/красный.
-   Фаски: светлое сверху-слева, чёрное снизу-справа. Углы всегда 0. */
+/* Win98Dark — чёрное тело, серые поля/меню, белые заголовки.
+   Синий — только ссылки/сообщения, красный — close/ошибки.
+   Кнопки и поля обведены пунктиром в серых точках (серый/чёрный). */
 
-@define-color black  #000000;
-@define-color white  #ffffff;
-@define-color blue   #0000aa;
-@define-color blue2  #000080;
-@define-color blue3  #5555ff;
-@define-color red    #aa0000;
-@define-color red2   #ff5555;
-@define-color gray   #c0c0c0;
+@define-color black #000000;
+@define-color white #ffffff;
+@define-color gray  #c0c0c0;
+@define-color gray2 #808080;
+@define-color blue  #0000aa;
+@define-color blue3 #5555ff;
+@define-color red   #aa0000;
+@define-color red2  #ff5555;
 
 * {
   border-radius: 0;
@@ -25,27 +26,27 @@ decoration {
   box-shadow: none;
 }
 
-/* ── заголовки окон: синяя полоса Win98, белый текст ───────────────────── */
+/* ── заголовки окон: белая полоса (вместо синей) ───────────────────────── */
 headerbar,
 .titlebar {
   min-height: 24px;
   padding: 2px 4px;
-  background-image: linear-gradient(to bottom, @blue, @blue2);
+  background-image: none;
+  background-color: @white;
   border-bottom: 2px solid @black;
-  box-shadow: inset 0 1px 0 @blue3;
-  color: @white;
+  box-shadow: inset 0 1px 0 @gray, inset 0 -1px 0 @gray2;
+  color: @black;
 }
 
 headerbar:backdrop,
 .titlebar:backdrop {
-  background-image: none;
-  background-color: @black;
-  box-shadow: inset 0 1px 0 @white;
+  background-color: @gray;
+  color: @black;
 }
 
 headerbar .title,
 headerbar:backdrop .title {
-  color: @white;
+  color: @black;
   font-weight: bold;
 }
 
@@ -54,17 +55,17 @@ headerbar button.titlebutton {
   min-height: 16px;
   padding: 0;
   margin: 2px;
-  background-color: @blue2;
+  background-color: @gray;
   border: 2px solid;
-  border-color: @blue3 @black @black @blue3;
+  border-color: @white @black @black @white;
 }
 
 headerbar button.titlebutton:hover {
-  background-color: @blue;
+  background-color: @white;
 }
 
 headerbar button.titlebutton:active {
-  border-color: @black @blue3 @blue3 @black;
+  border-color: @black @white @white @black;
 }
 
 headerbar button.titlebutton.close {
@@ -76,7 +77,7 @@ headerbar button.titlebutton.close:hover {
   background-color: @red2;
 }
 
-/* ── кнопки ─────────────────────────────────────────────────────────────── */
+/* ── кнопки: чёрные, белая фаска, пунктир серых точек внутри ───────────── */
 button {
   min-height: 20px;
   padding: 3px 10px;
@@ -85,31 +86,25 @@ button {
   color: @white;
   border: 2px solid;
   border-color: @white @black @black @white;
-  box-shadow: inset 1px 1px 0 @gray, inset -1px -1px 0 @black;
+  outline: 1px dashed @gray;
+  outline-offset: -4px;
 }
 
 button:hover {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 button:active,
 button:checked {
   border-color: @black @white @white @black;
-  box-shadow: inset 1px 1px 0 @black;
-  background-color: @blue2;
-  color: @white;
-  padding-top: 4px;
-  padding-bottom: 2px;
+  background-color: @gray;
+  color: @black;
 }
 
 button:disabled {
-  color: @gray;
-  background-color: @black;
-}
-
-button.default {
-  border-color: @white;
+  color: @gray2;
+  outline-color: @gray2;
 }
 
 button.destructive-action {
@@ -125,18 +120,19 @@ button.flat,
 button.flat:hover,
 headerbar button:not(.titlebutton) {
   border-color: transparent;
-  box-shadow: none;
+  outline: none;
   background-color: transparent;
 }
 
 headerbar button:not(.titlebutton):hover {
-  background-color: @blue;
-  color: @white;
-  border-color: @blue3 @black @black @blue3;
+  background-color: @gray;
+  color: @black;
 }
 
 link,
-button.link {
+button.link,
+.label.info,
+.infobar.info {
   color: @blue3;
 }
 
@@ -145,34 +141,37 @@ button.link:hover {
   color: @red2;
 }
 
-/* ── поля ввода ─────────────────────────────────────────────────────────── */
+/* ── поля ввода: чёрные, вдавленные, пунктир серых точек ───────────────── */
 entry,
 spinbutton,
 .entry {
-  padding: 3px 5px;
+  padding: 3px 6px;
   background-color: @black;
   color: @white;
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
+  outline: 1px dashed @gray2;
+  outline-offset: -4px;
   caret-color: @white;
 }
 
 entry:focus,
 spinbutton:focus {
-  border-color: @blue3;
+  outline-color: @blue3;
 }
 
 entry:disabled {
-  color: @gray;
+  color: @gray2;
 }
 
-/* ── меню ───────────────────────────────────────────────────────────────── */
+/* ── меню: серые, чёрный текст (классика Win98) ────────────────────────── */
 menu,
 .menu,
 .context-menu,
 popover.background,
 popover.menu {
-  background-color: @black;
+  background-color: @gray;
+  color: @black;
   border: 2px solid;
   border-color: @white @black @black @white;
   padding: 1px;
@@ -180,22 +179,22 @@ popover.menu {
 
 menuitem {
   padding: 3px 10px;
-  color: @white;
+  color: @black;
 }
 
 menuitem:hover,
 menu menuitem:hover {
-  background-color: @blue;
+  background-color: @black;
   color: @white;
 }
 
 menuitem:disabled {
-  color: @gray;
+  color: @gray2;
 }
 
 separator {
   min-height: 1px;
-  background-color: @white;
+  background-color: @gray2;
   border: none;
 }
 
@@ -207,16 +206,17 @@ notebook > header {
 
 notebook > header > tabs > tab {
   padding: 3px 12px;
-  background-color: @black;
+  background-color: @gray;
+  color: @black;
   border: 2px solid;
   border-color: @white @black @black @white;
-  color: @white;
+  outline: 1px dashed @gray2;
+  outline-offset: -4px;
 }
 
 notebook > header > tabs > tab:checked {
-  background-color: @blue2;
-  color: @white;
-  border-bottom-color: @blue2;
+  background-color: @white;
+  color: @black;
 }
 
 /* ── списки и таблицы ───────────────────────────────────────────────────── */
@@ -229,42 +229,45 @@ treeview.view:selected,
 row:selected,
 list row:selected,
 treeview.view:selected:focus {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 treeview.view header button {
-  background-color: @black;
+  background-color: @gray;
+  color: @black;
   border: 2px solid;
   border-color: @white @black @black @white;
   padding: 2px 6px;
+  outline: 1px dashed @gray2;
+  outline-offset: -4px;
 }
 
 /* ── полосы прокрутки ───────────────────────────────────────────────────── */
 scrollbar {
   background-color: @black;
-  border: 1px solid @white;
+  border: 1px solid @gray;
 }
 
 scrollbar slider {
   min-width: 12px;
   min-height: 12px;
-  background-color: @blue2;
+  background-color: @gray;
   border: 2px solid @white;
   border-radius: 0;
 }
 
 scrollbar slider:hover {
-  background-color: @blue;
+  background-color: @white;
 }
 
 scrollbar button {
   min-width: 12px;
   min-height: 12px;
   padding: 0;
-  background-color: @black;
+  background-color: @gray;
   border: 2px solid @white;
-  color: @white;
+  color: @black;
 }
 
 /* ── чекбоксы / радио / переключатели ───────────────────────────────────── */
@@ -274,13 +277,13 @@ radio {
   min-height: 14px;
   background-color: @black;
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 check:checked,
 radio:checked {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
   -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
 }
 
@@ -289,11 +292,11 @@ switch {
   min-height: 18px;
   background-color: @black;
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 switch:checked {
-  background-color: @blue;
+  background-color: @white;
 }
 
 /* ── прогресс / слайдеры ────────────────────────────────────────────────── */
@@ -301,11 +304,11 @@ progressbar trough {
   min-height: 16px;
   background-color: @black;
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 progressbar progress {
-  background-color: @blue;
+  background-color: @white;
   border: none;
 }
 
@@ -313,15 +316,15 @@ scale trough {
   min-height: 6px;
   background-color: @black;
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 scale highlight {
-  background-color: @blue;
+  background-color: @white;
 }
 
 scale slider {
-  background-color: @black;
+  background-color: @gray;
   border: 2px solid;
   border-color: @white @black @black @white;
 }
@@ -329,14 +332,14 @@ scale slider {
 /* ── прочее ─────────────────────────────────────────────────────────────── */
 tooltip,
 tooltip.background {
-  background-color: @black;
-  color: @white;
-  border: 1px solid @white;
+  background-color: @gray;
+  color: @black;
+  border: 2px solid @black;
 }
 
 frame {
   border: 2px solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 scrolledwindow frame {
@@ -354,23 +357,23 @@ infobar.error {
 }
 
 calendar {
-  background-color: @black;
-  color: @white;
+  background-color: @gray;
+  color: @black;
   border: 2px solid;
   border-color: @black @white @white @black;
 }
 
 calendar:selected {
-  background-color: @blue;
+  background-color: @black;
   color: @white;
 }
 
 levelbar block.filled {
-  background-color: @blue;
-  border: 1px solid @white;
+  background-color: @white;
+  border: 1px solid @black;
 }
 
 levelbar trough {
   background-color: @black;
-  border: 1px solid @white;
+  border: 1px solid @gray;
 }

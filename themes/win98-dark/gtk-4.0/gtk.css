@@ -1,13 +1,13 @@
-/* Win98Dark для GTK4 — те же цвета и фаски, без скруглений. */
+/* Win98Dark для GTK4: чёрное тело, серые поля/меню, белые заголовки,
+   пунктир серых точек внутри кнопок и полей. Без скруглений. */
 
 @define-color black #000000;
 @define-color white #ffffff;
-@define-color blue  #0000aa;
-@define-color blue2 #000080;
+@define-color gray  #c0c0c0;
+@define-color gray2 #808080;
 @define-color blue3 #5555ff;
 @define-color red   #aa0000;
 @define-color red2  #ff5555;
-@define-color gray  #c0c0c0;
 
 * {
   border-radius: 0;
@@ -28,24 +28,24 @@ headerbar,
 .titlebar {
   min-height: 24px;
   padding: 2px 4px;
-  background-image: linear-gradient(to bottom, @blue, @blue2);
+  background-image: none;
+  background-color: @white;
   border-bottom-width: 2px;
   border-bottom-style: solid;
   border-bottom-color: @black;
-  box-shadow: inset 0 1px 0 @blue3;
-  color: @white;
+  box-shadow: inset 0 1px 0 @gray, inset 0 -1px 0 @gray2;
+  color: @black;
 }
 
 headerbar:backdrop,
 .titlebar:backdrop {
-  background-image: none;
-  background-color: @black;
-  box-shadow: inset 0 1px 0 @white;
+  background-color: @gray;
+  color: @black;
 }
 
 headerbar .title,
 headerbar:backdrop .title {
-  color: @white;
+  color: @black;
   font-weight: bold;
 }
 
@@ -55,15 +55,15 @@ windowcontrols button {
   min-height: 16px;
   padding: 0;
   margin: 2px;
-  background-color: @blue2;
+  background-color: @gray;
   border-width: 2px;
   border-style: solid;
-  border-color: @blue3 @black @black @blue3;
+  border-color: @white @black @black @white;
 }
 
 headerbar button.titlebutton:hover,
 windowcontrols button:hover {
-  background-color: @blue;
+  background-color: @white;
 }
 
 headerbar button.titlebutton.close,
@@ -86,24 +86,25 @@ button {
   border-width: 2px;
   border-style: solid;
   border-color: @white @black @black @white;
-  box-shadow: inset 1px 1px 0 @gray, inset -1px -1px 0 @black;
+  outline: 1px dashed @gray;
+  outline-offset: -4px;
 }
 
 button:hover {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 button:active,
 button:checked {
   border-color: @black @white @white @black;
-  box-shadow: inset 1px 1px 0 @black;
-  background-color: @blue2;
-  color: @white;
+  background-color: @gray;
+  color: @black;
 }
 
 button:disabled {
-  color: @gray;
+  color: @gray2;
+  outline-color: @gray2;
 }
 
 button.destructive-action {
@@ -117,25 +118,28 @@ button.destructive-action:hover {
 
 entry,
 spinbutton {
-  padding: 3px 5px;
+  padding: 3px 6px;
   background-color: @black;
   color: @white;
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
+  outline: 1px dashed @gray2;
+  outline-offset: -4px;
   caret-color: @white;
 }
 
 entry:focus,
 spinbutton:focus {
-  border-color: @blue3;
+  outline-color: @blue3;
 }
 
 popover.background,
 popover.menu,
 popover,
 dropdown popover {
-  background-color: @black;
+  background-color: @gray;
+  color: @black;
   border-width: 2px;
   border-style: solid;
   border-color: @white @black @black @white;
@@ -144,13 +148,13 @@ dropdown popover {
 popover modelbutton:hover,
 popover button:hover,
 dropdown popover button:hover {
-  background-color: @blue;
+  background-color: @black;
   color: @white;
 }
 
 separator {
   min-height: 1px;
-  background-color: @white;
+  background-color: @gray2;
 }
 
 notebook > header {
@@ -159,16 +163,18 @@ notebook > header {
 
 notebook > header > tabs > tab {
   padding: 3px 12px;
-  background-color: @black;
+  background-color: @gray;
+  color: @black;
   border-width: 2px;
   border-style: solid;
   border-color: @white @black @black @white;
-  color: @white;
+  outline: 1px dashed @gray2;
+  outline-offset: -4px;
 }
 
 notebook > header > tabs > tab:checked {
-  background-color: @blue2;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 columnview,
@@ -180,26 +186,26 @@ listview {
 columnview > listview > row:selected,
 listview > row:selected,
 row:selected {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 scrollbar {
   background-color: @black;
-  border: 1px solid @white;
+  border: 1px solid @gray;
 }
 
 scrollbar slider {
   min-width: 12px;
   min-height: 12px;
-  background-color: @blue2;
+  background-color: @gray;
   border-width: 2px;
   border-style: solid;
   border-color: @white;
 }
 
 scrollbar slider:hover {
-  background-color: @blue;
+  background-color: @white;
 }
 
 check,
@@ -209,13 +215,13 @@ radio {
   background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 check:checked,
 radio:checked {
-  background-color: @blue;
-  color: @white;
+  background-color: @white;
+  color: @black;
 }
 
 switch {
@@ -224,11 +230,11 @@ switch {
   background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 switch:checked {
-  background-color: @blue;
+  background-color: @white;
 }
 
 progressbar trough {
@@ -236,11 +242,11 @@ progressbar trough {
   background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 progressbar progress {
-  background-color: @blue;
+  background-color: @white;
 }
 
 scale trough {
@@ -248,32 +254,32 @@ scale trough {
   background-color: @black;
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 scale highlight {
-  background-color: @blue;
+  background-color: @white;
 }
 
 scale slider {
-  background-color: @black;
+  background-color: @gray;
   border-width: 2px;
   border-style: solid;
   border-color: @white @black @black @white;
 }
 
 tooltip {
-  background-color: @black;
-  color: @white;
-  border-width: 1px;
+  background-color: @gray;
+  color: @black;
+  border-width: 2px;
   border-style: solid;
-  border-color: @white;
+  border-color: @black;
 }
 
 frame {
   border-width: 2px;
   border-style: solid;
-  border-color: @black @white @white @black;
+  border-color: @black @gray @gray @black;
 }
 
 infobar.error {
@@ -282,7 +288,8 @@ infobar.error {
 }
 
 link,
-button.link {
+button.link,
+.label.info {
   color: @blue3;
 }
 

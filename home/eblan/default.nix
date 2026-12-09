@@ -212,11 +212,10 @@ in
     custom_label = "Пуск"
     show_glyph = true
 
-    # Кнопки запущенных окон с подписями, как в таскбаре Win98.
+    # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
-    show_window_title = true
-    window_title_max_width = 150
-    item_spacing = 4
+    show_window_title = false
+    item_spacing = 8
     show_active_indicator = true
     pinned = ["firefox", "codium", "kitty", "spotify"]
   '';
@@ -227,6 +226,22 @@ in
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   programs.spicetify = {
     enable = true;
+  };
+
+  # Firefox: системный заголовок (квадратный), userChrome убирает скругления,
+  # меню серые, тулбар чёрный.
+  programs.firefox = {
+    enable = true;
+    profiles.default = {
+      userChrome = ./firefox/userChrome.css;
+      userContent = ./firefox/userContent.css;
+      settings = {
+        "ui.systemUsesDarkTheme" = 1;
+        "browser.theme.content-theme" = 0;
+        "browser.theme.toolbar-theme" = 0;
+        "browser.tabs.inTitlebar" = 0;
+      };
+    };
   };
 
   home.pointerCursor = {

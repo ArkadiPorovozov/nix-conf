@@ -1,0 +1,10 @@
+/* Контент страниц: квадратные скроллбары, без скруглений. */
+
+* {
+  border-radius: 0 !important;
+}
+
+::-webkit-scrollbar,
+scrollbar {
+  border-radius: 0 !important;
+}

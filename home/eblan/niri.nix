@@ -35,7 +35,7 @@
     layout {
         gaps 4
         center-focused-column "on-overflow"
-        default-column-width { proportion 0.5; }
+        default-column-width { proportion 0.65; }
 
         focus-ring {
             width 2

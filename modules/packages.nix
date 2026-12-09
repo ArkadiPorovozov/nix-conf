@@ -7,7 +7,6 @@
     git
     curl
     wget
-    firefox
     kitty
     btop
     fastfetch
