@@ -23,66 +23,99 @@ let
   # пикселизирует каждую (уменьшение вдвое + растяжка nearest-neighbor)
   # в ~/.local/share/icons/Pixel95. Уже готовые иконки пропускает,
   # недостающие делает из оригинала. Ничего не собирается в Nix заранее.
-  pixelizeIcons = pkgs.writeShellApplication {
-    name = "pixelize-icons";
-    runtimeInputs = with pkgs; [
-      imagemagick
-      findutils
-      coreutils
-      gnused
-      gtk3
-      glib
-    ];
-    text = ''
-      force=0
-      if [ "''${1:-}" = "--force" ] || [ "''${1:-}" = "-f" ]; then
-        force=1
-        shift
+  pixelizeIcons = pkgs.writeShellScriptBin "pixelize-icons" ''
+    set -euo pipefail
+
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        imagemagick
+        findutils
+        coreutils
+        gnused
+        gnugrep
+        gtk3
+        glib
+      ])
+    }:$PATH"
+
+    force=0
+    if [ "''${1:-}" = "--force" ] || [ "''${1:-}" = "-f" ]; then
+      force=1
+      shift
+    fi
+
+    src="''${1:-${pkgs.chicago95}/share/icons/Chicago95}"
+    dst="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/Pixel95"
+
+    if [ ! -d "$src" ]; then
+      echo "pixelize-icons: исходная тема не найдена: $src" >&2
+      exit 0
+    fi
+
+    if [ "$force" = 1 ]; then
+      rm -rf "$dst"
+    fi
+
+    mkdir -p "$dst"
+
+    # index.theme: имя + наследование Adwaita/hicolor, чтобы иконки,
+    # которых нет в исходной теме, не пропадали (брались запасные).
+    if [ -f "$src/index.theme" ]; then
+      [ -f "$dst/index.theme" ] || cp "$src/index.theme" "$dst/index.theme"
+      if grep -q '^Inherits=' "$dst/index.theme"; then
+        sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' "$dst/index.theme"
+      else
+        sed -i '/^\[Icon Theme\]/a Inherits=Adwaita,hicolor' "$dst/index.theme"
       fi
+      sed -i 's/^Name=.*/Name=Pixel95/' "$dst/index.theme"
+    fi
 
-      src="''${1:-${pkgs.chicago95}/share/icons/Chicago95}"
-      dst="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/Pixel95"
+    im="magick"
+    command -v magick >/dev/null 2>&1 || im="convert"
 
-      if [ ! -d "$src" ]; then
-        echo "pixelize-icons: исходная тема не найдена: $src" >&2
-        exit 0
+    before=$(find "$dst" -type f -name '*.png' | wc -l || true)
+
+    # Пиксельный фильтр: point-ресемпл 50% → 200% (соседние пиксели).
+    pix_one() {
+      local f="$1" rel out
+      rel="''${f#"$src"/}"
+      out="$dst/$rel"
+      [ -e "$out" ] && return 0
+      mkdir -p "$(dirname "$out")"
+      if "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$out" 2>/dev/null; then
+        return 0
       fi
+      cp -f "$f" "$out"
+    }
+    export -f pix_one
+    export src dst im
 
-      if [ "$force" = 1 ]; then
-        rm -rf "$dst"
-      fi
+    jobs="$(nproc 2>/dev/null || echo 2)"
+    # shellcheck disable=SC2016
+    find -L "$src" -type f -name '*.png' -print0 \
+      | xargs -0 -r -P "$jobs" -n 1 bash -c 'pix_one "$1"' _
 
-      mkdir -p "$dst"
-      if [ -f "$src/index.theme" ] && [ ! -f "$dst/index.theme" ]; then
-        cp "$src/index.theme" "$dst/index.theme"
-      fi
+    # Всё не-PNG (svg, xpm и т.п.) просто копируем, чтобы тема была целой.
+    while IFS= read -r -d "" f; do
+      rel="''${f#"$src"/}"
+      out="$dst/$rel"
+      [ -e "$out" ] && continue
+      mkdir -p "$(dirname "$out")"
+      cp -f "$f" "$out"
+    done < <(find -L "$src" -type f ! -name '*.png' ! -name 'index.theme' -print0)
 
-      im="magick"
-      command -v magick >/dev/null 2>&1 || im="convert"
+    after=$(find "$dst" -type f -name '*.png' | wc -l || true)
+    count=$((after - before))
 
-      count=0
-      while IFS= read -r -d "" f; do
-        rel="''${f#"$src"/}"
-        out="$dst/$rel"
-        if [ -e "$out" ]; then
-          continue
-        fi
-        mkdir -p "$(dirname "$out")"
-        if "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$out" 2>/dev/null; then
-          count=$((count + 1))
-        else
-          cp -f "$f" "$out"
-        fi
-      done < <(find -L "$src" -type f -name '*.png' -print0)
-
+    if [ "$count" -gt 0 ]; then
       gtk-update-icon-cache -f -t "$dst" >/dev/null 2>&1 || true
-      echo "pixelize-icons: готово, новых иконок: $count → $dst"
+    fi
+    echo "pixelize-icons: готово, новых иконок: $count → $dst"
 
-      if command -v gsettings >/dev/null 2>&1; then
-        gsettings set org.gnome.desktop.interface icon-theme Pixel95 2>/dev/null || true
-      fi
-    '';
-  };
+    if command -v gsettings >/dev/null 2>&1; then
+      gsettings set org.gnome.desktop.interface icon-theme Pixel95 2>/dev/null || true
+    fi
+  '';
 in
 {
   imports = [ ./niri.nix ];
@@ -232,7 +265,7 @@ in
     open_near_click_control_center = true
     transparency_mode = "solid"
     borders = true
-    border_color = "#4a4a4a"
+    border_color = "#333333"
     border_width = 1.0
 
     [theme]
@@ -268,7 +301,7 @@ in
     capsule = true
     capsule_fill = "surface_container"
     capsule_radius = 0.0
-    capsule_border = "#4a4a4a"
+    capsule_border = "#333333"
     capsule_border_width = 1.0
     start = ["launcher", "taskbar"]
     center = []

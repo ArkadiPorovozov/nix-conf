@@ -2,15 +2,15 @@
    Синий не используется. */
 
 :root {
-  --toolbar-bgcolor: #141414 !important;
+  --toolbar-bgcolor: #101010 !important;
   --toolbar-color: #ffffff !important;
-  --lwt-accent-color: #141414 !important;
+  --lwt-accent-color: #101010 !important;
   --lwt-text-color: #ffffff !important;
   --tab-selected-bgcolor: #ffffff !important;
   --tab-selected-textcolor: #000000 !important;
-  --arrowpanel-background: #242424 !important;
+  --arrowpanel-background: #1a1a1a !important;
   --arrowpanel-color: #ffffff !important;
-  --arrowpanel-border-color: #4a4a4a !important;
+  --arrowpanel-border-color: #333333 !important;
   --panel-border-radius: 0 !important;
   --tab-border-radius: 0 !important;
   --toolbarbutton-border-radius: 0 !important;
@@ -27,7 +27,7 @@
 #PersonalToolbar,
 #sidebar-header,
 #titlebar {
-  background-color: #141414 !important;
+  background-color: #101010 !important;
   color: #ffffff !important;
   border-radius: 0 !important;
 }
@@ -44,8 +44,8 @@
 }
 
 .tab-background {
-  background-color: #242424 !important;
-  border: 1px solid #4a4a4a !important;
+  background-color: #1a1a1a !important;
+  border: 1px solid #333333 !important;
 }
 
 .tabbrowser-tab[selected="true"] .tab-background {
@@ -64,9 +64,9 @@
 #urlbar-background,
 #searchbar {
   border-radius: 0 !important;
-  background-color: #141414 !important;
+  background-color: #101010 !important;
   color: #ffffff !important;
-  border: 1px solid #4a4a4a !important;
+  border: 1px solid #333333 !important;
   outline: 1px dotted #ffffff !important;
   outline-offset: -3px !important;
 }
@@ -81,9 +81,9 @@ panelview,
 #appMenu-popup,
 #unified-extensions-panel {
   --panel-border-radius: 0 !important;
-  background-color: #242424 !important;
+  background-color: #1a1a1a !important;
   color: #ffffff !important;
-  border: 1px solid #4a4a4a !important;
+  border: 1px solid #333333 !important;
 }
 
 menuitem,
