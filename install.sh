@@ -61,6 +61,12 @@ fi
 
 if [ "$SRC" != "$DEST" ]; then
   log "Копирую конфиг в $DEST"
+  # Прошлый запуск мог оставить root-овые файлы: sudo nixos-rebuild пишет
+  # flake.lock в каталог конфига. Тогда chmod/cp падают с EPERM.
+  if [ -e "$DEST" ] && ! rm -rf "$DEST" 2>/dev/null; then
+    log "Убираю старую копию через sudo (в ней root-овые файлы)"
+    sudo rm -rf "$DEST"
+  fi
   mkdir -p "$DEST"
   cp -a "$SRC"/. "$DEST"/
   chmod -R u+w "$DEST"
