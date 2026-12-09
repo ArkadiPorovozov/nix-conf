@@ -52,6 +52,8 @@
         }
     }
 
+    // Пикселизация иконок в фоне (готовое пропускает), затем Noctalia.
+    spawn-sh-at-startup "pixel-icons >/dev/null 2>&1"
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
 

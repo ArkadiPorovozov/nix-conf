@@ -19,30 +19,16 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Пиксельная тема иконок Pixora. Тарболл пиннут по коммиту и sha256 —
-  # никаких обращений к GitHub API (он режет по лимиту без токена).
-  pixoraSrc = pkgs.fetchurl {
-    url = "https://codeload.github.com/tsora1603/pixora-icons/tar.gz/4b3ba3616e128a893730d85dcbf0227f61699d0c";
-    sha256 = "sha256-sbFdiKYygnxthS9iCGe0ZG02pSv9xBKXiFm3TWR60Pc=";
-  };
+  # Python с Pillow — движок пикселизации иконок.
+  pythonPillow = pkgs.python3.withPackages (ps: [ ps.pillow ]);
 
-  # Ставим три варианта в share/icons, в Inherits дописан Adwaita, чтобы
-  # иконок, которых нет в Pixora, не пропадали.
-  pixora = pkgs.runCommand "pixora-icons" {
-    nativeBuildInputs = [ pkgs.gtk3 pkgs.gnutar pkgs.gzip ];
-  } ''
-    tar -xzf ${pixoraSrc}
-    mkdir -p $out/share/icons
-    for t in pixora pixora-dark pixora-accent; do
-      cp -a pixora-icons-*/$t $out/share/icons/$t
-    done
-    chmod -R u+w $out/share/icons
-    sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora/index.theme
-    sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora-dark/index.theme
-    sed -i 's/^Inherits=.*/Inherits=pixora,Adwaita,hicolor/' $out/share/icons/pixora-accent/index.theme
-    for t in pixora pixora-dark pixora-accent; do
-      gtk-update-icon-cache -f -t "$out/share/icons/$t" 2>/dev/null || true
-    done
+  # Наша реализация: собирает полную пиксельную тему Pixel из ВСЕХ
+  # установленных тем (PNG + SVG через rsvg), кладёт в ~/.local/share/icons.
+  pixelIcons = pkgs.writeShellScriptBin "pixel-icons" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [ librsvg gtk3 glib coreutils ])
+    }:$PATH"
+    exec ${pythonPillow}/bin/python3 ${./pixel-icons.py} "$@"
   '';
 in
 {
@@ -68,6 +54,7 @@ in
     pavucontrol
     polkit_gnome
     papirus-icon-theme
+    pixelIcons
     brightnessctl
     playerctl
   ];
@@ -155,8 +142,7 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      name = "pixora-dark";
-      package = pixora;
+      name = "Pixel";
     };
     font = {
       name = "Terminus";

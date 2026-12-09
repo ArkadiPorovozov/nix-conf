@@ -209,6 +209,16 @@ fi
 # запуск установщика или `git pull` упрётся в Permission denied.
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 
+# Собрать пиксельные иконки сразу после переключения (первый раз долго).
+for PI in "$HOME/.nix-profile/bin/pixel-icons" \
+          "/etc/profiles/per-user/$(id -un)/bin/pixel-icons"; do
+  if [ -x "$PI" ]; then
+    log "Sobirayu pikselynye ikonki (pervyi raz dolgo)..."
+    "$PI" >/dev/null 2>&1 || true
+    break
+  fi
+done
+
 # Noctalia хранит настройки из GUI в ~/.local/state/noctalia/settings.toml,
 # и этот файл перекрывает наш ~/.config/noctalia/config.toml. Один раз
 # убираем старые настройки (с бэкапом), иначе новая панель снизу и тема
