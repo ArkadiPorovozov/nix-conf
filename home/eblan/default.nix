@@ -38,6 +38,10 @@ let
       ])
     }:$PATH"
 
+    cache_dir="''${XDG_CACHE_HOME:-$HOME/.cache}"
+    mkdir -p "$cache_dir"
+    log_file="$cache_dir/pixelize-icons.log"
+
     force=0
     if [ "''${1:-}" = "--force" ] || [ "''${1:-}" = "-f" ]; then
       force=1
@@ -70,30 +74,25 @@ let
       sed -i 's/^Name=.*/Name=Pixel95/' "$dst/index.theme"
     fi
 
-    im="magick"
-    command -v magick >/dev/null 2>&1 || im="convert"
+    im="${pkgs.imagemagick}/bin/magick"
+    [ -x "$im" ] || im="${pkgs.imagemagick}/bin/convert"
 
     before=$(find "$dst" -type f -name '*.png' | wc -l || true)
 
-    # Пиксельный фильтр: point-ресемпл 50% → 200% (соседние пиксели).
-    pix_one() {
-      local f="$1" rel out
-      rel="''${f#"$src"/}"
-      out="$dst/$rel"
-      [ -e "$out" ] && return 0
-      mkdir -p "$(dirname "$out")"
-      if "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$out" 2>/dev/null; then
-        return 0
-      fi
-      cp -f "$f" "$out"
-    }
-    export -f pix_one
-    export src dst im
-
+    # Пиксельный фильтр: nearest-neighbor 50% → 200% (крупные пиксели).
+    export PIX_SRC="$src" PIX_DST="$dst" PIX_IM="$im"
     jobs="$(nproc 2>/dev/null || echo 2)"
     # shellcheck disable=SC2016
     find -L "$src" -type f -name '*.png' -print0 \
-      | xargs -0 -r -P "$jobs" -n 1 bash -c 'pix_one "$1"' _
+      | xargs -0 -r -P "$jobs" -n 1 bash -c '
+          f="$1"
+          rel="''${f#"$PIX_SRC"/}"
+          out="$PIX_DST/$rel"
+          [ -e "$out" ] && exit 0
+          mkdir -p "$(dirname "$out")"
+          "$PIX_IM" "$f" -scale 50% -scale 200% "$out" 2>/dev/null && exit 0
+          cp -f "$f" "$out"
+        ' _ 2>>"$log_file"
 
     # Всё не-PNG (svg, xpm и т.п.) просто копируем, чтобы тема была целой.
     while IFS= read -r -d "" f; do
@@ -110,7 +109,8 @@ let
     if [ "$count" -gt 0 ]; then
       gtk-update-icon-cache -f -t "$dst" >/dev/null 2>&1 || true
     fi
-    echo "pixelize-icons: готово, новых иконок: $count → $dst"
+    echo "pixelize-icons: gotovo, novykh ikonok: $count -> $dst"
+    echo "$(date '+%F %T') novykh=$count dst=$dst" >> "$log_file"
 
     if command -v gsettings >/dev/null 2>&1; then
       gsettings set org.gnome.desktop.interface icon-theme Pixel95 2>/dev/null || true
