@@ -104,5 +104,9 @@ if ! sudo env NIX_CONFIG="experimental-features = nix-command flakes" \
     --option experimental-features "nix-command flakes"
 fi
 
+# sudo nixos-rebuild создаёт/обновляет flake.lock от root — иначе следующий
+# запуск установщика или `git pull` упрётся в Permission denied.
+sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
+
 log "Готово. Конфиг лежит в $DEST"
 log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."
