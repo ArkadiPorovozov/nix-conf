@@ -12,10 +12,10 @@ let
   '';
 
   # Пиксельные курсоры из Chicago95 (в самом пакете они не ставятся).
+  # В теге v3.0.1 папка называется с пробелами, поэтому берём по маске.
   win98Cursors = pkgs.runCommand "chicago95-cursors" { } ''
     mkdir -p $out/share/icons
-    cp -r ${pkgs.chicago95.src}/Cursors/Chicago95_Animated_Hourglass_Cursors \
-      $out/share/icons/Chicago95
+    cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95
   '';
 in
 {
