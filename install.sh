@@ -38,9 +38,22 @@ if [ -z "$SRC" ]; then
     command -v curl >/dev/null || die "Нужен curl."
     command -v tar >/dev/null || die "Нужен tar."
     SRC="$(mktemp -d)"
-    log "Качаю $REPO@$BRANCH"
-    curl -fsSL "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
-      | tar -xz -C "$SRC" --strip-components=1
+    # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
+    # файла, поэтому пробуем несколько путей к одному и тому же архиву.
+    fetched=0
+    for url in \
+      "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
+      "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
+      "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    do
+      log "Качаю $REPO@$BRANCH: $url"
+      if curl -fsSL --retry 2 --connect-timeout 15 "$url" \
+           | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
+        fetched=1
+        break
+      fi
+    done
+    [ "$fetched" -eq 1 ] || die "Не смог скачать архив. Проверь сеть или сделай: git clone https://github.com/$REPO \"\$DEST\""
   fi
 fi
 
