@@ -1,7 +1,8 @@
 # nixos-config
 
 NixOS 26.11 + Niri + [Noctalia](https://noctalia.dev) + NVIDIA, одной командой.
-Рассчитан на **уже установленную** NixOS (UEFI, systemd-boot, dual-boot с Windows).
+Рассчитан на **уже установленную** NixOS. Загрузчик определяется автоматически:
+UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi` → GRUB.
 
 ## Что внутри
 
@@ -9,6 +10,7 @@ NixOS 26.11 + Niri + [Noctalia](https://noctalia.dev) + NVIDIA, одной ко�
 |---|---|
 | `flake.nix` | входная точка, `nixosConfigurations.nixos` |
 | `hosts/nixos/default.nix` | хост: hostname, юзер, загрузчик, nix, локаль |
+| `hosts/nixos/boot.nix` | загрузчик; генерируется установщиком под машину |
 | `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
 | `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
 | `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
@@ -50,10 +52,14 @@ Windows: выключи «Быстрый запуск» (Fast Startup), инач
 После первого входа в установленную систему:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
+bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
 ```
 
-Альтернатива без curl-пайпа:
+`raw.githubusercontent.com` из РФ часто отдаёт HTML-заглушку, поэтому основной
+URL — jsDelivr. Установщик при старте сам проверяет последний коммит ветки и
+перезапускается свежей версией; потом достаточно `bash ~/nixos-config/install.sh`.
+
+Альтернатива без скачивания скрипта (всегда последний коммит):
 
 ```bash
 NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPorovozov/nix-conf#install
@@ -63,9 +69,17 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 
 1. скачивает репозиторий в `~/nixos-config`;
 2. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
-3. делает `nixos-rebuild switch --flake ~/nixos-config#nixos`.
+3. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI;
+4. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
 
 Первый билд долгий (NVIDIA, Niri, Noctalia). Потом — ребут.
+
+### VirtualBox
+
+Для Niri в VM обязательно: **Display → Graphics Controller = VMSVGA,
+Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиально
+не запускается на программном рендере (`software EGL renderers are skipped`),
+поэтому с выключенным 3D будет чёрный экран.
 
 ## 4. После ребута
 
@@ -102,13 +116,13 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 Меняешь файлы в репозитории, пушишь, потом на машине:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
+bash ~/nixos-config/install.sh   # сам подтянет последний коммит
 ```
 
 или локально, если правил прямо в `~/nixos-config`:
 
 ```bash
-rebuild          # алиас из home-manager
+rebuild          # функция из home-manager
 ```
 
 ## 6. Откат
@@ -118,20 +132,9 @@ rebuild          # алиас из home-manager
 
 ## Частые правки
 
-**GRUB вместо systemd-boot** — замени блок `boot.loader` в `hosts/nixos/default.nix`:
-
-```nix
-boot.loader = {
-  grub = {
-    enable = true;
-    efiSupport = true;
-    device = "nodev";
-    useOSProber = true;
-  };
-  efi.canTouchEfiVariables = true;
-  timeout = 5;
-};
-```
+**Загрузчик** — ничего менять не нужно: `install.sh` сам генерирует
+`hosts/nixos/boot.nix` (BIOS → GRUB на корневой диск, UEFI → systemd-boot).
+Если правишь вручную — правь этот файл, а не `default.nix`.
 
 **Другая видеокарта** — убери `modules/nvidia.nix` из импортов и поставь
 `hardware.graphics.enable = true;` в `desktop.nix`.
