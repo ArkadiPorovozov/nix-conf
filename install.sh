@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Установка/обновление этого конфига на уже установленной NixOS.
 # Запускать обычным пользователем. Использование:
-#   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh | bash
+#   bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
 # или:
 #   nix run github:ArkadiPorovozov/nix-conf#install
+# Установщик сам проверяет последний коммит ветки и перезапускается свежим.
 set -euo pipefail
 
 # >>> поменяй на свой репозиторий <<<
@@ -28,6 +29,57 @@ log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" -ne 0 ] || die "Запусти как обычный пользователь, не через sudo."
+
+# --- самопроверка версии ------------------------------------------------------
+# Установщик узнаёт последний коммит ветки и, если локальная копия отличается,
+# перезапускает сам себя уже свежей версией. Дочерний процесс получает
+# INSTALLER_REV и повторно не обновляется (защита от бесконечного цикла).
+INSTALLER_REV="${INSTALLER_REV:-}"
+
+latest_rev() {
+  for api in \
+    "https://api.github.com/repos/$REPO/commits/$BRANCH" \
+    "https://ghproxy.net/https://api.github.com/repos/$REPO/commits/$BRANCH"
+  do
+    sha="$(curl -fsSL --retry 1 --connect-timeout 10 "$api" 2>/dev/null \
+      | sed -nE 's/^[^"]*"sha" *: *"([0-9a-f]{40})".*/\1/p' | head -n1 || true)"
+    if [ -n "${sha:-}" ]; then
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
+  if new_rev="$(latest_rev)"; then
+    tmp_self="$(mktemp)"
+    got=0
+    for url in \
+      "https://cdn.jsdelivr.net/gh/$REPO@$new_rev/install.sh" \
+      "https://raw.githack.com/$REPO/$new_rev/install.sh" \
+      "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$new_rev/install.sh"
+    do
+      if curl -fsSL --retry 1 --connect-timeout 15 "$url" -o "$tmp_self" 2>/dev/null \
+         && head -n1 "$tmp_self" | grep -q '^#!/usr/bin/env bash'; then
+        got=1
+        break
+      fi
+    done
+    if [ "$got" -eq 1 ]; then
+      if [ -f "$0" ] && cmp -s "$tmp_self" "$0"; then
+        log "Установщик актуален: $new_rev"
+        rm -f "$tmp_self"
+      else
+        log "Найден новый коммит $new_rev — запускаю свежий установщик"
+        INSTALLER_REV="$new_rev" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
+      fi
+    else
+      log "Не смог проверить обновление, продолжаю текущей версией"
+      rm -f "$tmp_self"
+    fi
+  fi
+fi
 
 # Если запускаем из скачанного tarball'а или из nix run — SRC уже задан,
 # иначе качаем репозиторий с GitHub.
