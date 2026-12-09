@@ -1,0 +1,326 @@
+/* Win98Dark — тёмная вариация классической темы Windows 98.
+   Фаски (bevel) сделаны через border-color: светлое сверху/слева,
+   тёмное снизу/справа; вдавленные элементы — наоборот. */
+
+@define-color bg        #1b1b1b;
+@define-color bg2       #242424;
+@define-color fg        #d8d8d8;
+@define-color dim       #8f8f8f;
+@define-color light     #4f4f4f;
+@define-color shadow    #000000;
+@define-color sel       #0a246a;
+@define-color sel_fg    #ffffff;
+
+* {
+  border-radius: 0;
+}
+
+window,
+.background {
+  background-color: @bg;
+  color: @fg;
+}
+
+/* ── заголовки окон ─────────────────────────────────────────────────────── */
+headerbar,
+.titlebar {
+  min-height: 26px;
+  padding: 2px 4px;
+  background-image: linear-gradient(to bottom, #3f3f3f, #1e1e1e);
+  border-bottom: 2px solid @shadow;
+  box-shadow: inset 0 1px 0 @light;
+  color: @fg;
+}
+
+headerbar .title,
+headerbar:backdrop .title {
+  color: @fg;
+  font-weight: bold;
+}
+
+headerbar button.titlebutton {
+  min-width: 18px;
+  min-height: 16px;
+  padding: 0;
+  margin: 2px;
+  background-color: @bg2;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+}
+
+headerbar button.titlebutton:hover {
+  background-color: #3a3a3a;
+}
+
+headerbar button.titlebutton:active {
+  border-color: @shadow @light @light @shadow;
+}
+
+/* ── кнопки ─────────────────────────────────────────────────────────────── */
+button {
+  min-height: 20px;
+  padding: 3px 10px;
+  background-image: none;
+  background-color: @bg2;
+  color: @fg;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+  box-shadow: inset 1px 1px 0 #383838, inset -1px -1px 0 #0d0d0d;
+}
+
+button:hover {
+  background-color: #2f2f2f;
+}
+
+button:active,
+button:checked {
+  border-color: @shadow @light @light @shadow;
+  box-shadow: inset 1px 1px 0 #111;
+  background-color: #2a2a2a;
+  padding-top: 4px;
+  padding-bottom: 2px;
+}
+
+button:disabled {
+  color: #6a6a6a;
+  background-color: #1f1f1f;
+}
+
+button.default {
+  border-color: #6f6f6f;
+}
+
+button.flat,
+button.flat:hover,
+headerbar button:not(.titlebutton) {
+  border-color: transparent;
+  box-shadow: none;
+  background-color: transparent;
+}
+
+headerbar button:not(.titlebutton):hover {
+  background-color: #333;
+  border-color: @light @shadow @shadow @light;
+}
+
+/* ── поля ввода ─────────────────────────────────────────────────────────── */
+entry,
+spinbutton,
+.entry {
+  padding: 3px 5px;
+  background-color: #0d0d0d;
+  color: @fg;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+  caret-color: @fg;
+}
+
+entry:focus,
+spinbutton:focus {
+  border-color: #2b5b84;
+}
+
+entry:disabled {
+  color: #6a6a6a;
+}
+
+/* ── меню ───────────────────────────────────────────────────────────────── */
+menu,
+.menu,
+.context-menu,
+popover.background,
+popover.menu {
+  background-color: @bg;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+  padding: 1px;
+}
+
+menuitem {
+  padding: 3px 10px;
+  color: @fg;
+}
+
+menuitem:hover,
+menu menuitem:hover {
+  background-color: @sel;
+  color: @sel_fg;
+}
+
+menuitem:disabled {
+  color: #6a6a6a;
+}
+
+separator {
+  min-height: 1px;
+  background-color: #3a3a3a;
+  border: none;
+}
+
+/* ── вкладки ────────────────────────────────────────────────────────────── */
+notebook > header {
+  background-color: @bg;
+  border: none;
+}
+
+notebook > header > tabs > tab {
+  padding: 3px 12px;
+  background-color: @bg2;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+}
+
+notebook > header > tabs > tab:checked {
+  background-color: @bg;
+  border-bottom-color: @bg;
+}
+
+/* ── списки и таблицы ───────────────────────────────────────────────────── */
+treeview.view {
+  background-color: #141414;
+  color: @fg;
+}
+
+treeview.view:selected,
+row:selected,
+list row:selected,
+treeview.view:selected:focus {
+  background-color: @sel;
+  color: @sel_fg;
+}
+
+treeview.view header button {
+  background-color: @bg2;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+  padding: 2px 6px;
+}
+
+/* ── полосы прокрутки ───────────────────────────────────────────────────── */
+scrollbar {
+  background-color: #141414;
+  border: 1px solid @shadow;
+}
+
+scrollbar slider {
+  min-width: 12px;
+  min-height: 12px;
+  background-color: #333333;
+  border: 1px solid @light;
+  border-radius: 0;
+}
+
+scrollbar slider:hover {
+  background-color: #404040;
+}
+
+scrollbar button {
+  min-width: 12px;
+  min-height: 12px;
+  padding: 0;
+  border: 1px solid @light;
+  background-color: @bg2;
+}
+
+/* ── чекбоксы / радио / переключатели ───────────────────────────────────── */
+check,
+radio {
+  min-width: 14px;
+  min-height: 14px;
+  background-color: #0d0d0d;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+check:checked,
+radio:checked {
+  background-color: @sel;
+  color: @sel_fg;
+  -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+}
+
+switch {
+  min-width: 40px;
+  min-height: 18px;
+  background-color: #0d0d0d;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+switch:checked {
+  background-color: #2b5b84;
+}
+
+/* ── прогресс / слайдеры ────────────────────────────────────────────────── */
+progressbar trough {
+  min-height: 16px;
+  background-color: #0d0d0d;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+progressbar progress {
+  background-color: #2b5b84;
+  border: none;
+}
+
+scale trough {
+  min-height: 6px;
+  background-color: #0d0d0d;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+scale highlight {
+  background-color: #2b5b84;
+}
+
+scale slider {
+  background-color: @bg2;
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+}
+
+/* ── прочее ─────────────────────────────────────────────────────────────── */
+tooltip,
+tooltip.background {
+  background-color: #2a2a2a;
+  color: @fg;
+  border: 1px solid @light;
+}
+
+frame {
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+scrolledwindow frame {
+  border: none;
+}
+
+infobar {
+  border: 2px solid;
+  border-color: @light @shadow @shadow @light;
+}
+
+calendar {
+  background-color: @bg;
+  color: @fg;
+  border: 2px solid;
+  border-color: @shadow @light @light @shadow;
+}
+
+calendar:selected {
+  background-color: @sel;
+  color: @sel_fg;
+}
+
+levelbar block.filled {
+  background-color: #2b5b84;
+  border: 1px solid @shadow;
+}
+
+levelbar trough {
+  background-color: #0d0d0d;
+  border: 1px solid @shadow;
+}

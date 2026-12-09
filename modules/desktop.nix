@@ -62,4 +62,6 @@
 
   # Noctalia открывает терминальные .desktop-файлы через $TERMINAL
   environment.sessionVariables.TERMINAL = "kitty";
+  # Electron/Chromium (VSCodium, Spotify) — нативный Wayland
+  environment.sessionVariables.NIXOS_OZONE_WL = "1";
 }

@@ -4,6 +4,13 @@
   lib,
   ...
 }:
+let
+  # Тёмная Win98-тема лежит в ./themes/win98-dark и кладётся в share/themes.
+  win98Dark = pkgs.runCommand "win98-dark-theme" { } ''
+    mkdir -p $out/share/themes
+    cp -r ${../../themes/win98-dark} $out/share/themes/Win98Dark
+  '';
+in
 {
   imports = [ ./niri.nix ];
 
@@ -74,22 +81,73 @@
     settings = {
       font_family = "JetBrainsMono Nerd Font";
       font_size = 11;
-      background_opacity = "0.92";
-      window_padding_width = 8;
+      background_opacity = "1.0";
+      window_padding_width = 6;
       confirm_os_window_close = 0;
       enable_audio_bell = "no";
-      cursor_shape = "beam";
-      tab_bar_style = "powerline";
+      cursor_shape = "block";
+      tab_bar_style = "separator";
+      tab_bar_edge = "top";
+      # тёмная палитра в духе Win98
+      foreground = "#d8d8d8";
+      background = "#0c0c0c";
+      selection_foreground = "#ffffff";
+      selection_background = "#0a246a";
+      cursor = "#d8d8d8";
+      color0 = "#1b1b1b";
+      color8 = "#555555";
+      color1 = "#b04a4a";
+      color9 = "#d06a6a";
+      color2 = "#4a8a4a";
+      color10 = "#6bb36b";
+      color3 = "#b08a3a";
+      color11 = "#d0ab5a";
+      color4 = "#3a6ea5";
+      color12 = "#5a8fd0";
+      color5 = "#8a5a9a";
+      color13 = "#b07ac0";
+      color6 = "#3a8a8a";
+      color14 = "#5ab0b0";
+      color7 = "#c0c0c0";
+      color15 = "#ffffff";
     };
   };
 
   # --- внешний вид ----------------------------------------------------------
   gtk = {
     enable = true;
-    theme.name = "Adwaita-dark";
-    iconTheme.name = "Papirus-Dark";
-    font.name = "Noto Sans";
-    font.size = 11;
+    theme = {
+      name = "Win98Dark";
+      package = win98Dark;
+    };
+    iconTheme = {
+      name = "Chicago95";
+      package = pkgs.chicago95;
+    };
+    font = {
+      name = "Noto Sans";
+      size = 11;
+    };
+    gtk3.extraConfig = {
+      gtk-application-prefer-dark-theme = 1;
+    };
+    gtk4.extraConfig = {
+      gtk-application-prefer-dark-theme = 1;
+    };
+  };
+
+  # Noctalia: тёмная тема и максимально чёрные поверхности.
+  # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia.
+  xdg.configFile."noctalia/config.toml".text = ''
+    [theme]
+    mode = "dark"
+    source = "builtin"
+    pure_black_dark = true
+  '';
+
+  # Spotify со Spicetify (пропатченный клиент через home-manager).
+  programs.spicetify = {
+    enable = true;
   };
 
   home.pointerCursor = {

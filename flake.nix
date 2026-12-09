@@ -8,6 +8,12 @@
       url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # Spotify со Spicetify: собирает пропатченный Spotify в home-manager.
+    spicetify-nix = {
+      url = "github:Gerg-L/spicetify-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -15,6 +21,7 @@
       self,
       nixpkgs,
       home-manager,
+      spicetify-nix,
       ...
     }:
     let
@@ -44,6 +51,7 @@
               home-manager.useGlobalPkgs = true;
               home-manager.useUserPackages = true;
               home-manager.backupFileExtension = "bak";
+              home-manager.sharedModules = [ spicetify-nix.homeManagerModules.default ];
               home-manager.users.eblan = import ./home/eblan;
             }
           ]

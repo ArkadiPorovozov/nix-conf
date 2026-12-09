@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Win98Dark
+Comment=Windows 98 style, dark palette
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Win98Dark
+MetacityTheme=Win98Dark
+IconTheme=Chicago95
+CursorTheme=Adwaita
+ButtonLayout=menu:minimize,maximize,close

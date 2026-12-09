@@ -10,6 +10,10 @@
     // https://niri-wm.github.io/niri/Configuration:-Introduction
 
     input {
+        // Mod = Win/Super (по умолчанию niri берёт Alt при вложенном запуске)
+        mod-key "Super"
+        mod-key-nested "Alt"
+
         keyboard {
             xkb {
                 layout "us,ru"
@@ -29,14 +33,14 @@
     }
 
     layout {
-        gaps 8
+        gaps 4
         center-focused-column "on-overflow"
         default-column-width { proportion 0.5; }
 
         focus-ring {
             width 2
-            active-color "#89b4fa"
-            inactive-color "#45475a"
+            active-color "#c0c0c0"
+            inactive-color "#3a3a3a"
         }
 
         border {
@@ -44,11 +48,7 @@
         }
 
         shadow {
-            on
-            softness 30
-            spread 5
-            offset x=0 y=5
-            color "#00000070"
+            off
         }
     }
 
@@ -61,7 +61,7 @@
 
     screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 
-    prefer-no-csd
+    // Оставляем CSD — GTK-приложения рисуют заголовки, их красит тема Win98Dark
 
     // Окно настроек Noctalia — плавающее, а не колонкой
     window-rule {

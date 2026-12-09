@@ -18,6 +18,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/packages.nix` | системные пакеты |
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk |
 | `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
+| `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
 ## 1. Подготовка репозитория
@@ -85,7 +86,13 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
 * Должен подняться Niri, сверху — бар Noctalia.
-* `Mod + Return` — kitty. `Mod` — это Super (Win).
+* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty.
+
+Тема: тёмный Win98 (`themes/win98-dark`, фаски через border-color), иконки
+Chicago95, Noctalia в `dark` + `pure_black_dark`.
+
+Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
+`programs.throne`), nodejs/npm, lua 5.4, JDK, python3.
 
 При первом запуске Noctalia покажет мастер настройки (тема, обои, раскладка) —
 это нормально, настройки сохранятся в `~/.config/noctalia` и
