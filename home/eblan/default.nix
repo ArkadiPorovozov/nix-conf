@@ -18,6 +18,26 @@ let
     mkdir -p $out/share/icons
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
+
+  # Пикселизатор иконок: берём Chicago95, уменьшаем каждый PNG вдвое
+  # и растягиваем обратно «ближайшим соседом» (point) — получаются
+  # крупные пиксели. Итог — тема иконок Pixel95.
+  pixelIcons = pkgs.runCommand "pixel95-icons" {
+    nativeBuildInputs = [ pkgs.imagemagick pkgs.gtk3 ];
+  } ''
+    im=${pkgs.imagemagick}/bin/magick
+    [ -x "$im" ] || im=${pkgs.imagemagick}/bin/convert
+
+    mkdir -p $out/share/icons
+    cp -rL ${pkgs.chicago95}/share/icons/Chicago95 $out/share/icons/Pixel95
+    chmod -R u+w $out/share/icons/Pixel95
+    find $out/share/icons/Pixel95 -type f -name '*.png' -print0 \
+      | while IFS= read -r -d "" f; do
+          "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$f" \
+            2>/dev/null || true
+        done
+    gtk-update-icon-cache -f -t $out/share/icons/Pixel95 2>/dev/null || true
+  '';
 in
 {
   imports = [ ./niri.nix ];
@@ -96,26 +116,26 @@ in
       cursor_shape = "block";
       tab_bar_style = "separator";
       tab_bar_edge = "top";
-      # только чёрный / красный / синий / белый
+      # только чёрный / серый / белый / красный (без синего)
       foreground = "#ffffff";
       background = "#000000";
-      selection_foreground = "#ffffff";
-      selection_background = "#0000aa";
+      selection_foreground = "#000000";
+      selection_background = "#ffffff";
       cursor = "#ffffff";
       color0 = "#000000";
       color8 = "#555555";
       color1 = "#aa0000";
       color9 = "#ff5555";
-      color2 = "#0000aa";
-      color10 = "#5555ff";
+      color2 = "#c0c0c0";
+      color10 = "#ffffff";
       color3 = "#ffffff";
       color11 = "#ffffff";
-      color4 = "#0000aa";
-      color12 = "#5555ff";
+      color4 = "#c0c0c0";
+      color12 = "#ffffff";
       color5 = "#aa0000";
       color13 = "#ff5555";
-      color6 = "#0000aa";
-      color14 = "#5555ff";
+      color6 = "#c0c0c0";
+      color14 = "#ffffff";
       color7 = "#ffffff";
       color15 = "#ffffff";
     };
@@ -129,8 +149,8 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      name = "Chicago95";
-      package = pkgs.chicago95;
+      name = "Pixel95";
+      package = pixelIcons;
     };
     font = {
       name = "Terminus";
@@ -164,7 +184,7 @@ in
     open_near_click_control_center = true
     transparency_mode = "solid"
     borders = true
-    border_color = "#ffffff"
+    border_color = "#4a4a4a"
     border_width = 1.0
 
     [theme]
@@ -184,14 +204,14 @@ in
 
     [bar.main]
     position = "bottom"
-    thickness = 34
+    thickness = 56
     background_opacity = 1.0
     compositor_blur = false
     radius = 0
     margin_ends = 0
     margin_edge = 0
-    padding = 2
-    widget_spacing = 2
+    padding = 4
+    widget_spacing = 4
     scale = 1.0
     font_scale = 1.0
     shadow = false
@@ -200,7 +220,7 @@ in
     capsule = true
     capsule_fill = "surface_container"
     capsule_radius = 0.0
-    capsule_border = "#ffffff"
+    capsule_border = "#4a4a4a"
     capsule_border_width = 1.0
     start = ["launcher", "taskbar"]
     center = []
@@ -215,7 +235,8 @@ in
     # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
     show_window_title = false
-    item_spacing = 8
+    item_spacing = 14
+    icon_scale = 1.3
     show_active_indicator = true
     pinned = ["firefox", "codium", "kitty", "spotify"]
   '';

@@ -1,22 +1,22 @@
-/* Firefox: убираем все скругления, чёрный тулбар, серые меню в стиле Win98. */
+/* Firefox: без скруглений, тёмно-серые окна, пунктир белых точек.
+   Синий не используется. */
 
 :root {
-  --toolbar-bgcolor: #000000 !important;
+  --toolbar-bgcolor: #141414 !important;
   --toolbar-color: #ffffff !important;
-  --lwt-accent-color: #000000 !important;
+  --lwt-accent-color: #141414 !important;
   --lwt-text-color: #ffffff !important;
   --tab-selected-bgcolor: #ffffff !important;
   --tab-selected-textcolor: #000000 !important;
-  --arrowpanel-background: #c0c0c0 !important;
-  --arrowpanel-color: #000000 !important;
-  --arrowpanel-border-color: #000000 !important;
+  --arrowpanel-background: #242424 !important;
+  --arrowpanel-color: #ffffff !important;
+  --arrowpanel-border-color: #4a4a4a !important;
   --panel-border-radius: 0 !important;
   --tab-border-radius: 0 !important;
   --toolbarbutton-border-radius: 0 !important;
   --urlbar-border-radius: 0 !important;
 }
 
-/* Никаких скруглений нигде */
 * {
   border-radius: 0 !important;
 }
@@ -27,16 +27,15 @@
 #PersonalToolbar,
 #sidebar-header,
 #titlebar {
-  background-color: #000000 !important;
+  background-color: #141414 !important;
   color: #ffffff !important;
   border-radius: 0 !important;
 }
 
 #navigator-toolbox {
-  border-bottom: 2px solid #ffffff !important;
+  border-bottom: 1px dotted #ffffff !important;
 }
 
-/* Вкладки — серые плитки, активная белая */
 .tabbrowser-tab,
 .tab-background,
 .tab-content,
@@ -45,8 +44,8 @@
 }
 
 .tab-background {
-  background-color: #c0c0c0 !important;
-  border: 1px solid #000000 !important;
+  background-color: #242424 !important;
+  border: 1px solid #4a4a4a !important;
 }
 
 .tabbrowser-tab[selected="true"] .tab-background {
@@ -54,39 +53,43 @@
 }
 
 .tabbrowser-tab .tab-label {
+  color: #ffffff !important;
+}
+
+.tabbrowser-tab[selected="true"] .tab-label {
   color: #000000 !important;
 }
 
-/* Адресная строка */
 #urlbar,
 #urlbar-background,
 #searchbar {
   border-radius: 0 !important;
-  background-color: #000000 !important;
+  background-color: #141414 !important;
   color: #ffffff !important;
-  border: 2px solid #ffffff !important;
+  border: 1px solid #4a4a4a !important;
+  outline: 1px dotted #ffffff !important;
+  outline-offset: -3px !important;
 }
 
 #urlbar[focused] #urlbar-background {
-  border-color: #5555ff !important;
+  outline-color: #ffffff !important;
 }
 
-/* Меню и панели — серые, чёрный текст */
 menupopup,
 panel,
 panelview,
 #appMenu-popup,
 #unified-extensions-panel {
   --panel-border-radius: 0 !important;
-  background-color: #c0c0c0 !important;
-  color: #000000 !important;
-  border: 2px solid #000000 !important;
+  background-color: #242424 !important;
+  color: #ffffff !important;
+  border: 1px solid #4a4a4a !important;
 }
 
 menuitem,
 menu,
 toolbarbutton.subviewbutton {
-  color: #000000 !important;
+  color: #ffffff !important;
 }
 
 menuitem:hover,
@@ -94,11 +97,10 @@ menu:hover,
 menuitem[_moz-menuactive="true"],
 menu[_moz-menuactive="true"],
 toolbarbutton.subviewbutton:hover {
-  background-color: #000000 !important;
-  color: #ffffff !important;
+  background-color: #ffffff !important;
+  color: #000000 !important;
 }
 
-/* Кнопки тулбара */
 toolbarbutton,
 toolbarbutton > .toolbarbutton-icon {
   border-radius: 0 !important;
