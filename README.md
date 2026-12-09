@@ -85,18 +85,27 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 ## 4. После ребута
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
-* Должен подняться Niri, сверху — бар Noctalia.
+* Должен подняться Niri, снизу — таскбар Noctalia (кнопка «Пуск», кнопки окон, часы).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty.
 
-Тема: тёмный Win98 (`themes/win98-dark`, фаски через border-color), иконки
-Chicago95, Noctalia в `dark` + `pure_black_dark`.
+Тема: тёмный Win98 (`themes/win98-dark`, фаски через border-color, все углы
+квадратные), иконки и пиксельные курсоры Chicago95, шрифт Terminus без
+сглаживания (`fonts.fontconfig.antialias = false`), Noctalia в `dark` +
+`pure_black_dark`, панель снизу, радиусы 0.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
 `programs.throne`), nodejs/npm, lua 5.4, JDK, python3.
 
-При первом запуске Noctalia покажет мастер настройки (тема, обои, раскладка) —
-это нормально, настройки сохранятся в `~/.config/noctalia` и
-`~/.local/state/noctalia`.
+Если панель осталась сверху или тема не применилась — значит GUI Noctalia
+записал старые настройки в `~/.local/state/noctalia/settings.toml` (этот файл
+перекрывает `~/.config/noctalia/config.toml`). Удали его и перезапусти сессию:
+
+```bash
+rm ~/.local/state/noctalia/settings.toml
+```
+
+Установщик делает это автоматически один раз (старый файл сохраняется рядом
+как `settings.toml.bak`), чтобы новая панель и тема применились.
 
 Основные бинды:
 

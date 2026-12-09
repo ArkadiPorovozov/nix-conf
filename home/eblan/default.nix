@@ -10,6 +10,13 @@ let
     mkdir -p $out/share/themes
     cp -r ${../../themes/win98-dark} $out/share/themes/Win98Dark
   '';
+
+  # Пиксельные курсоры из Chicago95 (в самом пакете они не ставятся).
+  win98Cursors = pkgs.runCommand "chicago95-cursors" { } ''
+    mkdir -p $out/share/icons
+    cp -r ${pkgs.chicago95.src}/Cursors/Chicago95_Animated_Hourglass_Cursors \
+      $out/share/icons/Chicago95
+  '';
 in
 {
   imports = [ ./niri.nix ];
@@ -79,8 +86,8 @@ in
   programs.kitty = {
     enable = true;
     settings = {
-      font_family = "JetBrainsMono Nerd Font";
-      font_size = 11;
+      font_family = "Terminus (TTF)";
+      font_size = 12;
       background_opacity = "1.0";
       window_padding_width = 6;
       confirm_os_window_close = 0;
@@ -125,8 +132,8 @@ in
       package = pkgs.chicago95;
     };
     font = {
-      name = "Noto Sans";
-      size = 11;
+      name = "Terminus";
+      size = 9;
     };
     gtk3.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
@@ -136,13 +143,71 @@ in
     };
   };
 
-  # Noctalia: тёмная тема и максимально чёрные поверхности.
-  # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia.
+  # Qt-приложения (Throne) тоже берут GTK-тему и пиксельный шрифт.
+  qt = {
+    enable = true;
+    platformTheme.name = "gtk3";
+  };
+
+  # Noctalia: тёмная тема, квадратные углы, панель снизу как в Win98.
+  # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia
+  # и перекрывают этот файл.
   xdg.configFile."noctalia/config.toml".text = ''
+    [shell]
+    corner_radius_scale = 0.0
+    font_family = "Terminus (TTF)"
+    panel_anchor_bar = "main"
+
+    [shell.panel]
+    open_near_click_launcher = true
+    open_near_click_control_center = true
+    transparency_mode = "solid"
+    borders = true
+    border_color = "#4f4f4f"
+    border_width = 1.0
+
     [theme]
     mode = "dark"
     source = "builtin"
     pure_black_dark = true
+
+    [bar.main]
+    position = "bottom"
+    thickness = 34
+    background_opacity = 1.0
+    compositor_blur = false
+    radius = 0
+    margin_ends = 0
+    margin_edge = 0
+    padding = 2
+    widget_spacing = 2
+    scale = 1.0
+    font_scale = 1.0
+    shadow = false
+    auto_hide = false
+    reserve_space = true
+    capsule = true
+    capsule_fill = "surface_container"
+    capsule_radius = 0.0
+    capsule_border = "#4f4f4f"
+    capsule_border_width = 1.0
+    start = ["launcher", "taskbar"]
+    center = []
+    end = ["tray", "volume", "network", "battery", "clock"]
+
+    # Кнопка "Пуск" слева, как в Win98.
+    [widget.launcher]
+    glyph = "brand-windows"
+    custom_label = "Пуск"
+    show_glyph = true
+
+    # Кнопки запущенных окон с подписями, как в таскбаре Win98.
+    [widget.taskbar]
+    show_window_title = true
+    window_title_max_width = 150
+    item_spacing = 4
+    show_active_indicator = true
+    pinned = ["firefox", "codium", "kitty", "spotify"]
   '';
 
   # Spotify со Spicetify (пропатченный клиент через home-manager).
@@ -152,8 +217,8 @@ in
 
   home.pointerCursor = {
     enable = true;
-    name = "Adwaita";
-    package = pkgs.adwaita-icon-theme;
+    name = "Chicago95";
+    package = win98Cursors;
     size = 24;
     gtk.enable = true;
   };

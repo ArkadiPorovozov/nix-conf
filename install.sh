@@ -209,5 +209,18 @@ fi
 # запуск установщика или `git pull` упрётся в Permission denied.
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 
+# Noctalia хранит настройки из GUI в ~/.local/state/noctalia/settings.toml,
+# и этот файл перекрывает наш ~/.config/noctalia/config.toml. Один раз
+# убираем старые настройки (с бэкапом), иначе новая панель снизу и тема
+# не применятся. Маркер не даёт стирать настройки при каждом обновлении.
+NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
+NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v1"
+if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
+  log "Сбрасываю старые настройки Noctalia (бэкап: $NOCTALIA_STATE.bak)"
+  mv "$NOCTALIA_STATE" "$NOCTALIA_STATE.bak"
+  mkdir -p "$(dirname "$NOCTALIA_MARK")"
+  touch "$NOCTALIA_MARK"
+fi
+
 log "Готово. Конфиг лежит в $DEST"
 log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."

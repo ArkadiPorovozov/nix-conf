@@ -16,9 +16,14 @@
 }
 
 window,
-.background {
+window.csd,
+window.background,
+.background,
+decoration {
   background-color: @bg;
   color: @fg;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* ── заголовки окон ─────────────────────────────────────────────────────── */
