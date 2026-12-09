@@ -52,9 +52,9 @@
         }
     }
 
-    // Сначала пикселизируем иконки (готовые пропускает), потом поднимаем
-    // Noctalia — иначе ярлыки пропадают, пока тема ещё не собрана.
-    spawn-sh "pixelize-icons; exec noctalia"
+    // Иконки пикселизируем в фоне, а Noctalia поднимаем сразу.
+    spawn-sh-at-startup "pixelize-icons >/dev/null 2>&1"
+    spawn-at-startup "noctalia"
 
     hotkey-overlay {
         skip-at-startup

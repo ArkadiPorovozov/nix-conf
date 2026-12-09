@@ -26,9 +26,9 @@ if [ -z "$HOST" ]; then
 fi
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
+die() { printf '\033[1;31moshibka:\033[0m %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" -ne 0 ] || die "Запусти как обычный пользователь, не через sudo."
+[ "$(id -u)" -ne 0 ] || die "Zapusti kak obychnyi polzovatel, ne cherez sudo."
 
 # --- самопроверка версии ------------------------------------------------------
 # Установщик узнаёт последний коммит ветки и, если локальная копия отличается,
@@ -68,14 +68,14 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
     done
     if [ "$got" -eq 1 ]; then
       if [ -f "$0" ] && cmp -s "$tmp_self" "$0"; then
-        log "Установщик актуален: $new_rev"
+        log "Ustanovshchik aktualen: $new_rev"
         rm -f "$tmp_self"
       else
-        log "Найден новый коммит $new_rev — запускаю свежий установщик"
+        log "Naiden novyi kommit $new_rev — zapuskayu svezhii ustanovshchik"
         INSTALLER_REV="$new_rev" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
       fi
     else
-      log "Не смог проверить обновление, продолжаю текущей версией"
+      log "Ne smog proverit obnovlenie, prodolzhayu tekushchei versiei"
       rm -f "$tmp_self"
     fi
   fi
@@ -87,8 +87,8 @@ if [ -z "$SRC" ]; then
   if [ -f "./flake.nix" ]; then
     SRC="$PWD"
   else
-    command -v curl >/dev/null || die "Нужен curl."
-    command -v tar >/dev/null || die "Нужен tar."
+    command -v curl >/dev/null || die "Nuzhen curl."
+    command -v tar >/dev/null || die "Nuzhen tar."
     SRC="$(mktemp -d)"
     # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
     # файла, поэтому пробуем несколько путей к одному и тому же архиву.
@@ -98,25 +98,25 @@ if [ -z "$SRC" ]; then
       "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
       "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
     do
-      log "Качаю $REPO@$BRANCH: $url"
+      log "Kachayu $REPO@$BRANCH: $url"
       if curl -fsSL --retry 2 --connect-timeout 15 "$url" \
            | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
         fetched=1
         break
       fi
     done
-    [ "$fetched" -eq 1 ] || die "Не смог скачать архив. Проверь сеть или сделай: git clone https://github.com/$REPO \"\$DEST\""
+    [ "$fetched" -eq 1 ] || die "Ne smog skachat arkhiv. Prover set ili sdelai: git clone https://github.com/$REPO \"\$DEST\""
   fi
 fi
 
-[ -f "$SRC/flake.nix" ] || die "В $SRC нет flake.nix"
+[ -f "$SRC/flake.nix" ] || die "V $SRC net flake.nix"
 
 if [ "$SRC" != "$DEST" ]; then
-  log "Копирую конфиг в $DEST"
+  log "Kopiruyu konfig v $DEST"
   # Прошлый запуск мог оставить root-овые файлы: sudo nixos-rebuild пишет
   # flake.lock в каталог конфига. Тогда chmod/cp падают с EPERM.
   if [ -e "$DEST" ] && ! rm -rf "$DEST" 2>/dev/null; then
-    log "Убираю старую копию через sudo (в ней root-овые файлы)"
+    log "Ubirayu staruyu kopiyu cherez sudo (v nei root-ovye faily)"
     sudo rm -rf "$DEST"
   fi
   mkdir -p "$DEST"
@@ -129,10 +129,10 @@ fi
 HW="$DEST/hosts/nixos/hardware-configuration.nix"
 
 if [ -f /etc/nixos/hardware-configuration.nix ]; then
-  log "Беру железо из /etc/nixos/hardware-configuration.nix"
+  log "Beru zhelezo iz /etc/nixos/hardware-configuration.nix"
   install -m 0644 /etc/nixos/hardware-configuration.nix "$HW"
 else
-  log "Генерирую hardware-configuration.nix"
+  log "Generiruyu hardware-configuration.nix"
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
@@ -149,7 +149,7 @@ if [ ! -d /sys/firmware/efi ]; then
     ROOT_DISK="$(lsblk -no PKNAME "$ROOT_SRC" 2>/dev/null | head -n1)"
   fi
   [ -n "$ROOT_DISK" ] || ROOT_DISK="sda"
-  log "BIOS-загрузка: GRUB на /dev/$ROOT_DISK"
+  log "BIOS-zagruzka: GRUB na /dev/$ROOT_DISK"
   cat > "$BOOT" <<EOF
 { ... }:
 {
@@ -161,7 +161,7 @@ if [ ! -d /sys/firmware/efi ]; then
 }
 EOF
 elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
-  log "UEFI: systemd-boot (ESP смонтирован в /boot)"
+  log "UEFI: systemd-boot (ESP smontirovan v /boot)"
   cat > "$BOOT" <<'EOF'
 { ... }:
 {
@@ -170,7 +170,7 @@ elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
 }
 EOF
 else
-  log "UEFI без ESP в /boot: GRUB с efiInstallAsRemovable"
+  log "UEFI bez ESP v /boot: GRUB s efiInstallAsRemovable"
   cat > "$BOOT" <<'EOF'
 { ... }:
 {
@@ -188,19 +188,19 @@ fi
 # Если конфиг — git-клон, flake увидит только отслеживаемые файлы,
 # поэтому добавляем hardware-configuration.nix и правки в индекс.
 if [ -d "$DEST/.git" ]; then
-  log "Индексирую изменения для flake"
+  log "Indeksiruyu izmeneniya dlya flake"
   git -C "$DEST" add -A
 fi
 
-log "Запрашиваю sudo..."
+log "Zaprashivayu sudo..."
 sudo -v
 
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
 # Включаем flakes через NIX_CONFIG, который nix читает из окружения.
-log "Собираю и переключаю систему (профиль: $HOST, первый раз это долго)"
+log "Sobirayu i pereklyuchayu sistemu (profil: $HOST, pervyi raz eto dolgo)"
 if ! sudo env NIX_CONFIG="experimental-features = nix-command flakes" \
       nixos-rebuild switch --flake "$DEST#$HOST"; then
-  log "Повторяю с --option experimental-features..."
+  log "Povtoryayu s --option experimental-features..."
   sudo nixos-rebuild switch --flake "$DEST#$HOST" \
     --option experimental-features "nix-command flakes"
 fi
@@ -216,11 +216,11 @@ sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
 NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v7"
 if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
-  log "Сбрасываю старые настройки Noctalia (бэкап: $NOCTALIA_STATE.bak)"
+  log "Sbrasyvayu starye nastroiki Noctalia (bekap: $NOCTALIA_STATE.bak)"
   mv "$NOCTALIA_STATE" "$NOCTALIA_STATE.bak"
   mkdir -p "$(dirname "$NOCTALIA_MARK")"
   touch "$NOCTALIA_MARK"
 fi
 
-log "Готово. Конфиг лежит в $DEST"
-log "Перезагрузись, залогинься под eblan — и должен подняться Niri + Noctalia."
+log "Gotovo. Konfig lezhit v $DEST"
+log "Perezagruzis, zaloginsya pod eblan — i dolzhen podnyatsya Niri + Noctalia."
