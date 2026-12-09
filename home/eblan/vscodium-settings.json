@@ -1,0 +1,112 @@
+{
+  "workbench.activityBar.location": "top",
+  "explorer.confirmDragAndDrop": false,
+  "explorer.confirmDelete": false,
+  "git.autofetch": true,
+  "editor.fontFamily": "Monocraft, Consolas, monospace",
+  "terminal.integrated.fontFamily": "Monocraft",
+  "markdown.preview.fontFamily": "Monocraft",
+  "editor.cursorBlinking": "expand",
+  "editor.cursorStyle": "line",
+  "editor.cursorWidth": 2,
+  "editor.cursorSmoothCaretAnimation": "on",
+  "workbench.experimental.fontFamily": "Monocraft Light",
+  "window.titleBarStyle": "custom",
+  "workbench.sideBar.experimental.fontFamily": "Monocraft Light",
+  "workbench.statusBar.experimental.fontFamily": "Monocraft Light",
+  "workbench.tabs.experimental.fontFamily": "Monocraft Light",
+  "workbench.bottomPane.experimental.fontFamily": "Monocraft Light",
+  "workbench.activityBar.experimental.fontFamily": "Monocraft Light",
+  "workbench.colorCustomizations": {
+    "editorCursor.foreground": "#d5e0e7",
+    "editorCursor.background": "#000000",
+    "editor.background": "#000000",
+    "editor.foreground": "#ffffff",
+    "sideBar.background": "#000000",
+    "sideBar.foreground": "#cccccc",
+    "sideBar.border": "#000000",
+    "tab.activeBackground": "#000000",
+    "tab.activeForeground": "#ffffff",
+    "tab.inactiveBackground": "#000000",
+    "tab.inactiveForeground": "#555555",
+    "tab.border": "#000000",
+    "activityBar.background": "#000000",
+    "activityBar.foreground": "#ffffff",
+    "activityBar.inactiveForeground": "#858585",
+    "statusBar.background": "#000000",
+    "statusBar.foreground": "#ffffff",
+    "panel.background": "#000000",
+    "panel.border": "#000000",
+    "quickInput.background": "#000000",
+    "quickInput.foreground": "#cccccc"
+  },
+  "editor.tokenColorCustomizations": {
+    "comments": "#7c817a",
+    "functions": "#ff0000",
+    "textMateRules": [
+      {
+        "scope": "keyword.control.lua",
+        "settings": {
+          "foreground": "#b87613"
+        }
+      },
+      {
+        "scope": "keyword.operator.logical.lua",
+        "settings": {
+          "foreground": "#ffffff"
+        }
+      },
+      {
+        "scope": "support.function.lua, entity.name.function.lua",
+        "settings": {
+          "foreground": "#fa0000"
+        }
+      },
+      {
+        "scope": "support.tabs.lua",
+        "settings": {
+          "foreground": "#96d5ff"
+        }
+      },
+      {
+        "scope": "variable.other.local.lua, variable.other.readwrite.lua",
+        "settings": {
+          "foreground": "#339c79"
+        }
+      },
+      {
+        "scope": "variable.other.lua",
+        "settings": {
+          "foreground": "#ccad72"
+        }
+      },
+      {
+        "scope": "variable.other.property.lua",
+        "settings": {
+          "foreground": "#fac286"
+        }
+      }
+    ]
+  },
+  "workbench.editorAssociations": {
+    "{hexdiff}:/**/*.*": "hexEditor.hexedit",
+    "*.bin": "hexEditor.hexedit",
+    "*.png": "imagePreview.previewEditor"
+  },
+  "files.autoSave": "afterDelay",
+  "factorio.docs.usePrototypeDumps": true,
+  "workbench.colorTheme": "X",
+  "omnicopilot.baseUrl": "http://localhost:20128/api/v1/vscode/sk-967993dde2a679d2-c4916d-15e9b754",
+  "java.imports.gradle.wrapper.checksums": [
+    {
+      "sha256": "238e777fcddd7e34f9708186085def2abd6e08e658505b38718d79d74c21abd5",
+      "allowed": true
+    }
+  ],
+  "redhat.telemetry.enabled": true,
+  "update.enableWindowsBackgroundUpdates": false,
+  "workbench.browser.showInTitleBar": true,
+  "workbench.startupEditor": "none",
+  "network.meteredConnection": "off",
+  "terminal.integrated.enableMultiLinePasteWarning": "never"
+}

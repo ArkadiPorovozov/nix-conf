@@ -54,6 +54,8 @@
 
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
+    // Пикселизировать иконки в ~/.local/share/icons/Pixel95 (пропускает готовые)
+    spawn-at-startup "pixelize-icons"
 
     hotkey-overlay {
         skip-at-startup

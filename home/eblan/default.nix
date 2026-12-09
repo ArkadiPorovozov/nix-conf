@@ -19,25 +19,70 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Пикселизатор иконок: берём Chicago95, уменьшаем каждый PNG вдвое
-  # и растягиваем обратно «ближайшим соседом» (point) — получаются
-  # крупные пиксели. Итог — тема иконок Pixel95.
-  pixelIcons = pkgs.runCommand "pixel95-icons" {
-    nativeBuildInputs = [ pkgs.imagemagick pkgs.gtk3 ];
-  } ''
-    im=${pkgs.imagemagick}/bin/magick
-    [ -x "$im" ] || im=${pkgs.imagemagick}/bin/convert
+  # Лёгкая утилита: уже на системе проходит по исходной теме иконок,
+  # пикселизирует каждую (уменьшение вдвое + растяжка nearest-neighbor)
+  # в ~/.local/share/icons/Pixel95. Уже готовые иконки пропускает,
+  # недостающие делает из оригинала. Ничего не собирается в Nix заранее.
+  pixelizeIcons = pkgs.writeShellApplication {
+    name = "pixelize-icons";
+    runtimeInputs = with pkgs; [
+      imagemagick
+      findutils
+      coreutils
+      gnused
+      gtk3
+      glib
+    ];
+    text = ''
+      force=0
+      if [ "''${1:-}" = "--force" ] || [ "''${1:-}" = "-f" ]; then
+        force=1
+        shift
+      fi
 
-    mkdir -p $out/share/icons
-    cp -rL ${pkgs.chicago95}/share/icons/Chicago95 $out/share/icons/Pixel95
-    chmod -R u+w $out/share/icons/Pixel95
-    find $out/share/icons/Pixel95 -type f -name '*.png' -print0 \
-      | while IFS= read -r -d "" f; do
-          "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$f" \
-            2>/dev/null || true
-        done
-    gtk-update-icon-cache -f -t $out/share/icons/Pixel95 2>/dev/null || true
-  '';
+      src="''${1:-${pkgs.chicago95}/share/icons/Chicago95}"
+      dst="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/Pixel95"
+
+      if [ ! -d "$src" ]; then
+        echo "pixelize-icons: исходная тема не найдена: $src" >&2
+        exit 0
+      fi
+
+      if [ "$force" = 1 ]; then
+        rm -rf "$dst"
+      fi
+
+      mkdir -p "$dst"
+      if [ -f "$src/index.theme" ] && [ ! -f "$dst/index.theme" ]; then
+        cp "$src/index.theme" "$dst/index.theme"
+      fi
+
+      im="magick"
+      command -v magick >/dev/null 2>&1 || im="convert"
+
+      count=0
+      while IFS= read -r -d "" f; do
+        rel="''${f#"$src"/}"
+        out="$dst/$rel"
+        if [ -e "$out" ]; then
+          continue
+        fi
+        mkdir -p "$(dirname "$out")"
+        if "$im" "$f" -filter point -resize 50% -filter point -resize 200% "$out" 2>/dev/null; then
+          count=$((count + 1))
+        else
+          cp -f "$f" "$out"
+        fi
+      done < <(find -L "$src" -type f -name '*.png' -print0)
+
+      gtk-update-icon-cache -f -t "$dst" >/dev/null 2>&1 || true
+      echo "pixelize-icons: готово, новых иконок: $count → $dst"
+
+      if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface icon-theme Pixel95 2>/dev/null || true
+      fi
+    '';
+  };
 in
 {
   imports = [ ./niri.nix ];
@@ -64,6 +109,7 @@ in
     papirus-icon-theme
     brightnessctl
     playerctl
+    pixelizeIcons
   ];
 
   home.sessionVariables = {
@@ -150,7 +196,6 @@ in
     };
     iconTheme = {
       name = "Pixel95";
-      package = pixelIcons;
     };
     font = {
       name = "Terminus";
@@ -169,6 +214,9 @@ in
     enable = true;
     platformTheme.name = "gtk3";
   };
+
+  # dconf нужен, чтобы gsettings (в т.ч. тема иконок для Noctalia) обновились.
+  dconf.enable = true;
 
   # Noctalia: тёмная тема, квадратные углы, панель снизу как в Win98.
   # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia
@@ -191,7 +239,7 @@ in
     mode = "dark"
     source = "custom"
     custom_palette = "Win98"
-    pure_black_dark = true
+    pure_black_dark = false
 
     # Обои — сплошной чёрный, без картинки.
     [wallpaper]
@@ -232,6 +280,7 @@ in
     custom_image_colorize = false
     custom_label = "Пуск"
     show_glyph = false
+    color = "#c0c0c0"
 
     # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
@@ -239,7 +288,24 @@ in
     item_spacing = 14
     icon_scale = 1.3
     show_active_indicator = true
+    color = "#c0c0c0"
     pinned = ["firefox", "codium", "kitty", "spotify"]
+
+    # Правая часть бара — белая, чтобы читалась на серой полосе.
+    [widget.tray]
+    color = "#ffffff"
+
+    [widget.volume]
+    color = "#ffffff"
+
+    [widget.network]
+    color = "#ffffff"
+
+    [widget.battery]
+    color = "#ffffff"
+
+    [widget.clock]
+    color = "#ffffff"
   '';
 
   # Палитра Noctalia: только чёрный, белый, серый, красный.
@@ -250,6 +316,16 @@ in
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   programs.spicetify = {
     enable = true;
+  };
+
+  # VSCodium: сюда перенесён рабочий settings.json (Monocraft, тёмные цвета,
+  # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
+  programs.vscodium = {
+    enable = true;
+    profiles.default = {
+      userSettings = ./vscodium-settings.json;
+      mutableUserSettings = true;
+    };
   };
 
   # Firefox: системный заголовок (квадратный), userChrome убирает скругления,

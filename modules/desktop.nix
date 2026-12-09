@@ -55,6 +55,7 @@
   fonts.packages = with pkgs; [
     terminus_font
     terminus_font_ttf
+    monocraft
     nerd-fonts.jetbrains-mono
     noto-fonts
     noto-fonts-color-emoji
