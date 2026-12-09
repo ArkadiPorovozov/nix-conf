@@ -52,8 +52,7 @@
         }
     }
 
-    // Иконки пикселизируем в фоне, а Noctalia поднимаем сразу.
-    spawn-sh-at-startup "pixelize-icons >/dev/null 2>&1"
+    // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
 
     hotkey-overlay {

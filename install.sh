@@ -209,26 +209,6 @@ fi
 # запуск установщика или `git pull` упрётся в Permission denied.
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 
-# Сгенерировать пиксельные иконки сразу после переключения, чтобы к ребуту
-# тема Pixel95 уже лежала в ~/.local/share/icons. Один раз делаем --force,
-# чтобы перезаписать возможные старые нe-пиксельные файлы.
-PIX_MARK="$HOME/.local/state/nixos-config/pixel95-v2"
-for PI in "$HOME/.nix-profile/bin/pixelize-icons" \
-          "/etc/profiles/per-user/$(id -un)/bin/pixelize-icons"; do
-  if [ -x "$PI" ]; then
-    if [ ! -f "$PIX_MARK" ]; then
-      log "Pikselyu ikonki (pervyi raz, mozhet zanyat minutu)..."
-      "$PI" --force >/dev/null 2>&1 || true
-      mkdir -p "$(dirname "$PIX_MARK")"
-      touch "$PIX_MARK"
-    else
-      log "Obnovlyayu ikonki..."
-      "$PI" >/dev/null 2>&1 || true
-    fi
-    break
-  fi
-done
-
 # Noctalia хранит настройки из GUI в ~/.local/state/noctalia/settings.toml,
 # и этот файл перекрывает наш ~/.config/noctalia/config.toml. Один раз
 # убираем старые настройки (с бэкапом), иначе новая панель снизу и тема

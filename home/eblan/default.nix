@@ -2,6 +2,7 @@
   config,
   pkgs,
   lib,
+  pixora-icons,
   ...
 }:
 let
@@ -19,102 +20,22 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Лёгкая утилита: уже на системе проходит по исходной теме иконок,
-  # пикселизирует каждую (уменьшение вдвое + растяжка nearest-neighbor)
-  # в ~/.local/share/icons/Pixel95. Уже готовые иконки пропускает,
-  # недостающие делает из оригинала. Ничего не собирается в Nix заранее.
-  pixelizeIcons = pkgs.writeShellScriptBin "pixelize-icons" ''
-    set -euo pipefail
-
-    export PATH="${
-      lib.makeBinPath (with pkgs; [
-        imagemagick
-        findutils
-        coreutils
-        gnused
-        gnugrep
-        gtk3
-        glib
-      ])
-    }:$PATH"
-
-    cache_dir="''${XDG_CACHE_HOME:-$HOME/.cache}"
-    mkdir -p "$cache_dir"
-    log_file="$cache_dir/pixelize-icons.log"
-
-    force=0
-    if [ "''${1:-}" = "--force" ] || [ "''${1:-}" = "-f" ]; then
-      force=1
-      shift
-    fi
-
-    src="''${1:-${pkgs.chicago95}/share/icons/Chicago95}"
-    dst="''${XDG_DATA_HOME:-$HOME/.local/share}/icons/Pixel95"
-
-    if [ ! -d "$src" ]; then
-      echo "pixelize-icons: исходная тема не найдена: $src" >&2
-      exit 0
-    fi
-
-    if [ "$force" = 1 ]; then
-      rm -rf "$dst"
-    fi
-
-    mkdir -p "$dst"
-
-    # index.theme: имя + наследование Adwaita/hicolor, чтобы иконки,
-    # которых нет в исходной теме, не пропадали (брались запасные).
-    if [ -f "$src/index.theme" ]; then
-      [ -f "$dst/index.theme" ] || cp "$src/index.theme" "$dst/index.theme"
-      if grep -q '^Inherits=' "$dst/index.theme"; then
-        sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' "$dst/index.theme"
-      else
-        sed -i '/^\[Icon Theme\]/a Inherits=Adwaita,hicolor' "$dst/index.theme"
-      fi
-      sed -i 's/^Name=.*/Name=Pixel95/' "$dst/index.theme"
-    fi
-
-    im="${pkgs.imagemagick}/bin/magick"
-    [ -x "$im" ] || im="${pkgs.imagemagick}/bin/convert"
-
-    before=$(find "$dst" -type f -name '*.png' | wc -l || true)
-
-    # Пиксельный фильтр: nearest-neighbor 50% → 200% (крупные пиксели).
-    export PIX_SRC="$src" PIX_DST="$dst" PIX_IM="$im"
-    jobs="$(nproc 2>/dev/null || echo 2)"
-    # shellcheck disable=SC2016
-    find -L "$src" -type f -name '*.png' -print0 \
-      | xargs -0 -r -P "$jobs" -n 1 bash -c '
-          f="$1"
-          rel="''${f#"$PIX_SRC"/}"
-          out="$PIX_DST/$rel"
-          [ -e "$out" ] && exit 0
-          mkdir -p "$(dirname "$out")"
-          "$PIX_IM" "$f" -scale 50% -scale 200% "$out" 2>/dev/null && exit 0
-          cp -f "$f" "$out"
-        ' _ 2>>"$log_file"
-
-    # Всё не-PNG (svg, xpm и т.п.) просто копируем, чтобы тема была целой.
-    while IFS= read -r -d "" f; do
-      rel="''${f#"$src"/}"
-      out="$dst/$rel"
-      [ -e "$out" ] && continue
-      mkdir -p "$(dirname "$out")"
-      cp -f "$f" "$out"
-    done < <(find -L "$src" -type f ! -name '*.png' ! -name 'index.theme' -print0)
-
-    after=$(find "$dst" -type f -name '*.png' | wc -l || true)
-    count=$((after - before))
-
-    if [ "$count" -gt 0 ]; then
-      gtk-update-icon-cache -f -t "$dst" >/dev/null 2>&1 || true
-    fi
-    echo "pixelize-icons: gotovo, novykh ikonok: $count -> $dst"
-    echo "$(date '+%F %T') novykh=$count dst=$dst" >> "$log_file"
-
-    if command -v gsettings >/dev/null 2>&1; then
-      gsettings set org.gnome.desktop.interface icon-theme Pixel95 2>/dev/null || true
-    fi
+  # Пиксельная тема иконок Pixora: ставим три варианта в share/icons и
+  # добавляем Adwaita в Inherits, чтобы ничего не пропадало.
+  pixora = pkgs.runCommand "pixora-icons" {
+    nativeBuildInputs = [ pkgs.gtk3 ];
+  } ''
+    mkdir -p $out/share/icons
+    cp -a ${pixora-icons}/pixora $out/share/icons/pixora
+    cp -a ${pixora-icons}/pixora-dark $out/share/icons/pixora-dark
+    cp -a ${pixora-icons}/pixora-accent $out/share/icons/pixora-accent
+    chmod -R u+w $out/share/icons
+    sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora/index.theme
+    sed -i 's/^Inherits=.*/Inherits=Adwaita,hicolor/' $out/share/icons/pixora-dark/index.theme
+    sed -i 's/^Inherits=.*/Inherits=pixora,Adwaita,hicolor/' $out/share/icons/pixora-accent/index.theme
+    for t in pixora pixora-dark pixora-accent; do
+      gtk-update-icon-cache -f -t "$out/share/icons/$t" 2>/dev/null || true
+    done
   '';
 in
 {
@@ -142,7 +63,6 @@ in
     papirus-icon-theme
     brightnessctl
     playerctl
-    pixelizeIcons
   ];
 
   home.sessionVariables = {
@@ -228,7 +148,8 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      name = "Pixel95";
+      name = "pixora-dark";
+      package = pixora;
     };
     font = {
       name = "Terminus";
