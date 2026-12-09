@@ -84,6 +84,55 @@ else
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
+# --- загрузчик ---------------------------------------------------------------
+# systemd-boot ставится только если /boot — смонтированный vfat ESP (UEFI).
+# На BIOS (дефолт VirtualBox) /boot — обычный каталог, и systemd-boot падает
+# с "is not a mounted partition". Тогда нужен GRUB на диск.
+BOOT="$DEST/hosts/nixos/boot.nix"
+
+if [ ! -d /sys/firmware/efi ]; then
+  ROOT_SRC="$(findmnt -no SOURCE / 2>/dev/null || true)"
+  ROOT_DISK=""
+  if [ -n "$ROOT_SRC" ]; then
+    ROOT_DISK="$(lsblk -no PKNAME "$ROOT_SRC" 2>/dev/null | head -n1)"
+  fi
+  [ -n "$ROOT_DISK" ] || ROOT_DISK="sda"
+  log "BIOS-загрузка: GRUB на /dev/$ROOT_DISK"
+  cat > "$BOOT" <<EOF
+{ ... }:
+{
+  boot.loader.grub = {
+    enable = true;
+    device = "/dev/$ROOT_DISK";
+    useOSProber = true;
+  };
+}
+EOF
+elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
+  log "UEFI: systemd-boot (ESP смонтирован в /boot)"
+  cat > "$BOOT" <<'EOF'
+{ ... }:
+{
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+}
+EOF
+else
+  log "UEFI без ESP в /boot: GRUB с efiInstallAsRemovable"
+  cat > "$BOOT" <<'EOF'
+{ ... }:
+{
+  boot.loader.grub = {
+    enable = true;
+    device = "nodev";
+    efiSupport = true;
+    efiInstallAsRemovable = true;
+    efiSysMountPoint = "/boot/efi";
+  };
+}
+EOF
+fi
+
 # Если конфиг — git-клон, flake увидит только отслеживаемые файлы,
 # поэтому добавляем hardware-configuration.nix и правки в индекс.
 if [ -d "$DEST/.git" ]; then

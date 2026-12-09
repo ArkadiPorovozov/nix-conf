@@ -7,6 +7,7 @@
 {
   imports = [
     ./hardware-configuration.nix
+    ./boot.nix
     ../../modules/nvidia.nix
     ../../modules/desktop.nix
     ../../modules/noctalia.nix
@@ -30,16 +31,11 @@
   console.keyMap = "us";
 
   # --- загрузчик ------------------------------------------------------------
-  # Ставим NixOS с systemd-boot (дефолт установщика 26.11). Windows
-  # подхватывается автоматически, отдельный пункт меню создавать не надо.
-  boot.loader = {
-    systemd-boot = {
-      enable = true;
-      configurationLimit = 10;
-    };
-    efi.canTouchEfiVariables = true;
-    timeout = 5;
-  };
+  # hosts/nixos/boot.nix генерируется install.sh под конкретную машину:
+  # UEFI+ESP в /boot -> systemd-boot, BIOS -> GRUB, UEFI без ESP в /boot ->
+  # GRUB с efiInstallAsRemovable. В репозитории лежит дефолт (systemd-boot).
+  boot.loader.timeout = 5;
+  boot.loader.systemd-boot.configurationLimit = 10;
 
   # --- nix ------------------------------------------------------------------
   nix.settings = {
