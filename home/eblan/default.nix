@@ -40,9 +40,13 @@
   # --- git ------------------------------------------------------------------
   programs.git = {
     enable = true;
-    userName = "eblan";
-    userEmail = "eblan@nixos";
-    extraConfig.init.defaultBranch = "main";
+    settings = {
+      user = {
+        name = "eblan";
+        email = "eblan@nixos";
+      };
+      init.defaultBranch = "main";
+    };
   };
 
   # --- shell ----------------------------------------------------------------
