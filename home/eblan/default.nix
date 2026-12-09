@@ -226,11 +226,12 @@ in
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Кнопка "Пуск" слева, как в Win98.
+    # Кнопка "Пуск" слева: пиксельный логотип Nix вместо Windows.
     [widget.launcher]
-    glyph = "brand-windows"
+    custom_image = "${config.home.homeDirectory}/.config/noctalia/assets/nixos-pixel.png"
+    custom_image_colorize = false
     custom_label = "Пуск"
-    show_glyph = true
+    show_glyph = false
 
     # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
@@ -241,8 +242,10 @@ in
     pinned = ["firefox", "codium", "kitty", "spotify"]
   '';
 
-  # Палитра Noctalia: только чёрный, белый, синий, красный.
+  # Палитра Noctalia: только чёрный, белый, серый, красный.
   xdg.configFile."noctalia/palettes/Win98.json".source = ./noctalia-palette.json;
+  # Пиксельный логотип Nix для кнопки «Пуск».
+  xdg.configFile."noctalia/assets/nixos-pixel.png".source = ./nixos-pixel.png;
 
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   programs.spicetify = {
