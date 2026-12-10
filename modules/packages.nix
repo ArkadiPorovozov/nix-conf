@@ -25,6 +25,7 @@
     p7zip
     brightnessctl
     playerctl
+    mpvpaper
 
     # --- рантаймы -----------------------------------------------------------
     nodejs       # node + npm + npx

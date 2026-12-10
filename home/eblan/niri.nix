@@ -60,6 +60,9 @@
     spawn-sh-at-startup "pixel-icons >/dev/null 2>&1"
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
+    // Анимированные обои: Perlin noise (генерируется один раз) через mpvpaper.
+    // mpvpaper ставим на слой bottom, чтобы он был поверх фона Noctalia.
+    spawn-sh-at-startup "perlin-wallpaper >/dev/null 2>&1; mpvpaper -f -l bottom -o 'loop=inf no-audio no-osc panscan=1.0' ALL \"$HOME/.local/share/wallpapers/perlin.mp4\" >/dev/null 2>&1"
 
     hotkey-overlay {
         skip-at-startup
@@ -136,6 +139,13 @@
         Mod+Equal { set-column-width "+10%"; }
         Mod+Shift+Minus { set-window-height "-10%"; }
         Mod+Shift+Equal { set-window-height "+10%"; }
+
+        // Win+Shift+колесо — ширина окна (в Niri нельзя сделать Win+F+scroll,
+        // F не модификатор; Shift — ближайший аналог).
+        Mod+Shift+WheelScrollUp { set-column-width "+5%"; }
+        Mod+Shift+WheelScrollDown { set-column-width "-5%"; }
+        Mod+Ctrl+Shift+WheelScrollUp { set-window-height "+5%"; }
+        Mod+Ctrl+Shift+WheelScrollDown { set-window-height "-5%"; }
 
         // --- раскладка окон ---
         Mod+V { toggle-window-floating; }

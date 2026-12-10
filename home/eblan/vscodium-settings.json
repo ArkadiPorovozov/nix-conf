@@ -11,7 +11,7 @@
   "editor.cursorWidth": 2,
   "editor.cursorSmoothCaretAnimation": "on",
   "workbench.experimental.fontFamily": "Monocraft Light",
-  "window.titleBarStyle": "custom",
+  "window.titleBarStyle": "native",
   "workbench.sideBar.experimental.fontFamily": "Monocraft Light",
   "workbench.statusBar.experimental.fontFamily": "Monocraft Light",
   "workbench.tabs.experimental.fontFamily": "Monocraft Light",

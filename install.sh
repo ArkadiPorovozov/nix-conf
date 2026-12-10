@@ -233,6 +233,16 @@ for PI in "$HOME/.nix-profile/bin/pixel-icons" \
   fi
 done
 
+# Сгенерировать анимированные обои (Perlin noise), если ещё нет.
+for PW in "$HOME/.nix-profile/bin/perlin-wallpaper" \
+          "/etc/profiles/per-user/$(id -un)/bin/perlin-wallpaper"; do
+  if [ -x "$PW" ]; then
+    log "Generiruyu animirovannye oboi (perlin noise)..."
+    "$PW" >/dev/null 2>&1 || true
+    break
+  fi
+done
+
 # Noctalia хранит настройки из GUI в ~/.local/state/noctalia/settings.toml,
 # и этот файл перекрывает наш ~/.config/noctalia/config.toml. Один раз
 # убираем старые настройки (с бэкапом), иначе новая панель снизу и тема

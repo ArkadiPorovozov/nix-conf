@@ -29,6 +29,12 @@ let
     exec ${pkgs.nodejs}/bin/node ${./pixel-icons.js} "$@"
   '';
 
+  # Генератор анимированных обоев (Perlin noise -> mp4 для mpvpaper).
+  perlinWallpaper = pkgs.writeShellScriptBin "perlin-wallpaper" ''
+    export PATH="${lib.makeBinPath (with pkgs; [ nodejs ffmpeg ])}:$PATH"
+    exec ${pkgs.nodejs}/bin/node ${./perlin-wallpaper.js} "$@"
+  '';
+
   # Win98: никаких скруглений в GTK-приложениях. libadwaita (GTK4) игнорирует
   # gtk-theme-name и рисует свои круглые окна/попапы, поэтому обнуляем radius
   # в user-CSS поверх темы и импортируем Win98Dark в GTK4 явно (см. gtk.gtk4.theme).
@@ -105,6 +111,7 @@ in
     # не пропадала, даже если её нет в пиксельной теме
     adwaita-icon-theme
     pixelIcons
+    perlinWallpaper
     brightnessctl
     playerctl
   ];
@@ -263,7 +270,7 @@ in
 
     # Обои — сплошной чёрный, без картинки.
     [wallpaper]
-    enabled = true
+    enabled = false
     fill_mode = "crop"
     fill_color = "#000000"
 
