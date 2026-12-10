@@ -121,9 +121,10 @@ Papirus), SVG рендерится в 256 px, а в сетку пикселей 
 `PIXEL_SCALE=3 pixel-icons --force`.
 После обновления конфига тема один раз пересобирается автоматически
 (версия в `~/.local/share/icons/Pixel/.version`). Курсоры
-Chicago95, шрифт Monocraft без сглаживания. Обои — анимированный
-Perlin-noise (`perlin-wallpaper` → `~/.local/share/wallpapers/perlin.mp4`,
-играет `mpvpaper` на слое bottom). Панель Noctalia снизу, толщиной 48 px,
+Chicago95, шрифт Monocraft без сглаживания. Обои — сплошной чёрный.
+Генератор анимированных Perlin-обоев (`perlin-wallpaper`) остался в системе,
+но в Niri отключён — включить можно, вернув `mpvpaper` в автозапуск.
+Панель Noctalia снизу, толщиной 48 px,
 радиусы 0, центр управления слева (Win+S). Размер окна: `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,
 `Mod+Shift+колесо` — ширина окна ±5%.

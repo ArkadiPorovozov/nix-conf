@@ -60,9 +60,10 @@
     spawn-sh-at-startup "pixel-icons >/dev/null 2>&1"
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
-    // Анимированные обои: Perlin noise (генерируется один раз) через mpvpaper.
-    // mpvpaper ставим на слой bottom, чтобы он был поверх фона Noctalia.
-    spawn-sh-at-startup "perlin-wallpaper >/dev/null 2>&1; mpvpaper -f -l bottom -o 'loop=inf no-audio no-osc panscan=1.0' ALL \"$HOME/.local/share/wallpapers/perlin.mp4\" >/dev/null 2>&1"
+    // Анимированные обои (Perlin noise + mpvpaper) отключены. Генератор
+    // остался доступен: perlin-wallpaper --force, видео в
+    // ~/.local/share/wallpapers/perlin.mp4. Включить — вернуть spawn ниже.
+    // spawn-sh-at-startup "perlin-wallpaper >/dev/null 2>&1; mpvpaper -f -l bottom -o 'loop=inf no-audio no-osc panscan=1.0' ALL \"$HOME/.local/share/wallpapers/perlin.mp4\" >/dev/null 2>&1"
 
     hotkey-overlay {
         skip-at-startup

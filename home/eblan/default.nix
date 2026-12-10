@@ -268,9 +268,9 @@ in
     custom_palette = "Win98"
     pure_black_dark = false
 
-    # Обои — сплошной чёрный, без картинки.
+    # Обои — сплошной чёрный (анимированные Perlin-обои отключены).
     [wallpaper]
-    enabled = false
+    enabled = true
     fill_mode = "crop"
     fill_color = "#000000"
 
