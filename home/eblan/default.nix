@@ -37,6 +37,9 @@ let
 
     window,
     window.csd,
+    window.csd.background,
+    window.csd.background > decoration,
+    window.csd > .titlebar,
     window.background,
     decoration,
     .csd,
