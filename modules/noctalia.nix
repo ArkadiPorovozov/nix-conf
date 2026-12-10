@@ -26,6 +26,12 @@ let
     patches = (old.patches or [ ]) ++ [
       (builtins.toFile "noctalia-square.patch" (builtins.readFile ../pkgs/noctalia-square.patch))
     ];
+    # nixpkgs собирает Noctalia вместе со всем набором тестов (~1200 целей)
+    # и ещё прогоняет их в checkPhase. На VM это очень долго и забивает диск,
+    # из-за чего линковка падала с "No space left on device". Нам тесты не
+    # нужны — отключаем.
+    mesonFlags = [ "-Dtests=disabled" ];
+    doCheck = false;
   });
 in
 {

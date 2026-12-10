@@ -195,6 +195,20 @@ fi
 log "Zaprashivayu sudo..."
 sudo -v
 
+# Nix падает с "No space left on device" на линковке, если /nix/store забит.
+# Если свободно меньше ~6 GiB — чистим старые поколения и мусор в store.
+AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 6291456 ]; then
+  log "Malo mesta na /nix/store (~$((AVAIL_KB / 1024)) MiB) - chishchu starye pokoleniya..."
+  sudo nix-collect-garbage --delete-older-than 7d >/dev/null 2>&1 || true
+  AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+  if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 3145728 ]; then
+    log "Vse eshe malo mesta - udalyayu vse starye pokoleniya..."
+    sudo nix-collect-garbage -d >/dev/null 2>&1 || true
+    sudo nix store gc >/dev/null 2>&1 || true
+  fi
+fi
+
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
 # Включаем flakes через NIX_CONFIG, который nix читает из окружения.
 log "Sobirayu i pereklyuchayu sistemu (profil: $HOST, pervyi raz eto dolgo)"
