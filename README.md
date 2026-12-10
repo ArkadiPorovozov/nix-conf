@@ -73,7 +73,20 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 3. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI;
 4. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
 
-Первый билд долгий (NVIDIA, Niri, Noctalia). Потом — ребут.
+Первый билд долгий (NVIDIA, Niri, Noctalia). `switch` применяет конфиг сразу,
+без перезагрузки; reboot нужен только если менял ядро/загрузчик.
+
+### Обновление без ребута
+
+```bash
+cd ~/nixos-config && git pull
+rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
+```
+
+`switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`),
+поэтому сессия Niri и терминал остаются живы. Новые переменные сессии / GTK-тему
+применяй перезаходом (`relogin`). Ребут — только после смены ядра, initrd или
+загрузчика.
 
 ### VirtualBox
 
@@ -82,7 +95,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 не запускается на программном рендере (`software EGL renderers are skipped`),
 поэтому с выключенным 3D будет чёрный экран.
 
-## 4. После ребута
+## 4. Вход в систему
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
 * Должен подняться Niri, снизу — таскбар Noctalia (кнопка «Пуск», кнопки окон, часы).

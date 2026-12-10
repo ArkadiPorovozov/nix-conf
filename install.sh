@@ -233,4 +233,6 @@ if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
 fi
 
 log "Gotovo. Konfig lezhit v $DEST"
-log "Perezagruzis, zaloginsya pod eblan — i dolzhen podnyatsya Niri + Noctalia."
+log "Switch uzhe primenen: reboot NE nuzhen, sessiyu ne trogali."
+log "Esli menyali yadro/zagruzchik ili hoteli primenit novye sessionVariables —"
+log "prosto vyidi i zaydi snova (ili relogin), libo reboot."

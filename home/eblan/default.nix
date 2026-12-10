@@ -89,8 +89,13 @@ in
       _nixos_host() {
         if systemd-detect-virt --quiet 2>/dev/null; then echo vm; else echo nixos; fi
       }
-      rebuild() { sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)"; }
+      rebuild() {
+        sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)" || return
+        echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali."
+        echo "Novye peremennye okruzheniya/GTK primenyayutsya posle relogin."
+      }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
+      relogin() { loginctl terminate-user "$USER"; }
     '';
   };
 

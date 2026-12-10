@@ -39,6 +39,14 @@
     };
   };
 
+  # `nixos-rebuild switch` не должен убивать текущую графическую сессию.
+  # При каждом изменении systemPackages/шрифтов меняется окружение юнита
+  # greetd, и по умолчанию его перезапускают — вместе с ним умирает tuigreet
+  # и весь niri, поэтому терминал выкидывает в TTY. Запрещаем рестарт:
+  # новый greeter подхватится при следующем входе/ребуте.
+  systemd.services.greetd.restartIfChanged = false;
+  systemd.services.greetd.stopIfChanged = false;
+
   # --- периферия ------------------------------------------------------------
   services.upower.enable = true;
   services.power-profiles-daemon.enable = true;
