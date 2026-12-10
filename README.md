@@ -122,7 +122,7 @@ Papirus), SVG рендерится в 256 px, а в сетку пикселей 
 (версия в `~/.local/share/icons/Pixel/.version`). Курсоры
 Chicago95, шрифт Monocraft без сглаживания. Обои — сплошной чёрный.
 Панель Noctalia снизу, толщиной 48 px, радиусы 0, центр управления
-справа (Win+S). Размер окна: `Mod+F` — полный экран, `Mod+Shift+F` —
+слева (Win+S). Размер окна: `Mod+F` — полный экран, `Mod+Shift+F` —
 половина, `Mod+Ctrl+F` — на всю колонку.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через

@@ -241,9 +241,9 @@ in
     [shell.panel]
     open_near_click_launcher = true
     open_near_click_control_center = false
-    # центр управления — справа, как панель уведомлений в Windows
+    # центр управления — слева, как меню «Пуск»/поиск в Windows
     control_center_placement = "attached"
-    control_center_position = "bottom_right"
+    control_center_position = "bottom_left"
     transparency_mode = "solid"
     borders = true
     border_color = "#333333"
