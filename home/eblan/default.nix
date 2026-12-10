@@ -19,16 +19,14 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Python с Pillow — движок пикселизации иконок.
-  pythonPillow = pkgs.python3.withPackages (ps: [ ps.pillow ]);
-
-  # Наша реализация: собирает полную пиксельную тему Pixel из ВСЕХ
-  # установленных тем (PNG + SVG через rsvg), кладёт в ~/.local/share/icons.
+  # Движок пикселизации иконок — Node.js (JS, без Python).
+  # Собирает полную пиксельную тему Pixel из ВСЕХ установленных тем
+  # (PNG декодирует сам, SVG — через rsvg), кладёт в ~/.local/share/icons.
   pixelIcons = pkgs.writeShellScriptBin "pixel-icons" ''
     export PATH="${
-      lib.makeBinPath (with pkgs; [ librsvg gtk3 glib coreutils ])
+      lib.makeBinPath (with pkgs; [ nodejs librsvg gtk3 glib imagemagick ])
     }:$PATH"
-    exec ${pythonPillow}/bin/python3 ${./pixel-icons.py} "$@"
+    exec ${pkgs.nodejs}/bin/node ${./pixel-icons.js} "$@"
   '';
 in
 {
