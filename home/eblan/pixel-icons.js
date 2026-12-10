@@ -9,6 +9,10 @@
  *
  *   --force  перегенерировать всё заново.
  *
+ * Настройки (env): PIXEL_SCALE (крупный блок, по умолчанию 2),
+ * PIXEL_COLORS (максимум цветов на иконку, 16), PIXEL_MERGE (порог слияния
+ * похожих цветов, 2000).
+ *
  * Зависимости: только Node.js (zlib встроен) и rsvg-convert для SVG.
  */
 "use strict";
@@ -23,13 +27,29 @@ const SIZES = [16, 22, 24, 32, 48, 64];
 
 // Версия генерации. Меняется вместе с алгоритмом/масштабом:
 // при несовпадении с сохранённой темой она один раз пересобирается целиком.
-const VERSION = "4";
+const VERSION = "5";
 
-// Сколько экранных пикселей на один «логический» пиксель иконки.
+// Размер блока для крупных иконок. Иконки 16–24 px рисуем 1:1: в баре и
+// списках они и так крошечные, и «пикселизация» там превращала их в кашу.
 const PIXEL_SCALE = Math.max(1, Number(process.env.PIXEL_SCALE || 2));
 
-// Плоская палитра: столько уровней на канал (срезает «мыло» от сглаживания).
-const PIXEL_LEVELS = Math.max(2, Number(process.env.PIXEL_LEVELS || 16));
+// Максимум цветов в одной иконке. Палитра строится под конкретную иконку
+// (median cut), поэтому небо, огонь и папки остаются узнаваемыми, но без
+// цветного шума и дизеринга.
+const PIXEL_COLORS = Math.max(4, Number(process.env.PIXEL_COLORS || 16));
+
+// Насколько близкие цвета палитры сливать в один при перцептивной метрике
+// (2·ΔR² + 4·ΔG² + 3·ΔB²). Убирает «полосы» из градиентов: одна и та же
+// заливка перестаёт рассыпаться на пяток почти одинаковых оттенков.
+const PIXEL_MERGE = Math.max(0, Number(process.env.PIXEL_MERGE || 2000));
+
+// SVG рендерим крупно: усреднение с высокого разрешения даёт чистые блоки,
+// без лесенок и случайных цветов на границах.
+const MASTER_SIZE = 256;
+
+// Насколько непрозрачным должен быть пиксель, чтобы попасть в границы иконки.
+// Мягкие тени/свечения отбрасываем, иначе иконка «плавает» в пустом квадрате.
+const BOUNDS_ALPHA = 24;
 
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -261,8 +281,19 @@ function alphaBounds(img) {
 
 /** Обрезать по непрозрачным пикселям и вписать в квадрат (без искажений). */
 function square(img) {
-  const b = alphaBounds(img);
-  if (!b) return null;
+  const { width, height } = img;
+  let minX = width, minY = height, maxX = -1, maxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (img.rgba[(y * width + x) * 4 + 3] < BOUNDS_ALPHA) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0) return null;
+  const b = { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
   const side = Math.max(b.w, b.h);
   const rgba = Buffer.alloc(side * side * 4);
   const dx = (side - b.w) >> 1;
@@ -301,61 +332,297 @@ function toGrid(sq, grid) {
     for (let cx = 0; cx < grid; cx++) {
       const x0 = Math.floor((cx * S) / grid);
       const x1 = Math.max(x0 + 1, Math.floor(((cx + 1) * S) / grid));
-      let sa = 0;
-      let bestA = -1;
-      let br = 0, bg = 0, bb = 0;
+      let sa = 0, sr = 0, sg = 0, sb = 0;
+      const n = (x1 - x0) * (y1 - y0);
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
           const s = (y * S + x) * 4;
           const a = sq.rgba[s + 3];
+          if (a === 0) continue;
+          // Усредняем в premultiplied-виде. Раньше брался самый непрозрачный
+          // пиксель ячейки — из-за этого на границах и градиентах возникала
+          // цветная рябь, а тонкие линии рвались на случайные точки.
           sa += a;
-          // Цвет берём у самого непрозрачного пикселя ячейки, а не среднее:
-          // так границы не «замыливаются» смешанными оттенками.
-          if (a > bestA) {
-            bestA = a;
-            br = sq.rgba[s];
-            bg = sq.rgba[s + 1];
-            bb = sq.rgba[s + 2];
-          }
+          sr += sq.rgba[s] * a;
+          sg += sq.rgba[s + 1] * a;
+          sb += sq.rgba[s + 2] * a;
         }
       }
       const d = (cy * grid + cx) * 4;
-      if (bestA <= 0) {
-        rgba[d + 3] = 0;
-        continue;
-      }
-      rgba[d] = br;
-      rgba[d + 1] = bg;
-      rgba[d + 2] = bb;
-      rgba[d + 3] = Math.round(sa / ((x1 - x0) * (y1 - y0)));
+      const a = Math.round(sa / n);
+      if (a <= 0) continue;
+      rgba[d] = Math.round(sr / sa);
+      rgba[d + 1] = Math.round(sg / sa);
+      rgba[d + 2] = Math.round(sb / sa);
+      rgba[d + 3] = a;
     }
   }
   return rgba;
 }
 
-function quantize(v) {
-  const step = 255 / (PIXEL_LEVELS - 1);
-  return Math.max(0, Math.min(255, Math.round(Math.round(v / step) * step)));
+/** Сколько логических пикселей у иконки данного размера. */
+function gridSizeFor(size) {
+  const block = size < 32 ? 1 : PIXEL_SCALE;
+  return Math.max(8, Math.round(size / block));
+}
+
+/** Жёсткая альфа + убрать одиночные пиксели и однопиксельные дырки. */
+function cleanAlpha(cells, grid) {
+  const ops = [];
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      const p = (y * grid + x) * 4;
+      let opaque = 0;
+      let r = 0, g = 0, b = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= grid || ny >= grid) continue;
+          const q = (ny * grid + nx) * 4;
+          if (cells[q + 3] < 128) continue;
+          opaque++;
+          r += cells[q];
+          g += cells[q + 1];
+          b += cells[q + 2];
+        }
+      }
+      const self = cells[p + 3] >= 128;
+      if (self && opaque === 0) {
+        ops.push({ p, a: 0 });
+      } else if (!self && opaque >= 7) {
+        ops.push({
+          p,
+          a: 255,
+          r: Math.round(r / opaque),
+          g: Math.round(g / opaque),
+          b: Math.round(b / opaque),
+        });
+      }
+    }
+  }
+  for (let i = 0; i < grid * grid; i++) {
+    cells[i * 4 + 3] = cells[i * 4 + 3] >= 128 ? 255 : 0;
+  }
+  for (const op of ops) {
+    cells[op.p] = op.r || 0;
+    cells[op.p + 1] = op.g || 0;
+    cells[op.p + 2] = op.b || 0;
+    cells[op.p + 3] = op.a;
+  }
+}
+
+function weightedAverage(entries) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (const e of entries) {
+    r += e.r * e.n;
+    g += e.g * e.n;
+    b += e.b * e.n;
+    n += e.n;
+  }
+  return [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+}
+
+/** Перцептивная метрика (глаз чувствительнее к зелёному, потом к синему). */
+function colorDist2(a, b) {
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return dr * dr * 2 + dg * dg * 4 + db * db * 3;
+}
+
+/** Слить почти одинаковые цвета палитры — иначе градиенты «полосят». */
+function mergePalette(palette, maxDist) {
+  const pal = palette.map((c) => c.slice());
+  while (pal.length > 2) {
+    let bi = -1, bj = -1, bd = Infinity;
+    for (let i = 0; i < pal.length; i++) {
+      for (let j = i + 1; j < pal.length; j++) {
+        const d = colorDist2(pal[i], pal[j]);
+        if (d < bd) {
+          bd = d;
+          bi = i;
+          bj = j;
+        }
+      }
+    }
+    if (bd > maxDist) break;
+    pal[bi] = [
+      Math.round((pal[bi][0] + pal[bj][0]) / 2),
+      Math.round((pal[bi][1] + pal[bj][1]) / 2),
+      Math.round((pal[bi][2] + pal[bj][2]) / 2),
+    ];
+    pal.splice(bj, 1);
+  }
+  return pal;
+}
+
+/** Адаптивная палитра иконки: median cut по гистограмме 32×32×32. */
+function buildPalette(cells, grid, maxColors) {
+  const SHIFT = 3;
+  const bins = new Map();
+  for (let i = 0; i < grid * grid; i++) {
+    const p = i * 4;
+    if (cells[p + 3] < 128) continue;
+    const r = cells[p], g = cells[p + 1], b = cells[p + 2];
+    const key = ((r >> SHIFT) << 10) | ((g >> SHIFT) << 5) | (b >> SHIFT);
+    let e = bins.get(key);
+    if (!e) {
+      e = { r: 0, g: 0, b: 0, n: 0 };
+      bins.set(key, e);
+    }
+    e.r += r;
+    e.g += g;
+    e.b += b;
+    e.n++;
+  }
+
+  const entries = [];
+  for (const e of bins.values()) {
+    entries.push({ r: e.r / e.n, g: e.g / e.n, b: e.b / e.n, n: e.n });
+  }
+  if (!entries.length) return [];
+  if (entries.length <= maxColors) {
+    return entries.map((e) => [Math.round(e.r), Math.round(e.g), Math.round(e.b)]);
+  }
+
+  const boxes = [entries];
+  while (boxes.length < maxColors) {
+    let pick = -1;
+    let pickScore = -1;
+    let pickCh = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      const box = boxes[i];
+      if (box.length < 2) continue;
+      const min = [255, 255, 255];
+      const max = [0, 0, 0];
+      let total = 0;
+      for (const e of box) {
+        min[0] = Math.min(min[0], e.r);
+        max[0] = Math.max(max[0], e.r);
+        min[1] = Math.min(min[1], e.g);
+        max[1] = Math.max(max[1], e.g);
+        min[2] = Math.min(min[2], e.b);
+        max[2] = Math.max(max[2], e.b);
+        total += e.n;
+      }
+      let ch = 0;
+      if (max[1] - min[1] > max[ch] - min[ch]) ch = 1;
+      if (max[2] - min[2] > max[ch] - min[ch]) ch = 2;
+      const score = (max[ch] - min[ch]) * Math.log2(1 + total);
+      if (score > pickScore) {
+        pickScore = score;
+        pick = i;
+        pickCh = ch;
+      }
+    }
+    if (pick < 0) break;
+
+    const ch = ["r", "g", "b"][pickCh];
+    const sorted = boxes[pick].slice().sort((a, b) => a[ch] - b[ch]);
+    let total = 0;
+    for (const e of sorted) total += e.n;
+    let acc = 0;
+    let cut = 1;
+    for (let i = 0; i < sorted.length - 1; i++) {
+      acc += sorted[i].n;
+      cut = i + 1;
+      if (acc >= total / 2) break;
+    }
+    boxes.splice(pick, 1, sorted.slice(0, cut), sorted.slice(cut));
+  }
+  return boxes.map((box) => weightedAverage(box));
+}
+
+function applyPalette(cells, grid, palette) {
+  for (let i = 0; i < grid * grid; i++) {
+    const p = i * 4;
+    if (cells[p + 3] < 128) continue;
+    let best = 0;
+    let bestDist = Infinity;
+    for (let j = 0; j < palette.length; j++) {
+      const dist = colorDist2(cells.subarray(p, p + 3), palette[j]);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = j;
+      }
+    }
+    const c = palette[best];
+    cells[p] = c[0];
+    cells[p + 1] = c[1];
+    cells[p + 2] = c[2];
+  }
+}
+
+/** Убрать одиночные цветные пиксели, оставшиеся после квантизации. */
+function despeckle(cells, grid) {
+  const src = Buffer.from(cells);
+  for (let y = 0; y < grid; y++) {
+    for (let x = 0; x < grid; x++) {
+      const p = (y * grid + x) * 4;
+      if (src[p + 3] < 128) continue;
+      const counts = new Map();
+      let same = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= grid || ny >= grid) continue;
+          const q = (ny * grid + nx) * 4;
+          if (src[q + 3] < 128) continue;
+          if (src[q] === src[p] && src[q + 1] === src[p + 1] && src[q + 2] === src[p + 2]) {
+            same++;
+            continue;
+          }
+          const key = (src[q] << 16) | (src[q + 1] << 8) | src[q + 2];
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
+      }
+      // Тонкие линии и углы трогать нельзя: у них всегда есть сосед своего
+      // цвета. Перекрашиваем только настоящие одиночки.
+      if (same > 0) continue;
+      let bestKey = -1;
+      let bestN = 0;
+      for (const [key, n] of counts) {
+        if (n > bestN) {
+          bestN = n;
+          bestKey = key;
+        }
+      }
+      if (bestN < 5) continue;
+      cells[p] = (bestKey >> 16) & 255;
+      cells[p + 1] = (bestKey >> 8) & 255;
+      cells[p + 2] = bestKey & 255;
+    }
+  }
 }
 
 /** Итоговая иконка size×size: жёсткая альфа, плоские цвета, NEAREST. */
 function pixelate(sq, size) {
-  const grid = Math.max(2, Math.round(size / PIXEL_SCALE));
-  const src = toGrid(sq, grid);
+  const grid = gridSizeFor(size);
+  const cells = toGrid(sq, grid);
+
+  cleanAlpha(cells, grid);
+
+  const maxColors = Math.min(PIXEL_COLORS, Math.max(8, Math.round((grid * grid) / 8)));
+  let palette = buildPalette(cells, grid, maxColors);
+  if (PIXEL_MERGE > 0) palette = mergePalette(palette, PIXEL_MERGE);
+  if (palette.length) applyPalette(cells, grid, palette);
+  despeckle(cells, grid);
+
   const out = Buffer.alloc(size * size * 4);
   for (let y = 0; y < size; y++) {
     const gy = Math.min(grid - 1, Math.floor((y * grid) / size));
     for (let x = 0; x < size; x++) {
       const gx = Math.min(grid - 1, Math.floor((x * grid) / size));
       const s = (gy * grid + gx) * 4;
-      const a = src[s + 3] >= 128 ? 255 : 0;
       const d = (y * size + x) * 4;
-      if (a) {
-        out[d] = quantize(src[s]);
-        out[d + 1] = quantize(src[s + 1]);
-        out[d + 2] = quantize(src[s + 2]);
-      }
-      out[d + 3] = a;
+      out[d] = cells[s];
+      out[d + 1] = cells[s + 1];
+      out[d + 2] = cells[s + 2];
+      out[d + 3] = cells[s + 3] >= 128 ? 255 : 0;
     }
   }
   return out;
@@ -444,10 +711,14 @@ function collect(dirs) {
           const parsed = parseRel(rel);
           if (!parsed) continue;
           const key = parsed.ctx + "\u0000" + parsed.name;
+          // Сначала реальное разрешение источника, потом качество темы.
+          // Иначе иконка 16×16 из hicolor (rank 100) побеждала 256×256 из
+          // Papirus (rank 85) — и после пикселизации получалась каша.
+          const resolution = ext === ".svg" ? 4096 : estimateSize(rel);
           const score =
-            rank * 1e9 +
-            estimateSize(rel) * 1e4 +
-            (ext === ".png" ? 5e3 : 0) -
+            resolution * 1e6 +
+            rank * 1e3 +
+            (ext === ".png" ? 500 : 0) -
             rel.length;
           const prev = best.get(key);
           if (!prev || score > prev.score) {
@@ -462,7 +733,7 @@ function collect(dirs) {
 
 function renderMaster(file, ext) {
   if (ext === ".svg") {
-    const r = spawnSync("rsvg-convert", ["-w", "64", "-h", "64", file], {
+    const r = spawnSync("rsvg-convert", ["-w", String(MASTER_SIZE), file], {
       maxBuffer: 64 * 1024 * 1024,
     });
     if (r.status !== 0 || !r.stdout || !r.stdout.length) return null;
@@ -581,4 +852,18 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { decodePng, encodePng, pixelate, square, toGrid, alphaBounds };
+module.exports = {
+  decodePng,
+  encodePng,
+  pixelate,
+  square,
+  toGrid,
+  alphaBounds,
+  gridSizeFor,
+  cleanAlpha,
+  buildPalette,
+  mergePalette,
+  colorDist2,
+  applyPalette,
+  despeckle,
+};
