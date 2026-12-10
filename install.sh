@@ -242,6 +242,19 @@ if [ -f "$NOCTALIA_STATE" ]; then
   fi
 fi
 
+# Noctalia zapushchen niri pri starte sessii i sam ne perezagruzitsya posle
+# nixos-rebuild: bez etogo staraya sborka s kruglymi uglami prodolzhit rabotat.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v noctalia >/dev/null 2>&1 \
+   && pgrep -x noctalia >/dev/null 2>&1; then
+  log "Perezapuskayu Noctalia..."
+  pkill -x noctalia 2>/dev/null || true
+  for _ in 1 2 3 4 5; do
+    pgrep -x noctalia >/dev/null 2>&1 || break
+    sleep 1
+  done
+  setsid noctalia >/dev/null 2>&1 < /dev/null &
+fi
+
 log "Gotovo. Konfig lezhit v $DEST"
 log "Switch uzhe primenen: reboot NE nuzhen, sessiyu ne trogali."
 log "Esli menyali yadro/zagruzchik ili hoteli primenit novye sessionVariables —"
