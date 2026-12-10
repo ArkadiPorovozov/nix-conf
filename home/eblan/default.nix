@@ -34,20 +34,20 @@ let
   # в user-CSS поверх темы и импортируем Win98Dark в GTK4 явно (см. gtk.gtk4.theme).
   win98SquareCss = ''
     * { border-radius: 0px; }
+    * { border-radius: 0px !important; }
 
     window,
     window.csd,
     window.csd.background,
     window.csd.background > decoration,
+    window.csd > decoration,
     window.csd > .titlebar,
+    window.csd > headerbar,
     window.background,
     decoration,
     .csd,
-    .background {
-      border-radius: 0px;
-      box-shadow: none;
-    }
-
+    .background,
+    .ssd,
     headerbar,
     .titlebar,
     popover,
@@ -67,8 +67,13 @@ let
     scrollbar slider,
     .card,
     .osd,
-    toast {
+    toast,
+    window.dialog,
+    window.dialog.message {
       border-radius: 0px;
+      border-radius: 0px !important;
+      box-shadow: none;
+      box-shadow: none !important;
     }
   '';
 in
