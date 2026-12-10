@@ -151,8 +151,8 @@ in
   programs.kitty = {
     enable = true;
     settings = {
-      font_family = "Terminus (TTF)";
-      font_size = 12;
+      font_family = "Monocraft";
+      font_size = 14;
       background_opacity = "1.0";
       window_padding_width = 6;
       confirm_os_window_close = 0;
@@ -207,8 +207,8 @@ in
       name = "Pixel";
     };
     font = {
-      name = "Terminus";
-      size = 9;
+      name = "Monocraft";
+      size = 12;
     };
     gtk3.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
@@ -235,12 +235,15 @@ in
   xdg.configFile."noctalia/config.toml".text = ''
     [shell]
     corner_radius_scale = 0.0
-    font_family = "Terminus (TTF)"
+    font_family = "Monocraft"
     panel_anchor_bar = "main"
 
     [shell.panel]
     open_near_click_launcher = true
-    open_near_click_control_center = true
+    open_near_click_control_center = false
+    # центр управления — справа, как панель уведомлений в Windows
+    control_center_placement = "attached"
+    control_center_position = "bottom_right"
     transparency_mode = "solid"
     borders = true
     border_color = "#333333"

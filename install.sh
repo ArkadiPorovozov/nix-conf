@@ -240,6 +240,9 @@ if [ -f "$NOCTALIA_STATE" ]; then
     log "Ubirau skrugleniya v Noctalia (radiusy -> 0)"
     sed -i -E 's/^([[:space:]]*[a-z_]*radius[a-z_]*[[:space:]]*=)[[:space:]]*[0-9.]+/\1 0.0/' "$NOCTALIA_STATE" 2>/dev/null || true
   fi
+  # Панель/шрифт из GUI тоже перекрывают config.toml. Удаляем только ключи,
+  # которыми управляет конфиг, остальные настройки пользователя не трогаем.
+  sed -i -E '/^[[:space:]]*(control_center_position|control_center_placement|open_near_click_control_center|font_family)[[:space:]]*=/d' "$NOCTALIA_STATE" 2>/dev/null || true
 fi
 
 # Noctalia zapushchen niri pri starte sessii i sam ne perezagruzitsya posle

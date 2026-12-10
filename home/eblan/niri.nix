@@ -37,10 +37,9 @@
         center-focused-column "on-overflow"
         default-column-width { proportion 0.65; }
 
+        // Win98: без обводки вокруг активного окна (была синяя рамка в фокусе).
         focus-ring {
-            width 2
-            active-color "#ffffff"
-            inactive-color "#3a3a3a"
+            off
         }
 
         border {
@@ -126,16 +125,17 @@
         Mod+Ctrl+End { move-column-to-last; }
 
         // --- размеры ---
+        // Полный экран / половина экрана / разворот на всю колонку.
+        Mod+F repeat=false { fullscreen-window; }
+        Mod+Shift+F repeat=false { set-column-width "50%"; }
+        Mod+Ctrl+F repeat=false { maximize-column; }
+        Mod+M { maximize-window-to-edges; }
         Mod+R { switch-preset-column-width; }
         Mod+Shift+R { switch-preset-column-width-back; }
         Mod+Minus { set-column-width "-10%"; }
         Mod+Equal { set-column-width "+10%"; }
         Mod+Shift+Minus { set-window-height "-10%"; }
         Mod+Shift+Equal { set-window-height "+10%"; }
-        Mod+F { maximize-column; }
-        Mod+Shift+F { fullscreen-window; }
-        Mod+M { maximize-window-to-edges; }
-        Mod+Ctrl+F { expand-column-to-available-width; }
 
         // --- раскладка окон ---
         Mod+V { toggle-window-floating; }

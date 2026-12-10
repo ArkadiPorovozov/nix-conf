@@ -120,8 +120,10 @@ Papirus), SVG рендерится в 256 px, а в сетку пикселей 
 `PIXEL_SCALE=4 pixel-icons --force` (блок мелких иконок — на 1 меньше).
 После обновления конфига тема один раз пересобирается автоматически
 (версия в `~/.local/share/icons/Pixel/.version`). Курсоры
-Chicago95, шрифт Terminus без сглаживания. Обои — сплошной чёрный.
-Панель Noctalia снизу, толщиной 48 px, радиусы 0.
+Chicago95, шрифт Monocraft без сглаживания. Обои — сплошной чёрный.
+Панель Noctalia снизу, толщиной 48 px, радиусы 0, центр управления
+справа (Win+S). Размер окна: `Mod+F` — полный экран, `Mod+Shift+F` —
+половина, `Mod+Ctrl+F` — на всю колонку.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
 `programs.throne`), nodejs/npm, lua 5.4, JDK, python3.

@@ -58,8 +58,8 @@
   services.blueman.enable = true;
 
   # --- шрифты / окружение ---------------------------------------------------
-  # Terminus — пиксельный шрифт с кириллицей; PCF даёт настоящие битмапы,
-  # TTF нужен приложениям, которые не умеют bitmap-шрифты.
+  # Monocraft — пиксельный шрифт в стиле Minecraft (с кириллицей), теперь
+  # основной системный шрифт. Terminus оставлен как fallback/для bitmap.
   fonts.packages = with pkgs; [
     terminus_font
     terminus_font_ttf
@@ -77,9 +77,10 @@
     allowBitmaps = true;
     useEmbeddedBitmaps = true;
     defaultFonts = {
-      sansSerif = [ "Terminus" "Terminus (TTF)" ];
-      serif = [ "Terminus" "Terminus (TTF)" ];
-      monospace = [ "Terminus" "Terminus (TTF)" ];
+      sansSerif = [ "Monocraft" ];
+      serif = [ "Monocraft" ];
+      monospace = [ "Monocraft" ];
+      emoji = [ "Noto Color Emoji" ];
     };
   };
 
