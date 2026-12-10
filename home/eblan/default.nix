@@ -28,6 +28,46 @@ let
     }:$PATH"
     exec ${pkgs.nodejs}/bin/node ${./pixel-icons.js} "$@"
   '';
+
+  # Win98: никаких скруглений в GTK-приложениях. libadwaita (GTK4) игнорирует
+  # gtk-theme-name и рисует свои круглые окна/попапы, поэтому обнуляем radius
+  # в user-CSS поверх темы и импортируем Win98Dark в GTK4 явно (см. gtk.gtk4.theme).
+  win98SquareCss = ''
+    * { border-radius: 0px; }
+
+    window,
+    window.csd,
+    window.background,
+    decoration,
+    .csd,
+    .background {
+      border-radius: 0px;
+      box-shadow: none;
+    }
+
+    headerbar,
+    .titlebar,
+    popover,
+    popover > contents,
+    popover.background,
+    popover.background > contents,
+    popover.menu,
+    popover.menu > contents,
+    menu,
+    tooltip,
+    entry,
+    button,
+    switch,
+    scale,
+    progressbar,
+    scrollbar,
+    scrollbar slider,
+    .card,
+    .osd,
+    toast {
+      border-radius: 0px;
+    }
+  '';
 in
 {
   imports = [ ./niri.nix ];
@@ -149,6 +189,17 @@ in
       name = "Win98Dark";
       package = win98Dark;
     };
+    # С stateVersion 26.11 home-manager больше не наследует gtk.theme в gtk4,
+    # так что задаём обе версии явно. Для GTK4 это ещё и импорт темы в
+    # ~/.config/gtk-4.0/gtk.css (libadwaita иначе рисует дефолтную Adwaita).
+    gtk3.theme = {
+      name = "Win98Dark";
+      package = win98Dark;
+    };
+    gtk4.theme = {
+      name = "Win98Dark";
+      package = win98Dark;
+    };
     iconTheme = {
       name = "Pixel";
     };
@@ -162,6 +213,8 @@ in
     gtk4.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
     };
+    gtk3.extraCss = win98SquareCss;
+    gtk4.extraCss = win98SquareCss;
   };
 
   # Qt-приложения (Throne) тоже берут GTK-тему и пиксельный шрифт.

@@ -116,3 +116,27 @@ index 13d0bb3..8608003 100644
              .orientation = ProgressBarOrientation::HorizontalCentered,
              .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
              .height = progressHeight(scale),
+diff --git a/lib/render/render_context.cpp b/lib/render/render_context.cpp
+index 5cbfbc4..fcd1aaa 100644
+--- a/lib/render/render_context.cpp
++++ b/lib/render/render_context.cpp
+@@ -371,6 +371,10 @@ void RenderContext::renderNode(
+   case NodeType::Rect: {
+     const auto* rect = static_cast<const RectNode*>(node);
+     auto style = rect->style();
++    // Win98: force square corners everywhere. Many controls assign radii directly
++    // (setRadius / .radius =) and bypass Style::cornerRadiusScale, so clamp at draw time.
++    style.radius = Radii{};
++    style.shadowExclusionRadius = Radii{};
+     style.fill.a *= effectiveOpacity;
+     style.border.a *= effectiveOpacity;
+     for (auto& stop : style.gradientStops) {
+@@ -424,7 +428,7 @@ void RenderContext::renderNode(
+               .monochromeTint = img->monochromeTint(),
+               .alphaMaskTint = img->alphaMaskTint(),
+               .opacity = effectiveOpacity,
+-              .radius = img->radius(),
++              .radius = 0.0F,
+               .borderColor = img->borderColor(),
+               .borderWidth = img->borderWidth(),
+               .fitMode = static_cast<RenderImageFitMode>(img->fitMode()),
