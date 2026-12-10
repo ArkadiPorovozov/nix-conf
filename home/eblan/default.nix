@@ -54,6 +54,9 @@ in
     pavucontrol
     polkit_gnome
     papirus-icon-theme
+    # чтобы тема Pixel могла наследовать Adwaita и ни одна иконка
+    # не пропадала, даже если её нет в пиксельной теме
+    adwaita-icon-theme
     pixelIcons
     brightnessctl
     playerctl
@@ -92,7 +95,9 @@ in
       rebuild() {
         sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)" || return
         echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali."
-        echo "Novye peremennye okruzheniya/GTK primenyayutsya posle relogin."
+        echo "Pikselyu ikonki v fone (log: ~/.cache/pixel-icons.log)..."
+        mkdir -p "$HOME/.cache"
+        nohup pixel-icons >"$HOME/.cache/pixel-icons.log" 2>&1 &
       }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
       relogin() { loginctl terminate-user "$USER"; }
@@ -204,7 +209,7 @@ in
 
     [bar.main]
     position = "bottom"
-    thickness = 56
+    thickness = 48
     background_opacity = 1.0
     compositor_blur = false
     radius = 0
@@ -238,7 +243,9 @@ in
     [widget.taskbar]
     show_window_title = false
     item_spacing = 14
-    icon_scale = 1.3
+    # 1.0 — без дробного масштабирования: иконки не мылятся, тема уже
+    # содержит все нужные размеры (16..64).
+    icon_scale = 1.0
     show_active_indicator = true
     color = "#c0c0c0"
     pinned = ["firefox", "codium", "kitty", "spotify"]
