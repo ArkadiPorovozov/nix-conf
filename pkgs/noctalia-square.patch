@@ -140,3 +140,80 @@ index 5cbfbc4..fcd1aaa 100644
                .borderColor = img->borderColor(),
                .borderWidth = img->borderWidth(),
                .fitMode = static_cast<RenderImageFitMode>(img->fitMode()),
+diff --git a/lib/render/codecs/image_file_loader.cpp b/lib/render/codecs/image_file_loader.cpp
+index 9012b60..f34fa26 100644
+--- a/lib/render/codecs/image_file_loader.cpp
++++ b/lib/render/codecs/image_file_loader.cpp
+@@ -303,9 +303,32 @@ namespace codecs {
+       return image;
+     }
+ 
++    // Pixel-art icons (the user's "Pixel" theme) must stay crisp. Resampling
++    // them with the default Mitchell filter turns 3x3/4x4 blocks into mush, so
++    // scale them point-by-point instead.
++    std::vector<std::uint8_t> nearestResizeToRgba(
++        const std::uint8_t* source, int sourceWidth, int sourceHeight, int targetWidth, int targetHeight
++    ) {
++      std::vector<std::uint8_t> out(
++          static_cast<std::size_t>(targetWidth) * static_cast<std::size_t>(targetHeight) * 4U
++      );
++      for (int y = 0; y < targetHeight; ++y) {
++        const int sy = std::min(sourceHeight - 1, y * sourceHeight / targetHeight);
++        for (int x = 0; x < targetWidth; ++x) {
++          const int sx = std::min(sourceWidth - 1, x * sourceWidth / targetWidth);
++          const auto srcIndex = (static_cast<std::size_t>(sy) * static_cast<std::size_t>(sourceWidth)
++                                 + static_cast<std::size_t>(sx)) * 4U;
++          const auto dstIndex = (static_cast<std::size_t>(y) * static_cast<std::size_t>(targetWidth)
++                                 + static_cast<std::size_t>(x)) * 4U;
++          std::copy_n(source + srcIndex, 4U, out.data() + dstIndex);
++        }
++      }
++      return out;
++    }
++
+     std::expected<LoadedImageFile, std::string> loadImageBytes(
+         std::vector<std::uint8_t> fileData, bool preferSvg, int targetSize, bool centerSquareCrop,
+-        std::string_view stylesheet
++        std::string_view stylesheet, bool nearestScale
+     ) {
+       if (fileData.empty()) {
+         return std::unexpected("empty image data");
+@@ -347,9 +370,12 @@ namespace codecs {
+       if (targetSize > 0) {
+         const ImageExtent fitted = fitImageWithin(loaded.width, loaded.height, targetSize, targetSize);
+         if (fitted.width != loaded.width || fitted.height != loaded.height) {
+-          auto resized = resizeToRgba(
+-              loaded.rgba.data(), loaded.width, loaded.height, ResizeSourceLayout::Rgba, fitted.width, fitted.height
+-          );
++          auto resized = nearestScale
++              ? nearestResizeToRgba(loaded.rgba.data(), loaded.width, loaded.height, fitted.width, fitted.height)
++              : resizeToRgba(
++                    loaded.rgba.data(), loaded.width, loaded.height, ResizeSourceLayout::Rgba, fitted.width,
++                    fitted.height
++                );
+           if (!resized.empty()) {
+             loaded.rgba = std::move(resized);
+             loaded.width = fitted.width;
+@@ -371,7 +397,9 @@ namespace codecs {
+ 
+     if (asciiStartsWithDataScheme(path)) {
+       return decodeDataUri(path).and_then([&](DecodedDataUri dataUri) {
+-        return loadImageBytes(std::move(dataUri.bytes), dataUri.declaredSvg, targetSize, centerSquareCrop, {});
++        return loadImageBytes(
++            std::move(dataUri.bytes), dataUri.declaredSvg, targetSize, centerSquareCrop, {}, false
++        );
+       });
+     }
+ 
+@@ -386,9 +414,10 @@ namespace codecs {
+     }
+ 
+     const auto stylesheet = iconColorSchemeStylesheetFor(path, fileData);
++    const bool nearestScale = path.find("/icons/Pixel/") != std::string::npos;
+     return loadImageBytes(
+         std::move(fileData), path.ends_with(".svg") || path.ends_with(".SVG"), targetSize, centerSquareCrop,
+-        stylesheet != nullptr ? std::string_view(*stylesheet) : std::string_view()
++        stylesheet != nullptr ? std::string_view(*stylesheet) : std::string_view(), nearestScale
+     );
+   }
+ 

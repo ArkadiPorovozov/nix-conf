@@ -9,7 +9,7 @@
  *
  *   --force  перегенерировать всё заново.
  *
- * Настройки (env): PIXEL_SCALE (крупный блок, по умолчанию 2),
+ * Настройки (env): PIXEL_SCALE (крупный блок, по умолчанию 4),
  * PIXEL_COLORS (максимум цветов на иконку, 16), PIXEL_MERGE (порог слияния
  * похожих цветов, 2000).
  *
@@ -23,16 +23,15 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 const { spawnSync } = require("node:child_process");
 
-const SIZES = [16, 22, 24, 32, 48, 64];
+const SIZES = [16, 20, 22, 24, 28, 32, 48, 64];
 
 // Версия генерации. Меняется вместе с алгоритмом/масштабом:
 // при несовпадении с сохранённой темой она один раз пересобирается целиком.
-const VERSION = "6";
+const VERSION = "7";
 
-// Размер блока (экранных пикселей на один логический). Крупные иконки делаем
-// заметно «пиксельными» (3 по умолчанию), мелкие — на шаг меньше: на 16–24 px
-// совсем крупный блок уже нечитаем.
-const PIXEL_SCALE = Math.max(1, Number(process.env.PIXEL_SCALE || 3));
+// Размер блока (экранных пикселей на один логический). Крупные иконки — 4×4,
+// мелкие (бар/списки) — 3×3: так пиксели заметные, но иконка ещё читается.
+const PIXEL_SCALE = Math.max(1, Number(process.env.PIXEL_SCALE || 4));
 const SMALL_BLOCK = Math.max(2, PIXEL_SCALE - 1);
 
 // Максимум цветов в одной иконке. Палитра строится под конкретную иконку
@@ -365,7 +364,7 @@ function toGrid(sq, grid) {
 /** Сколько логических пикселей у иконки данного размера. */
 function gridSizeFor(size) {
   const block = size < 32 ? SMALL_BLOCK : PIXEL_SCALE;
-  return Math.max(8, Math.round(size / block));
+  return Math.max(6, Math.round(size / block));
 }
 
 /** Жёсткая альфа + убрать одиночные пиксели и однопиксельные дырки. */
