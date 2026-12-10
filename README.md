@@ -106,7 +106,10 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 с фаской. Синий не используется вообще, красный — close/ошибки. Иконки —
 наша утилита `pixel-icons`: собирает полную пиксельную тему `Pixel` из всех
 установленных тем (hicolor, Papirus, Adwaita, Chicago95), PNG и SVG, кладёт
-в `~/.local/share/icons/Pixel`. Курсоры
+в `~/.local/share/icons/Pixel`. Блоки крупные (≈3 экранных пикселя на
+«логический»); размер меняется через `PIXEL_SCALE=4 pixel-icons --force`.
+После обновления конфига тема один раз пересобирается автоматически
+(версия в `~/.local/share/icons/Pixel/.version`). Курсоры
 Chicago95, шрифт Terminus без сглаживания. Обои — сплошной чёрный.
 Панель Noctalia снизу, крупнее, радиусы 0.
 

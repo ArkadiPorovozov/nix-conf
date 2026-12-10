@@ -12,6 +12,7 @@ Chicago95, ...), берёт для каждого имени/контекста 
 """
 import io
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,17 @@ from pathlib import Path
 from PIL import Image
 
 SIZES = [16, 22, 24, 32, 48]
+
+# Версия генерации. Меняется вместе с алгоритмом/масштабом пикселей:
+# при несовпадении с сохранённой темой вся тема один раз пересобирается
+# (после обновления конфига), дальше — быстрое инкрементальное добора
+# недостающих иконок.
+VERSION = "2"
+
+# Сколько экранных пикселей на один «логический» пиксель иконки.
+# Больше — крупнее блоки. Можно менять без правки кода:
+#   PIXEL_SCALE=4 pixel-icons --force
+PIXEL_SCALE = max(1, int(os.environ.get("PIXEL_SCALE", "3")))
 
 # чем больше — тем приоритетнее тема как источник
 THEME_SCORE = {
@@ -159,8 +171,8 @@ def square(img: Image.Image) -> Image.Image:
 
 
 def pixelate(img: Image.Image, size: int) -> Image.Image:
-    half = max(1, size // 2)
-    small = square(img).resize((half, half), Image.Resampling.BOX)
+    grid = max(1, round(size / PIXEL_SCALE))
+    small = square(img).resize((grid, grid), Image.Resampling.BOX)
     alpha = small.getchannel("A").point(lambda v: 255 if v >= 110 else 0)
     small.putalpha(alpha)
     return small.resize((size, size), Image.Resampling.NEAREST)
@@ -172,9 +184,16 @@ def main():
         os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))
     ) / "icons" / "Pixel"
 
-    if force and dst.exists():
-        subprocess.run(["rm", "-rf", str(dst)])
+    # Один раз после обновления (смена VERSION или PIXEL_SCALE) — полная
+    # пересборка темы, чтобы старые мелкие пиксели не остались.
+    stamp = dst / ".version"
+    have = stamp.read_text().strip() if stamp.is_file() else ""
+    if force or have != VERSION:
+        if dst.exists():
+            shutil.rmtree(dst, ignore_errors=True)
+        force = True
     dst.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(VERSION + "\n")
 
     sources = collect(icon_dirs())
     print(f"pixel-icons: istochnikov naydeno: {len(sources)}")
