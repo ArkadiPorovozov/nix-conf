@@ -1,0 +1,118 @@
+diff --git a/lib/ui/controls/range_slider.cpp b/lib/ui/controls/range_slider.cpp
+index a0918c0..80b0cff 100644
+--- a/lib/ui/controls/range_slider.cpp
++++ b/lib/ui/controls/range_slider.cpp
+@@ -379,10 +379,10 @@ void RangeSlider::applyVisualState() {
+     thumbBorder = resolved(ColorRole::Hover);
+   }
+ 
+-  m_track->setStyle(solidStyle(trackColor, m_trackHeight * 0.5F));
+-  m_fill->setStyle(solidStyle(fillColor, m_trackHeight * 0.5F));
++  m_track->setStyle(solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F)));
++  m_fill->setStyle(solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F)));
+ 
+-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
++  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
+   thumbStyle.border = thumbBorder;
+   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+   m_lowThumb->setStyle(thumbStyle);
+diff --git a/lib/ui/controls/scrollbar.cpp b/lib/ui/controls/scrollbar.cpp
+index d9c5bba..074591b 100644
+--- a/lib/ui/controls/scrollbar.cpp
++++ b/lib/ui/controls/scrollbar.cpp
+@@ -236,7 +236,7 @@ void Scrollbar::applyExpansion(float expansion) {
+ }
+ 
+ void Scrollbar::applyPalette() {
+-  const float radius = thickness() * 0.5F;
++  const float radius = Style::scaledRadius(thickness() * 0.5F);
+   if (m_track != nullptr) {
+     m_track->setStyle(makeSolid(resolveColorSpec(scrollbarTrackColor()), radius));
+   }
+diff --git a/lib/ui/controls/slider.cpp b/lib/ui/controls/slider.cpp
+index 0cd42b0..622a071 100644
+--- a/lib/ui/controls/slider.cpp
++++ b/lib/ui/controls/slider.cpp
+@@ -315,13 +315,13 @@ void Slider::applyVisualState() {
+     thumbBorder = resolved(ColorRole::Hover);
+   }
+ 
+-  auto trackStyle = solidStyle(trackColor, m_trackHeight * 0.5F);
++  auto trackStyle = solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F));
+   m_track->setStyle(trackStyle);
+ 
+-  auto fillStyle = solidStyle(fillColor, m_trackHeight * 0.5F);
++  auto fillStyle = solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F));
+   m_fill->setStyle(fillStyle);
+ 
+-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
++  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
+   thumbStyle.border = thumbBorder;
+   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+   m_thumb->setStyle(thumbStyle);
+diff --git a/lib/ui/controls/toggle.cpp b/lib/ui/controls/toggle.cpp
+index 182610e..677f237 100644
+--- a/lib/ui/controls/toggle.cpp
++++ b/lib/ui/controls/toggle.cpp
+@@ -168,7 +168,7 @@ void Toggle::applySize() {
+   }
+ 
+   m_thumb->setFrameSize(m_thumbSize, m_thumbSize);
+-  setRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
++  setStyleRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
+ }
+ 
+ void Toggle::applyState() { applyAnimatedState(m_checked ? 1.0F : 0.0F); }
+@@ -196,7 +196,7 @@ void Toggle::applyAnimatedState(float t) {
+ 
+   auto thumbStyle = m_thumb->style();
+   thumbStyle.fillMode = FillMode::Solid;
+-  thumbStyle.radius = m_thumbSize * 0.5F;
++  thumbStyle.radius = Style::scaledRadius(m_thumbSize * 0.5F);
+   thumbStyle.softness = 1.0F;
+   thumbStyle.borderWidth = 0.0F;
+   thumbStyle.fill = thumbColor;
+diff --git a/src/shell/control_center/tabs/power_tab.cpp b/src/shell/control_center/tabs/power_tab.cpp
+index 56781d1..d3bcd41 100644
+--- a/src/shell/control_center/tabs/power_tab.cpp
++++ b/src/shell/control_center/tabs/power_tab.cpp
+@@ -217,7 +217,7 @@ void PowerTab::buildStatusCard(Flex& root, float scale) {
+           .out = &m_levelBar,
+           .fill = colorSpecFromRole(ColorRole::Primary),
+           .track = colorSpecFromRole(ColorRole::Surface),
+-          .radius = Style::sliderTrackHeight * scale * 0.5F,
++          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
+           .progress = 0.0F,
+           .height = Style::sliderTrackHeight * scale,
+       })
+@@ -365,7 +365,7 @@ void PowerTab::buildHealthCard(Flex& root, float scale) {
+           .out = &m_healthBar,
+           .fill = colorSpecFromRole(ColorRole::Primary),
+           .track = colorSpecFromRole(ColorRole::Surface),
+-          .radius = Style::sliderTrackHeight * scale * 0.5F,
++          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
+           .progress = 0.0F,
+           .height = Style::sliderTrackHeight * scale,
+       })
+diff --git a/src/shell/notification/notification_toast.cpp b/src/shell/notification/notification_toast.cpp
+index 13d0bb3..8608003 100644
+--- a/src/shell/notification/notification_toast.cpp
++++ b/src/shell/notification/notification_toast.cpp
+@@ -417,7 +417,7 @@ namespace {
+           ui::progressBar({
+               .fill = toastProgressFillColor(urgency),
+               .track = clearColorSpec(),
+-              .radius = progressHeight(scale) * 0.5F,
++              .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
+               .orientation = ProgressBarOrientation::HorizontalCentered,
+               .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
+               .height = progressHeight(scale),
+@@ -2621,7 +2621,7 @@ InputArea* NotificationToast::buildCard(
+             .out = outProgress,
+             .fill = toastProgressFillColor(entry.urgency),
+             .track = clearColorSpec(),
+-            .radius = progressHeight(scale) * 0.5F,
++            .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
+             .orientation = ProgressBarOrientation::HorizontalCentered,
+             .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
+             .height = progressHeight(scale),
