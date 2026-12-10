@@ -232,6 +232,16 @@ if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
   touch "$NOCTALIA_MARK"
 fi
 
+# GUI Noctalia пишет свои радиусы (background_radius, input_radius, ...)
+# в settings.toml поверх config.toml. Принудительно зануляем их при каждом
+# обновлении, иначе углы снова становятся круглыми после похода в настройки.
+if [ -f "$NOCTALIA_STATE" ]; then
+  if grep -Eq '^[[:space:]]*[a-z_]*radius[a-z_]*[[:space:]]*=[[:space:]]*([1-9]|[0-9]*\.0*[1-9])' "$NOCTALIA_STATE" 2>/dev/null; then
+    log "Ubirau skrugleniya v Noctalia (radiusy -> 0)"
+    sed -i -E 's/^([[:space:]]*[a-z_]*radius[a-z_]*[[:space:]]*=)[[:space:]]*[0-9.]+/\1 0.0/' "$NOCTALIA_STATE" 2>/dev/null || true
+  fi
+fi
+
 log "Gotovo. Konfig lezhit v $DEST"
 log "Switch uzhe primenen: reboot NE nuzhen, sessiyu ne trogali."
 log "Esli menyali yadro/zagruzchik ili hoteli primenit novye sessionVariables —"
