@@ -16,13 +16,20 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const VERSION = "1";
+const VERSION = "3";
 
 const WIDTH = 480;
 const HEIGHT = 270;
-const FPS = 12;
+const FPS = 60;
 const SECONDS = 8;
 const FRAMES = FPS * SECONDS;
+
+// Максимальная яркость (чёрный -> серый). Меньше — темнее и «чернее».
+const MAX_GRAY = 120;
+// Порог вспышек и гамма: выше гамма — больше чёрного.
+const V_LOW = -0.3;
+const V_HIGH = 0.55;
+const GAMMA = 1.45;
 
 /* --------------------------------------------------------- Perlin noise --- */
 
@@ -76,12 +83,12 @@ function perlin(x, y) {
 
 function fbm(x, y) {
   let value = 0;
-  let amplitude = 0.55;
+  let amplitude = 0.7;
   let frequency = 1;
-  for (let octave = 0; octave < 4; octave++) {
+  for (let octave = 0; octave < 3; octave++) {
     value += amplitude * perlin(x * frequency, y * frequency);
     frequency *= 2;
-    amplitude *= 0.5;
+    amplitude *= 0.4;
   }
   return value;
 }
@@ -98,29 +105,32 @@ function renderFrame(frame) {
   const angle = t * Math.PI * 2;
 
   // Две октавы дрейфуют по замкнутым окружностям — на стыке цикла кадры
-  // совпадают, поэтому видео зацикливается без рывка.
-  const ox1 = Math.cos(angle) * 0.9;
-  const oy1 = Math.sin(angle) * 0.9;
+  // совпадают, поэтому видео зацикливается без рывка. Радиусы маленькие:
+  // «шаг» на кадр минимальный, движение плавное.
+  const ox1 = Math.cos(angle) * 0.35;
+  const oy1 = Math.sin(angle) * 0.35;
   const angle2 = angle + 2.1;
-  const ox2 = Math.cos(angle2) * 1.7;
-  const oy2 = Math.sin(angle2) * 1.7;
+  const ox2 = Math.cos(angle2) * 0.7;
+  const oy2 = Math.sin(angle2) * 0.7;
 
-  const scale = 2.6;
+  const scale = 1.7;
   const buf = Buffer.alloc(WIDTH * HEIGHT * 3);
 
   for (let y = 0; y < HEIGHT; y++) {
     const ny = (y / HEIGHT) * scale;
-    const vertical = 0.55 + 0.45 * (1 - y / HEIGHT);
+    const vertical = 0.45 + 0.55 * (1 - y / HEIGHT);
     for (let x = 0; x < WIDTH; x++) {
       const nx = (x / HEIGHT) * scale;
       const n =
-        0.65 * fbm(nx + ox1, ny + oy1) +
-        0.35 * fbm(nx * 2.1 - ox2, ny * 2.1 - oy2);
+        0.72 * fbm(nx + ox1, ny + oy1) +
+        0.28 * fbm(nx * 2.05 - ox2, ny * 2.05 - oy2);
 
-      const v = smoothstep(-0.35, 0.35, n);
-      // Небольшой дизеринг — иначе на плавном градиенте видны полосы.
+      // Порог выше и гамма «в чёрное»: больше тёмного, серый только вспышками.
+      let v = smoothstep(V_LOW, V_HIGH, n);
+      v = Math.pow(v, GAMMA);
+
       const dither = ((x * 7 + y * 13 + frame * 3) % 3) - 1;
-      const g = Math.max(0, Math.min(128, Math.round(128 * (0.18 + 0.82 * v) * vertical) + dither));
+      const g = Math.max(0, Math.min(MAX_GRAY, Math.round(MAX_GRAY * v * vertical) + dither));
 
       const p = (y * WIDTH + x) * 3;
       buf[p] = g;
