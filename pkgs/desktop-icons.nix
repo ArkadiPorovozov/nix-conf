@@ -5,6 +5,10 @@
   wrapGAppsHook4,
   gtk4,
   gtk4-layer-shell,
+  # Сколько rustc запускать параллельно. На слабой VM (2-4 ГБ) больше 2
+  # уводит сборку в swap и она становится дольше. Поднять: передать
+  #   (pkgs.callPackage ./pkgs/desktop-icons.nix { cargoJobs = "8"; })
+  cargoJobs ? "2",
 }:
 
 rustPlatform.buildRustPackage {
@@ -12,6 +16,9 @@ rustPlatform.buildRustPackage {
   version = "0.1.0";
 
   src = lib.cleanSource ./desktop-icons;
+
+  # Ограничиваем параллелизм cargo, иначе на VM кончается память.
+  env.CARGO_BUILD_JOBS = cargoJobs;
 
   # importCargoLock берёт версии и контрольные суммы прямо из Cargo.lock,
   # поэтому отдельный cargoHash не нужен.

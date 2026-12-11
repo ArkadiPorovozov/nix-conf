@@ -12,6 +12,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [profile.release]
-opt-level = "z"
-lto = true
+# Сборка на слабой VM: без LTO и тяжёлой оптимизации — компилируется
+# заметно быстрее и не съедает память. Бинарник чуть толще, для нас неважно.
+opt-level = 1
+lto = false
+codegen-units = 16
+panic = "abort"
 strip = true
