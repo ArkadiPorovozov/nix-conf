@@ -82,6 +82,15 @@
       monospace = [ "Monocraft" ];
       emoji = [ "Noto Color Emoji" ];
     };
+    # VSCodium/Electron рисует весь UI через font-family:
+    # system-ui, "Ubuntu", "Droid Sans", sans-serif. Без явного алиаса
+    # Chromium для system-ui берёт Noto Sans — часть интерфейса выпадает
+    # из Monocraft. Этих семейств в системе нет, так что алиасы безопасны.
+    aliases = {
+      "system-ui".prefer = [ "Monocraft" ];
+      "Ubuntu".prefer = [ "Monocraft" ];
+      "Droid Sans".prefer = [ "Monocraft" ];
+    };
   };
 
   programs.dconf.enable = true;
