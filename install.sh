@@ -261,6 +261,20 @@ if [ -f "$NOCTALIA_STATE" ]; then
   # Панель/шрифт из GUI тоже перекрывают config.toml. Удаляем только ключи,
   # которыми управляет конфиг, остальные настройки пользователя не трогаем.
   sed -i -E '/^[[:space:]]*(control_center_position|control_center_placement|open_near_click_control_center|font_family)[[:space:]]*=/d' "$NOCTALIA_STATE" 2>/dev/null || true
+
+  # Кнопка «Пуск»: если в state остались старые custom_label/actions для
+  # [widget.launcher], они перекроют config.toml. Виджет launcher целиком
+  # задаётся конфигом, поэтому выкидываем его секции из state (остальные
+  # настройки пользователя не трогаем).
+  if grep -Eq '^\[widget\.launcher(\]|\.)' "$NOCTALIA_STATE" 2>/dev/null; then
+    log "Ubirau staruyu nastroyku knopki Pusk v Noctalia state"
+    awk '
+      /^\[/ { skip = ($0 ~ /^\[widget\.launcher(\]|\.)/) }
+      !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
 fi
 
 # Noctalia zapushchen niri pri starte sessii i sam ne perezagruzitsya posle
