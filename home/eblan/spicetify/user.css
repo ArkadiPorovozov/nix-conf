@@ -3,9 +3,12 @@
 
 /* ---------------------------------------------------------------------------
    Верхняя полоса / «заголовок окна».
-   Spotify красит .main-topBar-background в цвет текущей страницы (на главной
-   это синий/фиолетовый градиент). Перебиваем цветом панели Win98.
+   Spotify красит её в цвет текущей страницы (на главной это синий/фиолетовый
+   градиент). В новых версиях это .Root__globalNav, в старых —
+   .main-topBar-container/.main-topBar-background. Перебиваем оба варианта
+   цветом панели Win98.
    ------------------------------------------------------------------------- */
+.Root__globalNav,
 .main-topBar-background,
 .main-topBar-container,
 .Root__top-bar,
@@ -25,12 +28,18 @@
   opacity: 1 !important;
 }
 
+/* Слой поверх навигации: без цветной заливки от страницы. */
+.main-topBar-overlay {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
 /* Тонкая пунктирная граница снизу — как у titlebar в теме Win98. */
+.Root__globalNav,
 .main-topBar-container {
   border-bottom: 1px dotted #ffffff !important;
 }
 
-.main-topBar-topbarContent,
 .main-globalNav-searchInputContainer,
 .main-topBar-searchBar {
   background-color: #1a1a1a !important;
