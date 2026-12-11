@@ -18,7 +18,7 @@ use gtk::gdk;
 use gtk::gio;
 use gtk::gio::prelude::*;
 use gtk::glib;
-use gtk::glib::StaticType;
+use gtk::glib::types::StaticType;
 use gtk::pango;
 use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};

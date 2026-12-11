@@ -112,42 +112,31 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
   fi
 fi
 
-# Если запускаем из скачанного tarball'а или из nix run — SRC уже задан,
-# иначе качаем репозиторий с GitHub.
-#
-# Локальную копию берём только когда install.sh реально лежит в текущем
-# каталоге рядом с flake.nix. Иначе `bash <(curl ...)`, запущенный из
-# ~/nixos-config, молча использовал бы СТАРЫЙ локальный конфиг.
+# Если запускаем из nix run — SRC уже задан. Во всех остальных случаях
+# ВСЕГДА качаем свежий архив: локальная копия в ~/nixos-config легко
+# оказывается старее репозитория и тянет старые ошибки.
 if [ -z "$SRC" ]; then
-  SCRIPT_DIR=""
-  if [ -f "$0" ]; then
-    SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)" || SCRIPT_DIR=""
-  fi
-  if [ -f "./flake.nix" ] && [ -n "$SCRIPT_DIR" ] && [ "$SCRIPT_DIR" = "$PWD" ]; then
-    say INFO "Источник: локальная копия $PWD" "LOCAL"
-    SRC="$PWD"
-  else
-    command -v curl >/dev/null || die "curl не найден"
-    command -v tar >/dev/null || die "tar не найден"
-    SRC="$(mktemp -d)"
-    SRC_TEMP=1
-    # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
-    # файла, поэтому пробуем несколько путей к одному и тому же архиву.
-    fetched=0
-    for url in \
-      "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
-      "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
-      "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
-    do
-      say INFO "Загрузка $REPO@$BRANCH: $url"
-      if curl -fsSL --retry 2 --connect-timeout 15 "$url" \
-           | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
-        fetched=1
-        break
-      fi
-    done
-    [ "$fetched" -eq 1 ] || die "Архив недоступен. Проверьте сеть или выполните: git clone https://github.com/$REPO \"\$DEST\""
-  fi
+  command -v curl >/dev/null || die "curl не найден"
+  command -v tar >/dev/null || die "tar не найден"
+  SRC="$(mktemp -d)"
+  SRC_TEMP=1
+  say INFO "Источник: $REPO@$BRANCH" "REMOTE"
+  # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
+  # файла, поэтому пробуем несколько путей к одному и тому же архиву.
+  fetched=0
+  for url in \
+    "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
+    "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
+    "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+  do
+    say INFO "Загрузка $REPO@$BRANCH: $url"
+    if curl -fsSL --retry 2 --connect-timeout 15 "$url" \
+         | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
+      fetched=1
+      break
+    fi
+  done
+  [ "$fetched" -eq 1 ] || die "Архив недоступен. Проверьте сеть или выполните: git clone https://github.com/$REPO \"\$DEST\""
 fi
 
 [ -f "$SRC/flake.nix" ] || die "flake.nix не найден в $SRC"
