@@ -16,6 +16,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
+| `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk |
 | `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
@@ -131,6 +132,29 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
 `programs.throne`), nodejs/npm, lua 5.4, JDK, python3.
+
+### Обход блокировок: zapret
+
+`modules/zapret.nix` включает [`services.zapret`](https://github.com/bol-van/zapret)
+из nixpkgs — DPI-обход через NFQUEUE (`nfqws`). Обходятся только домены из
+`whitelist` (YouTube/googlevideo, Discord, rutracker), остальной трафик идёт
+напрямую. Параметры десинка зависят от провайдера: если не работает —
+подбери их от root и вставь в `services.zapret.params`:
+
+```bash
+sudo nix-shell -p zapret iptables --command blockcheck
+systemctl status zapret
+journalctl -u zapret -f
+```
+
+### Firefox
+
+Расширения из моего профиля ставятся декларативно политикой Firefox
+`ExtensionSettings` (при первом запуске скачиваются с addons.mozilla.org и
+включаются): uBlock Origin, Dark Reader, Return YouTube Dislike, YouTube
+NonStop, To Google Translate, TWP, Auto Tab Discard, FrankerFaceZ, Mod Portal
+Radar, AiBlock for YouTube. HTTP/3 в Firefox выключен (`network.http.http3.enable
+= false`), чтобы YouTube шёл по TCP 443, который обходит zapret.
 
 Если панель осталась сверху или тема не применилась — значит GUI Noctalia
 записал старые настройки в `~/.local/state/noctalia/settings.toml` (этот файл

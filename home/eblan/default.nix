@@ -361,6 +361,53 @@ in
   # меню серые, тулбар чёрный.
   programs.firefox = {
     enable = true;
+
+    # Расширения из моего профиля. Ставим политикой Firefox (ExtensionSettings):
+    # при первом запуске они скачиваются с addons.mozilla.org и включаются.
+    # normal_installed — можно потом отключить/удалить вручную.
+    policies.ExtensionSettings = {
+      "uBlock0@raymondhill.net" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi";
+      };
+      "addon@darkreader.org" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi";
+      };
+      "{762f9885-5a13-4abd-9c77-433dcd38b8fd}" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/return-youtube-dislikes/latest.xpi";
+      };
+      "{0d7cafdd-501c-49ca-8ebb-e3341caaa55e}" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/youtube-nonstop/latest.xpi";
+      };
+      "jid1-93WyvpgvxzGATw@jetpack" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/to-google-translate/latest.xpi";
+      };
+      "{036a55b4-5e72-4d05-a06c-cba2dfcc134a}" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/traduzir-paginas-web/latest.xpi";
+      };
+      "{c2c003ee-bd69-42a2-b0e9-6f34222cb046}" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/auto-tab-discard/latest.xpi";
+      };
+      "frankerfacez@frankerfacez.com" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/frankerfacez/latest.xpi";
+      };
+      "ModPortalRadar@github.com" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/mod-portal-radar/latest.xpi";
+      };
+      "ai-channel-blocker@aiblock.extension" = {
+        installation_mode = "normal_installed";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/ai-channel-blocker-for-youtube/latest.xpi";
+      };
+    };
+
     profiles.default = {
       userChrome = ./firefox/userChrome.css;
       userContent = ./firefox/userContent.css;
@@ -369,6 +416,8 @@ in
         "browser.theme.content-theme" = 0;
         "browser.theme.toolbar-theme" = 0;
         "browser.tabs.inTitlebar" = 0;
+        # Без QUIC/HTTP3: YouTube пойдёт по TCP 443, где zapret обходит DPI.
+        "network.http.http3.enable" = false;
       };
     };
   };

@@ -12,6 +12,7 @@
     ../../modules/desktop.nix
     ../../modules/noctalia.nix
     ../../modules/packages.nix
+    ../../modules/zapret.nix
   ];
 
   # --- базовая система -------------------------------------------------------
