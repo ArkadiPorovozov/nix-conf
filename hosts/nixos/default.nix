@@ -36,7 +36,10 @@
   # UEFI+ESP в /boot -> systemd-boot, BIOS -> GRUB, UEFI без ESP в /boot ->
   # GRUB с efiInstallAsRemovable. В репозитории лежит дефолт (systemd-boot).
   boot.loader.timeout = 5;
-  boot.loader.systemd-boot.configurationLimit = 10;
+  # 20 ГБ на VM: держим максимум 3 системных поколения, иначе store
+  # забивается быстрее, чем успевает чиститься.
+  boot.loader.systemd-boot.configurationLimit = 3;
+  boot.loader.grub.configurationLimit = 3;
 
   # --- nix ------------------------------------------------------------------
   nix.settings = {
@@ -49,13 +52,27 @@
       "root"
       "@wheel"
     ];
+    # VM с диском 20 ГБ: если свободно меньше 4 ГиБ, Nix сам запускает GC
+    # и освобождает до 10 ГиБ. Иначе сборка падает с "No space left".
+    min-free = 4294967296;
+    max-free = 10737418240;
   };
+
+  # Дедупликация store раз в неделю: одни и те же файлы не занимают место
+  # по несколько раз в разных поколениях.
+  nix.optimise.automatic = true;
 
   nix.gc = {
     automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 14d";
+    dates = "daily";
+    options = "--delete-older-than 7d";
   };
+
+  # Ограничиваем журнал: на 20 ГБ systemd не должен съедать гигабайты.
+  services.journald.extraConfig = ''
+    SystemMaxUse=200M
+    RuntimeMaxUse=64M
+  '';
 
   # NVIDIA и некоторые пакеты несвободные
   nixpkgs.config.allowUnfree = true;

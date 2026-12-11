@@ -227,6 +227,19 @@ bash ~/nixos-config/install.sh   # сам подтянет последний к
 rebuild          # функция из home-manager
 ```
 
+На VM с диском 20 ГБ установщик перед сборкой просрочивает поколения
+home-manager (`root`-овый GC их не удаляет — это GC-корни), а при менее
+10 ГиБ свободного места чистит старые системные поколения. Сам Nix с
+`min-free = 4 GiB` запускает GC, если место кончается во время сборки.
+Проверить вручную:
+
+```bash
+home-manager generations
+home-manager expire-generations "-7 days"
+sudo nix-collect-garbage -d
+sudo nix store gc
+```
+
 Если при сборке вылезает `HTTP error 403 ... API rate limit exceeded` — это
 не конфиг, а GitHub API (на VM общий IP хостинга). Входы флейка (nixpkgs,
 home-manager, spicetify-nix) тянутся тарболлами с codeload, а `flake.lock`
