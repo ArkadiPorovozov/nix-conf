@@ -41,11 +41,13 @@
       pkgs = nixpkgs.legacyPackages.${system};
 
       # desktop-icons в две деривации: deps (кэш) + сам бинарник.
-      desktopIconsFor =
+      desktopIconsPkg =
         p:
-        (p.callPackage ./pkgs/desktop-icons.nix {
+        p.callPackage ./pkgs/desktop-icons.nix {
           craneLib = crane.mkLib p;
-        }).package;
+        };
+      desktopIconsFor = p: (desktopIconsPkg p).package;
+      desktopIconsDepsFor = p: (desktopIconsPkg p).deps;
 
       # `nix run .#install` / `curl ... | bash` -> один и тот же скрипт
       installer = pkgs.writeShellScriptBin "install" (
@@ -102,6 +104,8 @@
 
       # Отдельная сборка рабочего стола: nix build .#desktop-icons
       packages.${system}.desktop-icons = desktopIconsFor pkgs;
+      # Кэш зависимостей (gtk4/glib/...), закрепляется установщиком.
+      packages.${system}.desktop-icons-deps = desktopIconsDepsFor pkgs;
 
       formatter.${system} = pkgs.nixfmt-rfc-style;
     };

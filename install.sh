@@ -268,6 +268,20 @@ fi
 
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
 # Включаем flakes через NIX_CONFIG, который nix читает из окружения.
+#
+# Сначала собираем и закрепляем отдельный кэш зависимостей desktop-icons.
+# Если сам бинарник не скомпилируется, GTK/glib-крейты уже будут в store
+# и следующий запуск не начнёт с нуля.
+say INFO "Сборка зависимостей desktop-icons" "STARTED"
+mkdir -p "$HOME/.cache/nix"
+if env NIX_CONFIG="experimental-features = nix-command flakes" \
+     nix build --out-link "$HOME/.cache/nix/desktop-icons-deps" \
+     "$DEST#desktop-icons-deps" >/dev/null; then
+  say OK "Кэш зависимостей desktop-icons закреплён" "DONE"
+else
+  say WARN "Не удалось собрать зависимости desktop-icons" "CONTINUE"
+fi
+
 say INFO "Сборка и переключение системы (профиль: $HOST)" "STARTED"
 if ! sudo env NIX_CONFIG="experimental-features = nix-command flakes" \
       nixos-rebuild switch --flake "$DEST#$HOST"; then
