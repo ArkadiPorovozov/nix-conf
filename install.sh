@@ -247,23 +247,18 @@ if command -v home-manager >/dev/null 2>&1; then
   say INFO "Удаление поколений home-manager старше 7 дней" "GC"
   home-manager expire-generations "-7 days" >/dev/null 2>&1 || true
 fi
-if command -v nix-collect-garbage >/dev/null 2>&1; then
-  say INFO "GC пользовательских профилей старше 7 дней" "GC"
-  nix-collect-garbage --delete-older-than 7d >/dev/null 2>&1 || true
-fi
+# nix-collect-garbage здесь НЕ вызываем: он удалит скачанные зависимости,
+# и следующая попытка будет качать их заново. Только после успеха.
 
-# Nix падает с "No space left on device" на линковке, если /nix/store забит.
-# Если свободно меньше ~10 GiB — чистим старые поколения и мусор в store.
+# GC перед сборкой НЕ запускаем: он удаляет скачанные из кэша зависимости,
+# и следующая попытка качает их заново. Чистим только поколения (без
+# nix store gc), а полный GC делаем после успешной сборки.
+say INFO "GC отложен до успешной сборки" "SKIP"
 AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
-if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 10485760 ]; then
-  say ALERT "Мало места (~$((AVAIL_KB / 1024)) MiB свободно)" "GC STARTED"
-  sudo nix-collect-garbage --delete-older-than 3d >/dev/null 2>&1 || true
-  AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
-  if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 6291456 ]; then
-    say ALERT "Мало места, удаляю все старые поколения" "FULL GC"
-    sudo nix-collect-garbage -d >/dev/null 2>&1 || true
-    sudo nix store gc >/dev/null 2>&1 || true
-  fi
+if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 2097152 ]; then
+  say ALERT "Критически мало места (~$((AVAIL_KB / 1024)) MiB)" "GC FORCED"
+  sudo nix-collect-garbage -d >/dev/null 2>&1 || true
+  sudo nix store gc >/dev/null 2>&1 || true
 fi
 
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
@@ -280,6 +275,19 @@ if env NIX_CONFIG="experimental-features = nix-command flakes" \
   say OK "Кэш зависимостей desktop-icons закреплён" "DONE"
 else
   say WARN "Не удалось собрать зависимости desktop-icons" "CONTINUE"
+fi
+
+# Отдельный шаг загрузки: подставляем всё, что есть в cache.nixos.org,
+# НЕ собирая локальные компоненты (max-jobs 0 = только substitution).
+# Ошибка ожидаема: desktop-icons в кэше нет, его соберём дальше.
+say INFO "Предзагрузка зависимостей системы" "STARTED"
+if env NIX_CONFIG="experimental-features = nix-command flakes" \
+     nix build --no-link --option max-jobs 0 \
+     "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel" \
+     >/dev/null 2>&1; then
+  say OK "Зависимости системы загружены из кэша" "DONE"
+else
+  say INFO "Осталось собрать только локальные компоненты" "EXPECTED"
 fi
 
 say INFO "Сборка и переключение системы (профиль: $HOST)" "STARTED"
