@@ -301,13 +301,16 @@ in
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Кнопка "Пуск" слева: пиксельный логотип Nix вместо Windows.
+    # Кнопка "Пуск" слева: только пиксельный логотип Nix, без надписи.
+    # Клик открывает не лаунчер с программами, а вкладку Home центра управления.
     [widget.launcher]
     custom_image = "${config.home.homeDirectory}/.config/noctalia/assets/nixos-pixel.png"
     custom_image_colorize = false
-    custom_label = "Пуск"
     show_glyph = false
     color = "#c0c0c0"
+
+    [widget.launcher.actions]
+    left = "panel-toggle control-center home"
 
     # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
@@ -343,8 +346,33 @@ in
   xdg.configFile."noctalia/assets/nixos-pixel.png".source = ./nixos-pixel.png;
 
   # Spotify со Spicetify (пропатченный клиент через home-manager).
+  # Своя тема Win98: верхняя полоса серая (Spotify красит её в цвет страницы,
+  # из-за чего заголовок был синим), всё квадратное, палитра — ч/б/серый/красный.
   programs.spicetify = {
     enable = true;
+
+    theme = {
+      name = "Win98";
+      src = ./spicetify;
+    };
+
+    customColorScheme = {
+      text = "FFFFFF";
+      subtext = "A0A0A0";
+      main = "101010";
+      sidebar = "101010";
+      player = "101010";
+      card = "1A1A1A";
+      shadow = "000000";
+      selected-row = "242424";
+      button = "C0C0C0";
+      button-active = "FFFFFF";
+      button-disabled = "3A3A3A";
+      tab-active = "FFFFFF";
+      notification = "1A1A1A";
+      notification-error = "AA0000";
+      misc = "101010";
+    };
   };
 
   # VSCodium: сюда перенесён рабочий settings.json (Monocraft, тёмные цвета,

@@ -1,0 +1,132 @@
+/* Win98 для Spotify (Spicetify user.css).
+   Всё квадратное, верхняя полоса — серая, как заголовок окна Win98. */
+
+/* ---------------------------------------------------------------------------
+   Верхняя полоса / «заголовок окна».
+   Spotify красит .main-topBar-background в цвет текущей страницы (на главной
+   это синий/фиолетовый градиент). Перебиваем цветом панели Win98.
+   ------------------------------------------------------------------------- */
+.main-topBar-background,
+.main-topBar-container,
+.Root__top-bar,
+.main-home-homeHeader,
+.main-entityHeader-backgroundColor,
+.main-entityHeader-gradient,
+.main-actionBarBackground-background,
+.playlist-playlist-actionBarBackground-background,
+.main-nowPlayingBar-container {
+  background-color: #101010 !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+/* У .main-topBar-background цвет задаётся инлайново и он полупрозрачный. */
+.main-topBar-background {
+  opacity: 1 !important;
+}
+
+/* Тонкая пунктирная граница снизу — как у titlebar в теме Win98. */
+.main-topBar-container {
+  border-bottom: 1px dotted #ffffff !important;
+}
+
+.main-topBar-topbarContent,
+.main-globalNav-searchInputContainer,
+.main-topBar-searchBar {
+  background-color: #1a1a1a !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  border: 1px solid #3a3a3a !important;
+}
+
+.main-topBar-searchBar:focus,
+.main-topBar-searchBar:focus-within {
+  border-color: #ffffff !important;
+  outline: 1px dotted #ffffff !important;
+  outline-offset: -3px !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Никаких скруглений. У Spotify их сотни в разных CSS-модулях, поэтому
+   проще всего обнулить всё: кнопки, карточки, обложки, аватары, модалки.
+   ------------------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  border-radius: 0 !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Плоские панели в цветах Win98 (без синих оттенков и градиентов).
+   ------------------------------------------------------------------------- */
+:root,
+.Root {
+  --spice-main: #101010;
+  --spice-main-elevated: #1a1a1a;
+  --spice-sidebar: #101010;
+  --spice-player: #101010;
+  --spice-card: #1a1a1a;
+  --spice-shadow: #000000;
+  --spice-text: #ffffff;
+  --spice-subtext: #a0a0a0;
+  --spice-button: #c0c0c0;
+  --spice-button-active: #ffffff;
+  --spice-tab-active: #ffffff;
+  --spice-selected-row: #242424;
+  --spice-notification: #1a1a1a;
+  --spice-notification-error: #aa0000;
+  --spice-misc: #101010;
+
+  --spice-rgb-main: 16, 16, 16;
+  --spice-rgb-main-elevated: 26, 26, 26;
+  --spice-rgb-sidebar: 16, 16, 16;
+  --spice-rgb-player: 16, 16, 16;
+  --spice-rgb-card: 26, 26, 26;
+  --spice-rgb-shadow: 0, 0, 0;
+  --spice-rgb-text: 255, 255, 255;
+  --spice-rgb-subtext: 160, 160, 160;
+  --spice-rgb-selected-row: 36, 36, 36;
+}
+
+.Root__main-view,
+.Root__nav-bar,
+.Root__now-playing-bar,
+.main-nowPlayingBar-nowPlayingBar {
+  background-color: #101010 !important;
+  background-image: none !important;
+}
+
+/* Полоски прокрутки — квадратные, серые. */
+.os-scrollbar-handle {
+  background-color: #3a3a3a !important;
+}
+
+.os-scrollbar-handle:hover {
+  background-color: #a0a0a0 !important;
+}
+
+/* Диалоги/модалки: чёрный фон и белая пунктирная рамка. */
+.GenericModal,
+.main-trackList-trackListHeader {
+  background-color: #101010 !important;
+  border: 1px dotted #ffffff !important;
+}
+
+/* Кнопки — серые с фаской, как в Win98. */
+.main-playButton-PlayButton,
+.main-playPauseButton-button,
+.main-addButton-button,
+.main-shuffleButton-button,
+.main-repeatButton-button {
+  background-color: #1a1a1a !important;
+  border: 1px solid #3a3a3a !important;
+  box-shadow: inset 1px 1px 0 #3a3a3a, inset -1px -1px 0 #000000 !important;
+}
+
+.main-playButton-PlayButton:hover,
+.main-playPauseButton-button:hover,
+.main-addButton-button:hover,
+.main-shuffleButton-button:hover,
+.main-repeatButton-button:hover {
+  background-color: #242424 !important;
+}
