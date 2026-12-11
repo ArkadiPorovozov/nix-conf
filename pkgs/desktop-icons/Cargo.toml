@@ -8,7 +8,7 @@ license = "MIT"
 [dependencies]
 # В gtk4-rs ящик называется gtk4, но в коде удобнее gtk::. Переименовываем
 # зависимость, чтобы use gtk::... работал без правок (как в gtk3-rs).
-gtk = { package = "gtk4", version = "0.11.5", features = ["v4_6"] }
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_10"] }
 gtk4-layer-shell = "0.9.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

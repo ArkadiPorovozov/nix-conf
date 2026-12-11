@@ -317,7 +317,7 @@ impl App {
         bx.add_css_class("win98-menu");
         pop.set_child(Some(&bx));
 
-        let mut add = |label: &str, cb: Rc<dyn Fn()>| {
+        let add = |label: &str, cb: Rc<dyn Fn()>| {
             let button = gtk::Button::with_label(label);
             button.add_css_class("flat");
             button.set_halign(gtk::Align::Fill);
@@ -959,6 +959,15 @@ fn load_state(path: &Path) -> StateFile {
         .unwrap_or_default()
 }
 
+/// ~/.local/state/desktop-icons/positions.json (с учётом XDG_STATE_HOME).
+fn state_file() -> PathBuf {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from(".local/state"));
+    base.join("desktop-icons").join("positions.json")
+}
+
 fn build_ui(app: &gtk::Application) {
     if let Some(existing) = app.active_window() {
         existing.present();
@@ -1015,9 +1024,7 @@ fn build_ui(app: &gtk::Application) {
 
     let desktop = desktop_dir();
     let _ = fs::create_dir_all(&desktop);
-    let state_path = glib::user_state_dir()
-        .join("desktop-icons")
-        .join("positions.json");
+    let state_path = state_file();
     let state = load_state(&state_path);
 
     let app_state = Rc::new(App {
