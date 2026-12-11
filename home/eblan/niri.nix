@@ -107,6 +107,8 @@
         Print { spawn "noctalia" "msg" "screenshot-region"; }
 
         // --- фокус ---
+        // Mod+Left/Right — между колонками, Mod+Up/Down — между вкладками
+        // (окнами внутри колонки, когда включён tabbed-режим Mod+W).
         Mod+Left { focus-column-left; }
         Mod+Down { focus-window-down; }
         Mod+Up { focus-window-up; }
@@ -188,8 +190,10 @@
         Mod+Ctrl+8 { move-column-to-workspace 8; }
         Mod+Ctrl+9 { move-column-to-workspace 9; }
 
-        Mod+WheelScrollDown cooldown-ms=150 { focus-workspace-down; }
-        Mod+WheelScrollUp cooldown-ms=150 { focus-workspace-up; }
+        // Колесо мыши с Mod: вкладки внутри колонки (не рабочие столы).
+        // Столы — Mod+U/I и Mod+Tab.
+        Mod+WheelScrollDown cooldown-ms=150 { focus-window-down; }
+        Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
