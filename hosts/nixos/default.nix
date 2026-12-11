@@ -69,10 +69,11 @@
   };
 
   # Ограничиваем журнал: на 20 ГБ systemd не должен съедать гигабайты.
-  services.journald.extraConfig = ''
-    SystemMaxUse=200M
-    RuntimeMaxUse=64M
-  '';
+  # В 26.11 extraConfig удалён, настройки идут через settings.Journal.
+  services.journald.settings.Journal = {
+    SystemMaxUse = "200M";
+    RuntimeMaxUse = "64M";
+  };
 
   # NVIDIA и некоторые пакеты несвободные
   nixpkgs.config.allowUnfree = true;
