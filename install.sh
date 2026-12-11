@@ -113,6 +113,16 @@ fi
 
 if [ "$SRC" != "$DEST" ]; then
   log "Kopiruyu konfig v $DEST"
+  # flake.lock фиксирует точные ревизии/хэши входов. Без него nix каждый
+  # раз резолвит ветки через api.github.com и упирается в 403 rate limit.
+  # Переживает переустановку: сохраняем перед rm -rf и возвращаем после cp.
+  LOCK_BAK=""
+  if [ -f "$DEST/flake.lock" ]; then
+    LOCK_BAK="$(mktemp)"
+    cat "$DEST/flake.lock" > "$LOCK_BAK" 2>/dev/null \
+      || sudo cat "$DEST/flake.lock" > "$LOCK_BAK" 2>/dev/null \
+      || LOCK_BAK=""
+  fi
   # Прошлый запуск мог оставить root-овые файлы: sudo nixos-rebuild пишет
   # flake.lock в каталог конфига. Тогда chmod/cp падают с EPERM.
   if [ -e "$DEST" ] && ! rm -rf "$DEST" 2>/dev/null; then
@@ -121,6 +131,12 @@ if [ "$SRC" != "$DEST" ]; then
   fi
   mkdir -p "$DEST"
   cp -a "$SRC"/. "$DEST"/
+  if [ -n "${LOCK_BAK:-}" ] && [ ! -f "$DEST/flake.lock" ]; then
+    cp "$LOCK_BAK" "$DEST/flake.lock"
+  fi
+  if [ -n "${LOCK_BAK:-}" ]; then
+    rm -f "$LOCK_BAK"
+  fi
   chmod -R u+w "$DEST"
   # чтобы flake не игнорировал hardware-configuration.nix как untracked
   rm -rf "$DEST/.git"

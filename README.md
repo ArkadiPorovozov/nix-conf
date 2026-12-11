@@ -227,6 +227,12 @@ bash ~/nixos-config/install.sh   # сам подтянет последний к
 rebuild          # функция из home-manager
 ```
 
+Если при сборке вылезает `HTTP error 403 ... API rate limit exceeded` — это
+не конфиг, а GitHub API (на VM общий IP хостинга). Входы флейка (nixpkgs,
+home-manager, spicetify-nix) тянутся тарболлами с codeload, а `flake.lock`
+переживает переустановку, поэтому API больше не дёргается. При первом
+запуске после смены входов Nix один раз скачает архивы.
+
 ## 6. Откат
 
 * В меню systemd-boot выбери предыдущую генерацию.

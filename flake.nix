@@ -2,17 +2,23 @@
   description = "eblan's NixOS + Niri + Noctalia flake";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # Входы тянем тарболлами с codeload, а не через github:.
+    # github:-фечинг резолвит ветки через api.github.com, а на VM с общим
+    # IP хостинга этот API постоянно отдаёт 403 "rate limit exceeded".
+    # codeload отдаёт тот же архив без API; flake.lock фиксирует narHash.
+    nixpkgs.url = "tarball+https://codeload.github.com/NixOS/nixpkgs/tar.gz/refs/heads/nixos-26.11";
 
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.11";
+      url = "tarball+https://codeload.github.com/nix-community/home-manager/tar.gz/refs/heads/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # Spotify со Spicetify: собирает пропатченный Spotify в home-manager.
     spicetify-nix = {
-      url = "github:Gerg-L/spicetify-nix";
+      url = "tarball+https://codeload.github.com/Gerg-L/spicetify-nix/tar.gz/refs/heads/master";
       inputs.nixpkgs.follows = "nixpkgs";
+      # у spicetify-nix свой github:-инпут systems — тоже уводим с API.
+      inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
     };
   };
 
