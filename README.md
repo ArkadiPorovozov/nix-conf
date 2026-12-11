@@ -17,8 +17,9 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk |
-| `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
+| `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk, PCManFM |
+| `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia и рабочего стола |
+| `pkgs/desktop-icons` | рабочий стол Win98 на Rust + gtk4-layer-shell |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
@@ -101,10 +102,15 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 ## 4. Вход в систему
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
-* Должен подняться Niri, снизу — таскбар Noctalia (кнопка «Пуск» — только
-  пиксельный логотип Nix, без надписи; клик открывает вкладку Home центра
-  управления, а не лаунчер с программами; кнопки окон, часы).
-* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty.
+* Должен подняться Niri, снизу — таскбар Noctalia (только кнопки окон и
+  часы/трей; кнопки «Пуск» больше нет, лаунчер открывается по `Mod + D`),
+  слева — док с закреплёнными программами (его можно перетаскивать мышью).
+* Рабочий стол — иконки файлов из `~/Desktop` в стиле Win98: свободное
+  размещение без сетки, двойной клик открывает, правый клик — меню,
+  `Delete` — в корзину, `Shift + Delete` — удалить безвозвратно,
+  `Ctrl + C/X/V` — копировать/вырезать/вставить.
+* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty,
+  `Mod + E` — проводник PCManFM.
 
 Тема: Win98 на тёмно-сером (`themes/win98-dark`) — окна почти чёрные, без
 сплошной белой рамки, внутри отступ и пунктир белых точек; кнопки/поля серые
@@ -128,14 +134,27 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 Генератор анимированных Perlin-обоев (`perlin-wallpaper`) остался в системе,
 но в Niri отключён — включить можно, вернув `mpvpaper` в автозапуск.
 Панель Noctalia снизу, толщиной 48 px,
-радиусы 0, центр управления слева (Win+S; туда же ведёт кнопка «Пуск»).
+радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — только по `Mod + D`
+(центр управления — `Mod + S`). Слева — док с закреплёнными ярлыками
+(`pcmanfm`, Firefox, VSCodium, kitty, Spotify): порядок меняется
+перетаскиванием и сохраняется.
+
+Рабочий стол — отдельное приложение `desktop-icons` (Rust, GTK4,
+`gtk4-layer-shell`, слой `bottom`): оно рисует иконки файлов из `~/Desktop`
+поверх чёрных обоев, но под окнами. Позиции свободные (без сетки) и лежат в
+`~/.local/state/desktop-icons/positions.json`. Двойной клик открывает файл
+(папки — в PCManFM, `.desktop` — по `Exec`), правый клик даёт «Открыть»,
+«Переименовать», «Копировать/Вырезать/Вставить», «Удалить» и «Свойства»,
+рамка мышью выделяет несколько иконок, файлы можно перетаскивать на рабочий
+стол из PCManFM. Раскладка пересчитывается сама при изменении `~/Desktop`.
+
 Spotify идёт со Spicetify-темой `Win98`: верхняя полоса серая (не синяя),
 всё квадратное, палитра ч/б/серый/красный. Размер окна: `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,
 `Mod+Shift+колесо` — ширина окна ±5%.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
-`programs.throne`), nodejs/npm, lua 5.4, JDK, python3.
+`programs.throne`), PCManFM, mousepad, imv, nodejs/npm, lua 5.4, JDK, python3.
 
 ### Обход блокировок: zapret
 
@@ -180,6 +199,7 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + F` | развернуть колонку |
 | `Mod + Shift + F` | fullscreen |
 | `Mod + D` | лаунчер Noctalia |
+| `Mod + E` | проводник PCManFM |
 | `Mod + S` | control center |
 | `Mod + Shift + C` | история буфера обмена |
 | `Mod + Esc` | заблокировать |

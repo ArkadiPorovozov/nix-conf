@@ -7,7 +7,7 @@
 # Установщик сам проверяет последний коммит ветки и перезапускается свежим.
 set -euo pipefail
 
-# >>> поменяй на свой репозиторий <<<
+
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
@@ -242,7 +242,7 @@ pkill -x mpvpaper 2>/dev/null || true
 # убираем старые настройки (с бэкапом), иначе новая панель снизу и тема
 # не применятся. Маркер не даёт стирать настройки при каждом обновлении.
 NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
-NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v7"
+NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v8"
 if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
   log "Sbrasyvayu starye nastroiki Noctalia (bekap: $NOCTALIA_STATE.bak)"
   mv "$NOCTALIA_STATE" "$NOCTALIA_STATE.bak"
@@ -288,6 +288,15 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v noctalia >/dev/null 2>&1 \
     sleep 1
   done
   setsid noctalia >/dev/null 2>&1 < /dev/null &
+fi
+
+# Рабочий стол desktop-icons запускается вместе с сессией niri. После
+# пересборки поднимаем свежий бинарник, не дожидаясь перезахода.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v desktop-icons >/dev/null 2>&1; then
+  log "Perezapuskayu desktop-icons..."
+  pkill -x desktop-icons 2>/dev/null || true
+  sleep 1
+  setsid desktop-icons >/dev/null 2>&1 < /dev/null &
 fi
 
 log "Gotovo. Konfig lezhit v $DEST"

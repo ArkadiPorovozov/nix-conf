@@ -114,6 +114,12 @@ in
     perlinWallpaper
     brightnessctl
     playerctl
+    # Файловый менеджер в стиле Проводника 98 и просмотрщики для рабочего стола.
+    pcmanfm
+    mousepad
+    imv
+    # Рабочий стол с иконками (Rust + gtk4-layer-shell).
+    (pkgs.callPackage ../../pkgs/desktop-icons.nix { })
   ];
 
   home.sessionVariables = {
@@ -296,21 +302,45 @@ in
     capsule_fill = "surface_container"
     capsule_radius = 0.0
     capsule_border = "#333333"
-    capsule_border_width = 1.0
-    start = ["launcher", "taskbar"]
+    capsule_border_width = 0.0
+    start = ["taskbar"]
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Кнопка "Пуск" слева: только пиксельный логотип Nix, без надписи.
-    # Клик открывает не лаунчер с программами, а вкладку Home центра управления.
-    [widget.launcher]
-    custom_image = "${config.home.homeDirectory}/.config/noctalia/assets/nixos-pixel.png"
-    custom_image_colorize = false
-    show_glyph = false
-    color = "#c0c0c0"
+    # Отдельный док слева: закреплённые ярлыки можно перетаскивать мышью,
+    # порядок сохраняется. Никакой сетки и обводки (border_width = 0).
+    [dock]
+    enabled = true
+    position = "left"
+    icon_size = 40
+    item_spacing = 6
+    background_opacity = 1.0
+    compositor_blur = false
+    border_width = 0.0
+    shadow = false
+    radius = 0.0
+    radius_top_left = 0.0
+    radius_top_right = 0.0
+    radius_bottom_left = 0.0
+    radius_bottom_right = 0.0
+    concave_edge_corners = false
+    margin_ends = 0
+    margin_edge = 0
+    magnification = false
+    active_scale = 1.0
+    inactive_scale = 1.0
+    show_running = false
+    show_dots = false
+    auto_hide = false
+    reserve_space = true
+    layer = "top"
+    launcher_position = "none"
+    pinned = ["pcmanfm", "firefox", "codium", "kitty", "spotify"]
 
-    [widget.launcher.actions]
-    left = "panel-toggle control-center home"
+    # Настоящий рабочий стол рисует desktop-icons (layer-shell). Штатные
+    # виджеты Noctalia на рабочем столе не нужны.
+    [desktop_widgets]
+    enabled = false
 
     # Кнопки окон: только иконки, название всплывает при наводке.
     [widget.taskbar]
@@ -321,7 +351,6 @@ in
     icon_scale = 1.0
     show_active_indicator = true
     color = "#c0c0c0"
-    pinned = ["firefox", "codium", "kitty", "spotify"]
 
     # Правая часть бара — белая, чтобы читалась на серой полосе.
     [widget.tray]
@@ -342,8 +371,6 @@ in
 
   # Палитра Noctalia: только чёрный, белый, серый, красный.
   xdg.configFile."noctalia/palettes/Win98.json".source = ./noctalia-palette.json;
-  # Пиксельный логотип Nix для кнопки «Пуск».
-  xdg.configFile."noctalia/assets/nixos-pixel.png".source = ./nixos-pixel.png;
 
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   # Своя тема Win98: верхняя полоса серая (Spotify красит её в цвет страницы,
@@ -458,9 +485,19 @@ in
     gtk.enable = true;
   };
 
+  # Стандартные папки пользователя, в первую очередь ~/Desktop.
+  xdg.userDirs.enable = true;
+
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {
+      "inode/directory" = "pcmanfm.desktop";
+      "text/plain" = "mousepad.desktop";
+      "image/png" = "imv.desktop";
+      "image/jpeg" = "imv.desktop";
+      "image/gif" = "imv.desktop";
+      "image/webp" = "imv.desktop";
+      "image/svg+xml" = "imv.desktop";
       "text/html" = "firefox.desktop";
       "x-scheme-handler/http" = "firefox.desktop";
       "x-scheme-handler/https" = "firefox.desktop";

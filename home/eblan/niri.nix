@@ -60,6 +60,8 @@
     spawn-sh-at-startup "pixel-icons >/dev/null 2>&1"
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
+    // Рабочий стол Win98 с иконками файлов из ~/Desktop (layer-shell, bottom).
+    spawn-at-startup "desktop-icons"
     // Анимированные обои (Perlin noise + mpvpaper) отключены. Генератор
     // остался доступен: perlin-wallpaper --force, видео в
     // ~/.local/share/wallpapers/perlin.mp4. Включить — вернуть spawn ниже.
@@ -90,6 +92,8 @@
         Mod+Shift+Slash { show-hotkey-overlay; }
 
         Mod+Return { spawn "kitty"; }
+        // Проводник, как Win+E в Windows.
+        Mod+E { spawn "pcmanfm"; }
         Mod+Q repeat=false { close-window; }
         Alt+F4 repeat=false { close-window; }
 

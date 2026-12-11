@@ -74,6 +74,9 @@
         default = installApp;
       };
 
+      # Отдельная сборка рабочего стола: nix build .#desktop-icons
+      packages.${system}.desktop-icons = pkgs.callPackage ./pkgs/desktop-icons.nix { };
+
       formatter.${system} = pkgs.nixfmt-rfc-style;
     };
 }
