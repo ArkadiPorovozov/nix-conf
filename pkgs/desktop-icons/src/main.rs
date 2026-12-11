@@ -31,12 +31,20 @@ const MARGIN_X: f64 = 24.0;
 const MARGIN_Y: f64 = 24.0;
 
 const CSS: &str = r#"
-window.desktop-root {
-  background: transparent;
+window.desktop-root,
+window.desktop-root.background,
+window.desktop-root.csd,
+window.desktop-root.ssd,
+window.desktop-root > contents,
+window.desktop-root > contents > *,
+.desktop-canvas {
+  background: none;
   background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
 }
-window.desktop-root > contents {
-  background: transparent;
+.desktop-canvas {
   background-color: transparent;
 }
 .desktop-icon {
@@ -80,6 +88,20 @@ struct Clipboard {
     cut: bool,
 }
 
+/// Отменяемая операция на рабочем столе.
+#[derive(Clone)]
+enum Edit {
+    Move(Vec<(String, Pos, Pos)>),
+    Rename { old: String, new: String },
+    NewFolder { name: String, pos: Pos },
+}
+
+#[derive(Default)]
+struct History {
+    undo: Vec<Edit>,
+    redo: Vec<Edit>,
+}
+
 struct App {
     window: gtk::Window,
     fixed: gtk::Fixed,
@@ -90,11 +112,11 @@ struct App {
     selected: RefCell<HashSet<String>>,
     clipboard: RefCell<Option<Clipboard>>,
     tiles: RefCell<Vec<(String, gtk::Box)>>,
-    drag_orig: RefCell<BTreeMap<String, Pos>>,
+    // Позиция иконки, с которой начали drag: нужна для внутреннего drop,
+    // чтобы сохранить взаимное расположение выделенных иконок.
+    drag_anchor: RefCell<Option<(String, Pos)>>,
     drag_active: Cell<bool>,
-    // Координаты указателя в системе поверхности: не зависят от того,
-    // что мы двигаем виджет под курсором (иначе drag дёргается).
-    drag_pointer: Cell<Option<(f64, f64)>>,
+    history: RefCell<History>,
     last_sig: RefCell<String>,
     sel_rect: Rc<RefCell<Option<(f64, f64, f64, f64)>>>,
     last_bg: Cell<(f64, f64)>,
@@ -260,61 +282,40 @@ impl App {
         }
         tile.add_controller(ctx);
 
-        // Свободное перетаскивание иконок (без сетки).
-        let drag = gtk::GestureDrag::new();
-        drag.set_button(1);
+        // Перетаскивание: и перестановка по столу, и вынос в PCManFM/другие окна.
+        // Источник отдаёт text/uri-list; внутренний drop двигает иконки,
+        // внешний — обычный DnD файла.
+        let drag = gtk::DragSource::new();
+        drag.set_actions(gdk::DragAction::COPY | gdk::DragAction::MOVE);
         {
             let this = self.clone();
             let name = item.name.clone();
-            drag.connect_drag_begin(move |gesture, _x, _y| {
-                this.drag_pointer
-                    .set(gesture.current_event().and_then(|ev| ev.position()));
+            drag.connect_prepare(move |_source, _x, _y| {
                 let is_selected = this.selected.borrow().contains(&name);
                 if !is_selected {
                     this.select(Some(&name), false);
                 }
+                *this.drag_anchor.borrow_mut() = this
+                    .positions
+                    .borrow()
+                    .get(&name)
+                    .copied()
+                    .map(|pos| (name.clone(), pos));
+                this.uri_provider()
+            });
+        }
+        {
+            let this = self.clone();
+            drag.connect_drag_begin(move |_, _| {
                 this.drag_active.set(true);
-                let mut orig = this.drag_orig.borrow_mut();
-                orig.clear();
-                let sel = this.selected.borrow();
-                for n in sel.iter() {
-                    if let Some(p) = this.positions.borrow().get(n).copied() {
-                        orig.insert(n.clone(), p);
-                    }
-                }
             });
         }
         {
             let this = self.clone();
-            drag.connect_drag_update(move |gesture, _dx, _dy| {
-                let Some((start_x, start_y)) = this.drag_pointer.get() else {
-                    return;
-                };
-                let Some((cur_x, cur_y)) = gesture.current_event().and_then(|ev| ev.position())
-                else {
-                    return;
-                };
-                let dx = cur_x - start_x;
-                let dy = cur_y - start_y;
-                let width = this.fixed.width().max(TILE_W) as f64;
-                let height = this.fixed.height().max(TILE_H) as f64;
-                let orig = this.drag_orig.borrow();
-                for (n, p) in orig.iter() {
-                    let x = (p.x + dx).clamp(0.0, (width - TILE_W as f64).max(0.0));
-                    let y = (p.y + dy).clamp(0.0, (height - TILE_H as f64).max(0.0));
-                    this.positions.borrow_mut().insert(n.clone(), Pos { x, y });
-                    if let Some(w) = this.tile_widget(n) {
-                        this.fixed.move_(&w, x, y);
-                    }
-                }
-            });
-        }
-        {
-            let this = self.clone();
-            drag.connect_drag_end(move |_, _dx, _dy| {
+            drag.connect_drag_end(move |_, _drag, _cancelled| {
                 this.drag_active.set(false);
-                this.drag_pointer.set(None);
-                this.save_state();
+                this.drag_anchor.borrow_mut().take();
+                this.reload(true);
             });
         }
         tile.add_controller(drag);
@@ -395,6 +396,12 @@ impl App {
                 Rc::new(move || this.delete_selected(true)),
             );
         } else {
+            let this = self.clone();
+            add("Отменить", Rc::new(move || this.undo()));
+
+            let this = self.clone();
+            add("Повторить", Rc::new(move || this.redo()));
+
             let this = self.clone();
             add("Новая папка", Rc::new(move || this.new_folder()));
 
@@ -516,6 +523,10 @@ impl App {
                     sel.insert(new_name.clone());
                 }
             }
+            this.push_edit(Edit::Rename {
+                old: old.clone(),
+                new: new_name.clone(),
+            });
             this.save_state();
             win2.close();
             this.reload(true);
@@ -612,6 +623,8 @@ impl App {
                         let _ = remove_path(&path);
                     }
                     this.selected.borrow_mut().clear();
+                    this.history.borrow_mut().undo.clear();
+                    this.history.borrow_mut().redo.clear();
                     this.reload(true);
                 }
             });
@@ -629,7 +642,123 @@ impl App {
             self.message("Не удалось удалить", &failed.join("\n"));
         }
         self.selected.borrow_mut().clear();
+        self.history.borrow_mut().undo.clear();
+        self.history.borrow_mut().redo.clear();
         self.reload(true);
+    }
+
+    /// text/uri-list для DragSource: выделенные файлы рабочего стола.
+    fn uri_provider(&self) -> Option<gdk::ContentProvider> {
+        let names: Vec<String> = self.selected.borrow().iter().cloned().collect();
+        if names.is_empty() {
+            return None;
+        }
+        let uris = names
+            .iter()
+            .map(|n| gio::File::for_path(self.desktop.join(n)).uri().to_string())
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        Some(gdk::ContentProvider::for_bytes(
+            "text/uri-list",
+            &glib::Bytes::from_owned(uris.into_bytes()),
+        ))
+    }
+
+    fn set_tile_pos(&self, name: &str, pos: Pos) {
+        self.positions.borrow_mut().insert(name.to_string(), pos);
+        if let Some(w) = self.tile_widget(name) {
+            self.fixed.move_(&w, pos.x, pos.y);
+        }
+    }
+
+    fn push_edit(&self, edit: Edit) {
+        let mut history = self.history.borrow_mut();
+        history.undo.push(edit);
+        history.redo.clear();
+    }
+
+    fn apply_edit(&self, edit: &Edit, forward: bool) -> bool {
+        match edit {
+            Edit::Move(items) => {
+                for (name, old, new) in items {
+                    self.set_tile_pos(name, if forward { *new } else { *old });
+                }
+                true
+            }
+            Edit::Rename { old, new } => {
+                let (src_name, dst_name) = if forward { (old, new) } else { (new, old) };
+                let src = self.desktop.join(src_name);
+                let dst = self.desktop.join(dst_name);
+                if !src.exists() {
+                    self.message("Отмена", &format!("Файл не найден: {}", src_name));
+                    return false;
+                }
+                if dst.exists() {
+                    self.message("Отмена", &format!("Уже существует: {}", dst_name));
+                    return false;
+                }
+                if let Err(err) = fs::rename(&src, &dst) {
+                    self.message("Ошибка переименования", &err.to_string());
+                    return false;
+                }
+                if let Some(pos) = self.positions.borrow_mut().remove(src_name) {
+                    self.positions.borrow_mut().insert(dst_name.clone(), pos);
+                }
+                {
+                    let mut sel = self.selected.borrow_mut();
+                    if sel.remove(src_name) {
+                        sel.insert(dst_name.clone());
+                    }
+                }
+                true
+            }
+            Edit::NewFolder { name, pos } => {
+                if forward {
+                    if let Err(err) = fs::create_dir(self.desktop.join(name)) {
+                        self.message("Ошибка создания папки", &err.to_string());
+                        return false;
+                    }
+                    self.positions.borrow_mut().insert(name.clone(), *pos);
+                } else {
+                    let path = self.desktop.join(name);
+                    // remove_dir (не all): непустую папку отменять не будем.
+                    if let Err(err) = fs::remove_dir(&path) {
+                        self.message("Отмена", &err.to_string());
+                        return false;
+                    }
+                    self.positions.borrow_mut().remove(name);
+                }
+                true
+            }
+        }
+    }
+
+    fn undo(self: &Rc<Self>) {
+        let edit = self.history.borrow_mut().undo.pop();
+        let Some(edit) = edit else {
+            return;
+        };
+        if self.apply_edit(&edit, false) {
+            self.history.borrow_mut().redo.push(edit);
+            self.save_state();
+            self.reload(true);
+        } else {
+            self.history.borrow_mut().undo.push(edit);
+        }
+    }
+
+    fn redo(self: &Rc<Self>) {
+        let edit = self.history.borrow_mut().redo.pop();
+        let Some(edit) = edit else {
+            return;
+        };
+        if self.apply_edit(&edit, true) {
+            self.history.borrow_mut().undo.push(edit);
+            self.save_state();
+            self.reload(true);
+        } else {
+            self.history.borrow_mut().redo.push(edit);
+        }
     }
 
     fn copy_selection(&self, cut: bool) {
@@ -737,13 +866,15 @@ impl App {
             return;
         }
         let (x, y) = self.last_bg.get();
-        self.positions.borrow_mut().insert(
-            name.clone(),
-            Pos {
-                x: x.max(0.0),
-                y: y.max(0.0),
-            },
-        );
+        let pos = Pos {
+            x: x.max(0.0),
+            y: y.max(0.0),
+        };
+        self.positions.borrow_mut().insert(name.clone(), pos);
+        self.push_edit(Edit::NewFolder {
+            name: name.clone(),
+            pos,
+        });
         self.select(Some(&name), false);
         self.reload(true);
     }
@@ -751,6 +882,8 @@ impl App {
     fn arrange(self: &Rc<Self>) {
         self.positions.borrow_mut().clear();
         self.selected.borrow_mut().clear();
+        self.history.borrow_mut().undo.clear();
+        self.history.borrow_mut().redo.clear();
         self.reload(true);
     }
 
@@ -1029,6 +1162,7 @@ fn build_ui(app: &gtk::Application) {
     }
 
     let backdrop = gtk::DrawingArea::new();
+    backdrop.add_css_class("desktop-canvas");
     backdrop.set_size_request(screen.0, screen.1);
 
     let fixed = gtk::Fixed::new();
@@ -1052,9 +1186,9 @@ fn build_ui(app: &gtk::Application) {
         selected: RefCell::new(HashSet::new()),
         clipboard: RefCell::new(None),
         tiles: RefCell::new(Vec::new()),
-        drag_orig: RefCell::new(BTreeMap::new()),
+        drag_anchor: RefCell::new(None),
         drag_active: Cell::new(false),
-        drag_pointer: Cell::new(None),
+        history: RefCell::new(History::default()),
         last_sig: RefCell::new(String::new()),
         sel_rect: Rc::new(RefCell::new(None)),
         last_bg: Cell::new((MARGIN_X, MARGIN_Y)),
@@ -1164,24 +1298,68 @@ fn build_ui(app: &gtk::Application) {
         backdrop.add_controller(drag);
     }
 
-    // Приём файлов из файлового менеджера.
+    // Приём файлов: из PCManFM — копируем на стол; свои же иконки —
+    // переставляем (drop внутри рабочего стола, без копирования).
     {
         let this = app_state.clone();
-        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let drop = gtk::DropTarget::new(
+            gdk::FileList::static_type(),
+            gdk::DragAction::COPY | gdk::DragAction::MOVE,
+        );
         drop.connect_drop(move |_target, value, x, y| {
             let Ok(list) = value.get::<gdk::FileList>() else {
                 return false;
             };
-            let mut failed = Vec::new();
+
+            let mut incoming: Vec<(PathBuf, String)> = Vec::new();
             for file in list.files() {
-                let Some(src) = file.path() else {
-                    continue;
-                };
-                let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
+                if let Some(src) = file.path() {
+                    if let Some(name) = src.file_name().and_then(|n| n.to_str()) {
+                        incoming.push((src, name.to_string()));
+                    }
+                }
+            }
+            if incoming.is_empty() {
+                return false;
+            }
+
+            let internal = incoming
+                .iter()
+                .all(|(src, _)| src.parent() == Some(this.desktop.as_path()));
+
+            if internal {
+                let delta = this
+                    .drag_anchor
+                    .borrow()
+                    .as_ref()
+                    .map(|(_, anchor)| (x - anchor.x, y - anchor.y))
+                    .unwrap_or((0.0, 0.0));
+                let width = this.fixed.width().max(TILE_W) as f64;
+                let height = this.fixed.height().max(TILE_H) as f64;
+                let mut edited = Vec::new();
+                for (_, name) in &incoming {
+                    let old = this.positions.borrow().get(name).copied();
+                    let Some(old) = old else {
+                        continue;
+                    };
+                    let pos = Pos {
+                        x: (old.x + delta.0).clamp(0.0, (width - TILE_W as f64).max(0.0)),
+                        y: (old.y + delta.1).clamp(0.0, (height - TILE_H as f64).max(0.0)),
+                    };
+                    this.set_tile_pos(name, pos);
+                    edited.push((name.clone(), old, pos));
+                }
+                if !edited.is_empty() {
+                    this.push_edit(Edit::Move(edited));
+                    this.save_state();
+                }
+                return true;
+            }
+
+            let mut failed = Vec::new();
+            for (src, name) in &incoming {
                 let dest = unique_path(&this.desktop, name);
-                if let Err(err) = copy_recursive(&src, &dest) {
+                if let Err(err) = copy_recursive(src, &dest) {
                     failed.push(format!("{}: {}", name, err));
                     continue;
                 }
@@ -1252,6 +1430,18 @@ fn build_ui(app: &gtk::Application) {
                     }
                     Some('v') => {
                         this.paste();
+                        return glib::Propagation::Stop;
+                    }
+                    Some('z') => {
+                        if shift {
+                            this.redo();
+                        } else {
+                            this.undo();
+                        }
+                        return glib::Propagation::Stop;
+                    }
+                    Some('y') => {
+                        this.redo();
                         return glib::Propagation::Stop;
                     }
                     _ => {}
