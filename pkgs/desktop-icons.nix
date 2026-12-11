@@ -1,47 +1,63 @@
 {
   lib,
-  rustPlatform,
+  craneLib,
   pkg-config,
   wrapGAppsHook4,
   gtk4,
   gtk4-layer-shell,
   # Сколько rustc запускать параллельно. На слабой VM (2-4 ГБ) больше 2
   # уводит сборку в swap и она становится дольше. Поднять: передать
-  #   (pkgs.callPackage ./pkgs/desktop-icons.nix { cargoJobs = "8"; })
+  #   cargoJobs = "8"
   cargoJobs ? "2",
 }:
 
-rustPlatform.buildRustPackage {
-  pname = "desktop-icons";
-  version = "0.1.0";
+let
+  # Общая часть для обеих дериваций. crane сам выкидывает из src всё, кроме
+  # Cargo.toml/Cargo.lock, поэтому правка src/main.rs не инвалидирует
+  # кэш зависимостей.
+  common = {
+    pname = "desktop-icons";
+    version = "0.1.0";
 
-  src = lib.cleanSource ./desktop-icons;
+    src = lib.cleanSource ./desktop-icons;
+    cargoLock = ./desktop-icons/Cargo.lock;
 
-  # Ограничиваем параллелизм cargo, иначе на VM кончается память.
-  env.CARGO_BUILD_JOBS = cargoJobs;
+    nativeBuildInputs = [
+      pkg-config
+    ];
 
-  # importCargoLock берёт версии и контрольные суммы прямо из Cargo.lock,
-  # поэтому отдельный cargoHash не нужен.
-  cargoDeps = rustPlatform.importCargoLock {
-    lockFile = ./desktop-icons/Cargo.lock;
+    buildInputs = [
+      gtk4
+      gtk4-layer-shell
+    ];
+
+    doCheck = false;
+
+    env.CARGO_BUILD_JOBS = cargoJobs;
+
+    meta = {
+      description = "Win98-style desktop icons for niri (layer-shell)";
+      license = lib.licenses.mit;
+      mainProgram = "desktop-icons";
+      platforms = lib.platforms.linux;
+    };
   };
 
-  nativeBuildInputs = [
-    pkg-config
-    wrapGAppsHook4
-  ];
+  # Шаг 1: только зависимости. Лежит в /nix/store и переиспользуется, пока
+  # не меняются Cargo.toml/Cargo.lock.
+  deps = craneLib.buildDepsOnly common;
+in
+{
+  inherit deps;
 
-  buildInputs = [
-    gtk4
-    gtk4-layer-shell
-  ];
-
-  doCheck = false;
-
-  meta = {
-    description = "Win98-style desktop icons for niri (layer-shell)";
-    license = lib.licenses.mit;
-    mainProgram = "desktop-icons";
-    platforms = lib.platforms.linux;
-  };
+  # Шаг 2: сам бинарник. При изменении main.rs компилируется только он,
+  # gtk4/glib/serde из deps уже готовы.
+  package = craneLib.buildPackage (
+    common
+    // {
+      cargoArtifacts = deps;
+      # hook нужен только финальному бинарнику, не кэшу зависимостей
+      nativeBuildInputs = common.nativeBuildInputs ++ [ wrapGAppsHook4 ];
+    }
+  );
 }

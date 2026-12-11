@@ -20,6 +20,11 @@
       # у spicetify-nix свой github:-инпут systems — тоже уводим с API.
       inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
     };
+
+    # crane: сборка Rust частями. Зависимости (gtk4/glib/...) собираются
+    # отдельной деривацией и кэшируются, поэтому правка main.rs не требует
+    # пересборки всех 70+ крейтов.
+    crane.url = "tarball+https://codeload.github.com/ipetkov/crane/tar.gz/refs/tags/v0.24.0";
   };
 
   outputs =
@@ -28,11 +33,19 @@
       nixpkgs,
       home-manager,
       spicetify-nix,
+      crane,
       ...
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+
+      # desktop-icons в две деривации: deps (кэш) + сам бинарник.
+      desktopIconsFor =
+        p:
+        (p.callPackage ./pkgs/desktop-icons.nix {
+          craneLib = crane.mkLib p;
+        }).package;
 
       # `nix run .#install` / `curl ... | bash` -> один и тот же скрипт
       installer = pkgs.writeShellScriptBin "install" (
@@ -60,6 +73,13 @@
               home-manager.sharedModules = [ spicetify-nix.homeManagerModules.default ];
               home-manager.users.eblan = import ./home/eblan;
             }
+            {
+              nixpkgs.overlays = [
+                (_final: _prev: {
+                  desktop-icons = desktopIconsFor _final;
+                })
+              ];
+            }
           ]
           ++ extraModules;
         };
@@ -81,7 +101,7 @@
       };
 
       # Отдельная сборка рабочего стола: nix build .#desktop-icons
-      packages.${system}.desktop-icons = pkgs.callPackage ./pkgs/desktop-icons.nix { };
+      packages.${system}.desktop-icons = desktopIconsFor pkgs;
 
       formatter.${system} = pkgs.nixfmt-rfc-style;
     };

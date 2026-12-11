@@ -119,7 +119,7 @@ in
     mousepad
     imv
     # Рабочий стол с иконками (Rust + gtk4-layer-shell).
-    (pkgs.callPackage ../../pkgs/desktop-icons.nix { })
+    desktop-icons
   ];
 
   home.sessionVariables = {
