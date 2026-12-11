@@ -104,8 +104,17 @@ fi
 
 # Если запускаем из скачанного tarball'а или из nix run — SRC уже задан,
 # иначе качаем репозиторий с GitHub.
+#
+# Локальную копию берём только когда install.sh реально лежит в текущем
+# каталоге рядом с flake.nix. Иначе `bash <(curl ...)`, запущенный из
+# ~/nixos-config, молча использовал бы СТАРЫЙ локальный конфиг.
 if [ -z "$SRC" ]; then
-  if [ -f "./flake.nix" ]; then
+  SCRIPT_DIR=""
+  if [ -f "$0" ]; then
+    SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)" || SCRIPT_DIR=""
+  fi
+  if [ -f "./flake.nix" ] && [ -n "$SCRIPT_DIR" ] && [ "$SCRIPT_DIR" = "$PWD" ]; then
+    say INFO "Источник: локальная копия $PWD" "LOCAL"
     SRC="$PWD"
   else
     command -v curl >/dev/null || die "curl не найден"
