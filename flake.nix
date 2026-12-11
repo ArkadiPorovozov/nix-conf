@@ -103,9 +103,11 @@
       };
 
       # Отдельная сборка рабочего стола: nix build .#desktop-icons
-      packages.${system}.desktop-icons = desktopIconsFor pkgs;
-      # Кэш зависимостей (gtk4/glib/...), закрепляется установщиком.
-      packages.${system}.desktop-icons-deps = desktopIconsDepsFor pkgs;
+      # и закрепляемый кэш зависимостей (gtk4/glib/...).
+      packages.${system} = {
+        desktop-icons = desktopIconsFor pkgs;
+        desktop-icons-deps = desktopIconsDepsFor pkgs;
+      };
 
       formatter.${system} = pkgs.nixfmt-rfc-style;
     };

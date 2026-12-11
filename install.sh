@@ -13,6 +13,16 @@ BRANCH="${BRANCH:-main}"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
+SRC_TEMP=0
+
+# Временную копию репозитория (mktemp -d при запуске через curl) убираем
+# в любом случае — и при успехе, и при ошибке.
+cleanup_src() {
+  if [ "$SRC_TEMP" -eq 1 ] && [ -n "${SRC:-}" ]; then
+    rm -rf "$SRC"
+  fi
+}
+trap cleanup_src EXIT
 
 # --- профиль: VM или обычное железо -----------------------------------------
 # На VM нельзя включать проприетарный NVIDIA (его там нет) — берём #vm.
@@ -120,6 +130,7 @@ if [ -z "$SRC" ]; then
     command -v curl >/dev/null || die "curl не найден"
     command -v tar >/dev/null || die "tar не найден"
     SRC="$(mktemp -d)"
+    SRC_TEMP=1
     # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
     # файла, поэтому пробуем несколько путей к одному и тому же архиву.
     fetched=0
@@ -370,6 +381,21 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v desktop-icons >/dev/null 2>&1; th
   pkill -x desktop-icons 2>/dev/null || true
   sleep 1
   setsid desktop-icons >/dev/null 2>&1 < /dev/null &
+fi
+
+# После успешной сборки чистим старые поколения и неиспользуемые копии
+# конфигурации в store: на 20 ГБ они копятся быстрее всего.
+if command -v home-manager >/dev/null 2>&1; then
+  say INFO "Удаление старых поколений home-manager" "GC"
+  home-manager expire-generations "-3 days" >/dev/null 2>&1 || true
+fi
+say INFO "Удаление старых поколений NixOS" "GC"
+sudo nix-collect-garbage --delete-older-than 3d >/dev/null 2>&1 || true
+AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
+if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 6291456 ]; then
+  say ALERT "Мало места после сборки" "FULL GC"
+  sudo nix-collect-garbage -d >/dev/null 2>&1 || true
+  sudo nix store gc >/dev/null 2>&1 || true
 fi
 
 say OK "Установка завершена: $DEST" "SUCCESSFUL"
