@@ -26,8 +26,8 @@ use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 const ICON_SIZE: i32 = 64;
 const TILE_W: i32 = 96;
 const TILE_H: i32 = 100;
-// Слева стоит док Noctalia (ширина ~56 px), поэтому иконки начинаются правее.
-const MARGIN_X: f64 = 88.0;
+// Дока слева больше нет — иконки начинаются от левого края.
+const MARGIN_X: f64 = 24.0;
 const MARGIN_Y: f64 = 24.0;
 
 const CSS: &str = r#"
@@ -92,6 +92,9 @@ struct App {
     tiles: RefCell<Vec<(String, gtk::Box)>>,
     drag_orig: RefCell<BTreeMap<String, Pos>>,
     drag_active: Cell<bool>,
+    // Координаты указателя в системе поверхности: не зависят от того,
+    // что мы двигаем виджет под курсором (иначе drag дёргается).
+    drag_pointer: Cell<Option<(f64, f64)>>,
     last_sig: RefCell<String>,
     sel_rect: Rc<RefCell<Option<(f64, f64, f64, f64)>>>,
     last_bg: Cell<(f64, f64)>,
@@ -263,7 +266,9 @@ impl App {
         {
             let this = self.clone();
             let name = item.name.clone();
-            drag.connect_drag_begin(move |_, _x, _y| {
+            drag.connect_drag_begin(move |gesture, _x, _y| {
+                this.drag_pointer
+                    .set(gesture.current_event().and_then(|ev| ev.position()));
                 let is_selected = this.selected.borrow().contains(&name);
                 if !is_selected {
                     this.select(Some(&name), false);
@@ -281,7 +286,16 @@ impl App {
         }
         {
             let this = self.clone();
-            drag.connect_drag_update(move |_, dx, dy| {
+            drag.connect_drag_update(move |gesture, _dx, _dy| {
+                let Some((start_x, start_y)) = this.drag_pointer.get() else {
+                    return;
+                };
+                let Some((cur_x, cur_y)) = gesture.current_event().and_then(|ev| ev.position())
+                else {
+                    return;
+                };
+                let dx = cur_x - start_x;
+                let dy = cur_y - start_y;
                 let width = this.fixed.width().max(TILE_W) as f64;
                 let height = this.fixed.height().max(TILE_H) as f64;
                 let orig = this.drag_orig.borrow();
@@ -299,6 +313,7 @@ impl App {
             let this = self.clone();
             drag.connect_drag_end(move |_, _dx, _dy| {
                 this.drag_active.set(false);
+                this.drag_pointer.set(None);
                 this.save_state();
             });
         }
@@ -1039,6 +1054,7 @@ fn build_ui(app: &gtk::Application) {
         tiles: RefCell::new(Vec::new()),
         drag_orig: RefCell::new(BTreeMap::new()),
         drag_active: Cell::new(false),
+        drag_pointer: Cell::new(None),
         last_sig: RefCell::new(String::new()),
         sel_rect: Rc::new(RefCell::new(None)),
         last_bg: Cell::new((MARGIN_X, MARGIN_Y)),

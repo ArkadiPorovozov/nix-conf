@@ -307,43 +307,15 @@ in
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Отдельный док слева: закреплённые ярлыки можно перетаскивать мышью,
-    # порядок сохраняется. Никакой сетки и обводки (border_width = 0).
-    [dock]
-    enabled = true
-    position = "left"
-    icon_size = 40
-    item_spacing = 6
-    background_opacity = 1.0
-    compositor_blur = false
-    border_width = 0.0
-    shadow = false
-    radius = 0.0
-    radius_top_left = 0.0
-    radius_top_right = 0.0
-    radius_bottom_left = 0.0
-    radius_bottom_right = 0.0
-    concave_edge_corners = false
-    margin_ends = 0
-    margin_edge = 0
-    magnification = false
-    active_scale = 1.0
-    inactive_scale = 1.0
-    show_running = false
-    show_dots = false
-    auto_hide = false
-    reserve_space = true
-    layer = "top"
-    launcher_position = "none"
-    pinned = ["pcmanfm", "firefox", "codium", "kitty", "spotify"]
-
     # Настоящий рабочий стол рисует desktop-icons (layer-shell). Штатные
     # виджеты Noctalia на рабочем столе не нужны.
     [desktop_widgets]
     enabled = false
 
     # Кнопки окон: только иконки, название всплывает при наводке.
+    # Закреплённые ярлыки — в нижнем таскбаре (Win98), отдельный док не нужен.
     [widget.taskbar]
+    pinned = ["pcmanfm", "firefox", "codium", "kitty", "spotify"]
     show_window_title = false
     item_spacing = 14
     # 1.0 — без дробного масштабирования: иконки не мылятся, тема уже

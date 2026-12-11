@@ -323,7 +323,7 @@ pkill -x mpvpaper 2>/dev/null || true
 # убираем старые настройки (с бэкапом), иначе новая панель снизу и тема
 # не применятся. Маркер не даёт стирать настройки при каждом обновлении.
 NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
-NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v8"
+NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v9"
 if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
   say ALERT "Сброс настроек Noctalia" "BACKUP: $NOCTALIA_STATE.bak"
   mv "$NOCTALIA_STATE" "$NOCTALIA_STATE.bak"
@@ -352,6 +352,29 @@ if [ -f "$NOCTALIA_STATE" ]; then
     awk '
       /^\[/ { skip = ($0 ~ /^\[widget\.launcher(\]|\.)/) }
       !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
+
+  # Док слева отключён: вычищаем его секции из state, иначе старые
+  # GUI-настройки могут снова включить его поверх config.toml.
+  if grep -Eq '^\[dock(\]|\.)' "$NOCTALIA_STATE" 2>/dev/null; then
+    say INFO "Удаление настроек дока из состояния Noctalia" "DONE"
+    awk '
+      /^\[/ { skip = ($0 ~ /^\[dock(\]|\.)/) }
+      !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
+
+  # В state мог остаться старый pinned без pcmanfm — конфиг важнее.
+  if grep -Eq '^\[widget\.taskbar\]' "$NOCTALIA_STATE" 2>/dev/null; then
+    awk '
+      /^\[/ { in_taskbar = ($0 ~ /^\[widget\.taskbar\]/) }
+      in_taskbar && /^[[:space:]]*pinned[[:space:]]*=/ { next }
+      { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
       || rm -f "$NOCTALIA_STATE.tmp"
