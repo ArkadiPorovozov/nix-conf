@@ -21,10 +21,6 @@
       inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
     };
 
-    # crane (сборка Rust) убран вместе с отключённым desktop-icons.
-    # Исходники стола остались в pkgs/desktop-icons на случай возврата.
-  };
-
   outputs =
     {
       self,

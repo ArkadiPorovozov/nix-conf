@@ -305,8 +305,7 @@ in
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Рабочий стол с иконками отключён: виджеты Noctalia на столе не нужны,
-    # остаётся только обои и нижний таскбар.
+    # Виджеты Noctalia на рабочем столе не нужны: остаются обои и таскбар.
     [desktop_widgets]
     enabled = false
 

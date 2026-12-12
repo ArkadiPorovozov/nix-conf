@@ -90,6 +90,21 @@
       "system-ui".prefer = [ "Monocraft" ];
       "Ubuntu".prefer = [ "Monocraft" ];
       "Droid Sans".prefer = [ "Monocraft" ];
+      # Остальные имена из CSS-стека Electron/Chromium и GTK-тем. Если
+      # какого-то из них нет, Chromium рисует часть UI запасным шрифтом —
+      # отсюда «не везде Monocraft».
+      "Segoe UI".prefer = [ "Monocraft" ];
+      "-apple-system".prefer = [ "Monocraft" ];
+      "BlinkMacSystemFont".prefer = [ "Monocraft" ];
+      "Roboto".prefer = [ "Monocraft" ];
+      "Helvetica Neue".prefer = [ "Monocraft" ];
+      "Helvetica".prefer = [ "Monocraft" ];
+      "Arial".prefer = [ "Monocraft" ];
+      "Liberation Sans".prefer = [ "Monocraft" ];
+      "DejaVu Sans".prefer = [ "Monocraft" ];
+      "Noto Sans".prefer = [ "Monocraft" ];
+      "Cantarell".prefer = [ "Monocraft" ];
+      "Inter".prefer = [ "Monocraft" ];
     };
   };
 
