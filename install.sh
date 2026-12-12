@@ -57,6 +57,55 @@ say() {
 }
 die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
 
+# Сетевые таймауты Nix. Без них загрузка с зеркала, которое просто не отвечает,
+# висит бесконечно и выглядит как зависший установщик.
+NIX_CONF="experimental-features = nix-command flakes
+connect-timeout = 20
+stalled-download-timeout = 60
+download-attempts = 3"
+
+# Длинный шаг: полный вывод пишем в лог, а раз в 15 секунд печатаем одну
+# строку с последним действием Nix. Иначе сборка GTK молчит полчаса и
+# кажется, что установщик встал. При ошибке показываем хвост лога.
+run_step() {
+  local quiet=0
+  if [ "${1:-}" = "--quiet" ]; then quiet=1; shift; fi
+  local label="$1"
+  shift
+  local log donef pid start el rc last tick
+  log="$(mktemp)"
+  LAST_STEP_LOG="$log"
+  donef="$log.done"
+  ( "$@" >"$log" 2>&1; printf '%s\n' "$?" >"$donef" ) &
+  pid=$!
+  start="$SECONDS"
+  tick=0
+  while [ ! -s "$donef" ]; do
+    sleep 1
+    tick=$((tick + 1))
+    if [ -s "$donef" ]; then break; fi
+    if [ $((tick % 15)) -eq 0 ]; then
+      el=$((SECONDS - start))
+      last="$(tr '\r' '\n' <"$log" 2>/dev/null \
+        | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
+        | tail -n 1 | cut -c1-64 || true)"
+      say INFO "$label ($((el / 60))м $((el % 60))с)" "${last:-WORKING}"
+    fi
+  done
+  wait "$pid" 2>/dev/null || true
+  rc="$(cat "$donef" 2>/dev/null || echo 1)"
+  rm -f "$donef"
+  if [ "${rc:-1}" -ne 0 ]; then
+    if [ "$quiet" -eq 0 ]; then
+      say ERROR "$label" "FAILED, LOG: $log"
+      tr '\r' '\n' <"$log" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 15 | sed 's/^/    /' || true
+    fi
+    return "${rc:-1}"
+  fi
+  rm -f "$log"
+  return 0
+}
+
 say INFO "Установка конфигурации" "STARTED"
 
 [ "$(id -u)" -ne 0 ] || die "Запустите как пользователь, не через sudo."
@@ -72,7 +121,8 @@ latest_rev() {
     "https://api.github.com/repos/$REPO/commits/$BRANCH" \
     "https://ghproxy.net/https://api.github.com/repos/$REPO/commits/$BRANCH"
   do
-    sha="$(curl -fsSL --retry 1 --connect-timeout 10 "$api" 2>/dev/null \
+    sha="$(curl -fsSL --retry 1 --connect-timeout 10 --max-time 20 \
+      --speed-time 20 --speed-limit 512 "$api" 2>/dev/null \
       | sed -nE 's/^[^"]*"sha" *: *"([0-9a-f]{40})".*/\1/p' | head -n1 || true)"
     if [ -n "${sha:-}" ]; then
       printf '%s\n' "$sha"
@@ -91,7 +141,8 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
       "https://raw.githack.com/$REPO/$new_rev/install.sh" \
       "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$new_rev/install.sh"
     do
-      if curl -fsSL --retry 1 --connect-timeout 15 "$url" -o "$tmp_self" 2>/dev/null \
+      if curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 \
+           --speed-time 20 --speed-limit 512 "$url" -o "$tmp_self" 2>/dev/null \
          && head -n1 "$tmp_self" | grep -q '^#!/usr/bin/env bash'; then
         got=1
         break
@@ -130,7 +181,8 @@ if [ -z "$SRC" ]; then
     "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
   do
     say INFO "Загрузка $REPO@$BRANCH: $url"
-    if curl -fsSL --retry 2 --connect-timeout 15 "$url" \
+    if curl -fsSL --retry 2 --connect-timeout 15 --max-time 1800 \
+         --speed-time 30 --speed-limit 1024 "$url" \
          | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
       fetched=1
       break
@@ -264,14 +316,83 @@ fi
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
 # Включаем flakes через NIX_CONFIG, который nix читает из окружения.
 #
+# Входы флейка — tarball-ветки (codeload, чтобы не упираться в 403
+# api.github.com). Ветка двигается, поэтому narHash в flake.lock рано или
+# поздно перестаёт совпадать и nix падает с
+#   mismatch in field 'narhash' of input ...
+# Ловим это по логу первой же сборки и обновляем lock один раз: codeload
+# хэши не требует, api.github.com при этом не используется.
+LAST_STEP_LOG=""
+
+lock_is_stale() {
+  [ -n "${LAST_STEP_LOG:-}" ] && [ -f "$LAST_STEP_LOG" ] \
+    && grep -qi "mismatch in field 'narhash'" "$LAST_STEP_LOG"
+}
+
+# Имя входа, на который ругается nix (по URL из текста ошибки). Точечное
+# обновление важно: полный `nix flake update` сдвинет nixpkgs и обнулит
+# кэш зависимостей desktop-icons, а он собирается долго.
+stale_input() {
+  local repo base cand
+  repo="$(tr -d '\r' <"${LAST_STEP_LOG:-/dev/null}" 2>/dev/null \
+    | sed -nE 's#.*codeload\.github\.com/([^/]+/[^/]+)/tar\.gz.*#\1#p' | head -n1)"
+  [ -n "$repo" ] || return 1
+  case "$repo" in
+    nix-systems/*) cand="spicetify-nix/systems" ;;
+    *) cand="${repo#*/}" ;;
+  esac
+  printf '%s\n' "$cand"
+}
+
+refresh_lock() {
+  local input=""
+  input="$(stale_input || true)"
+  if [ -n "$input" ] && run_step "Обновление входа $input" \
+       env NIX_CONFIG="$NIX_CONF" nix flake update "$input" --flake "$DEST"; then
+    say OK "flake.lock обновлён: $input" "DONE"
+    return 0
+  fi
+  say ALERT "Точечное обновление не удалось" "REFRESH ALL"
+  run_step "Обновление flake.lock" \
+    env NIX_CONFIG="$NIX_CONF" nix flake update --flake "$DEST" || return 1
+  say OK "flake.lock обновлён" "DONE"
+}
+
+# Шаг nix + самолечение lock: упал на устаревшем narHash — обновляем только
+# этот вход и повторяем (до 4 раз). Остальные ошибки показываем хвостом лога.
+step_with_lock_heal() {
+  local quietfail=0
+  if [ "${1:-}" = "--quiet-fail" ]; then quietfail=1; shift; fi
+  local label="$1"
+  shift
+  local attempt=0
+  while :; do
+    if run_step --quiet "$label" "$@"; then
+      return 0
+    fi
+    if lock_is_stale && [ "$attempt" -lt 4 ]; then
+      attempt=$((attempt + 1))
+      refresh_lock || return 1
+      continue
+    fi
+    if [ "$quietfail" -eq 0 ]; then
+      say ERROR "$label" "FAILED"
+      tr '\r' '\n' <"${LAST_STEP_LOG:-/dev/null}" 2>/dev/null \
+        | grep -v '^[[:space:]]*$' | tail -n 12 | sed 's/^/    /' || true
+    fi
+    return 1
+  done
+}
+
 # Сначала собираем и закрепляем отдельный кэш зависимостей desktop-icons.
 # Если сам бинарник не скомпилируется, GTK/glib-крейты уже будут в store
 # и следующий запуск не начнёт с нуля.
 say INFO "Сборка зависимостей desktop-icons" "STARTED"
 mkdir -p "$HOME/.cache/nix"
-if env NIX_CONFIG="experimental-features = nix-command flakes" \
+if step_with_lock_heal "Зависимости desktop-icons" \
+     env NIX_CONFIG="$NIX_CONF" \
      nix build --out-link "$HOME/.cache/nix/desktop-icons-deps" \
-     "$DEST#desktop-icons-deps" >/dev/null; then
+     "$DEST#desktop-icons-deps"; then
   say OK "Кэш зависимостей desktop-icons закреплён" "DONE"
 else
   say WARN "Не удалось собрать зависимости desktop-icons" "CONTINUE"
@@ -281,20 +402,23 @@ fi
 # НЕ собирая локальные компоненты (max-jobs 0 = только substitution).
 # Ошибка ожидаема: desktop-icons в кэше нет, его соберём дальше.
 say INFO "Предзагрузка зависимостей системы" "STARTED"
-if env NIX_CONFIG="experimental-features = nix-command flakes" \
+if step_with_lock_heal --quiet-fail "Предзагрузка зависимостей системы" \
+     env NIX_CONFIG="$NIX_CONF" \
      nix build --no-link --option max-jobs 0 \
-     "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel" \
-     >/dev/null 2>&1; then
+     "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel"; then
   say OK "Зависимости системы загружены из кэша" "DONE"
 else
   say INFO "Осталось собрать только локальные компоненты" "EXPECTED"
 fi
 
 say INFO "Сборка и переключение системы (профиль: $HOST)" "STARTED"
-if ! sudo env NIX_CONFIG="experimental-features = nix-command flakes" \
+# Долгие шаги выше могли истечь по sudo timestamp (по умолчанию 15 минут).
+sudo -v
+if ! sudo env NIX_CONFIG="$NIX_CONF" \
       nixos-rebuild switch --flake "$DEST#$HOST"; then
   say WARN "Повтор с явными flakes-флагами" "RETRY"
-  sudo nixos-rebuild switch --flake "$DEST#$HOST" \
+  sudo env NIX_CONFIG="$NIX_CONF" \
+    nixos-rebuild switch --flake "$DEST#$HOST" \
     --option experimental-features "nix-command flakes" \
     || die "nixos-rebuild завершился с ошибкой"
 fi
@@ -309,7 +433,7 @@ for PI in "$HOME/.nix-profile/bin/pixel-icons" \
           "/etc/profiles/per-user/$(id -un)/bin/pixel-icons"; do
   if [ -x "$PI" ]; then
     say INFO "Сборка пиксельных иконок" "STARTED"
-    "$PI" >/dev/null 2>&1 || true
+    run_step "Пиксельные иконки" "$PI" || true
     break
   fi
 done
