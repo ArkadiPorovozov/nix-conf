@@ -47,7 +47,10 @@
         program = "${installer}/bin/install";
       };
       mkSystem =
-        extraModules:
+        {
+          extras ? false,
+          modules ? [ ],
+        }:
         nixpkgs.lib.nixosSystem {
           inherit system;
           modules = [
@@ -61,19 +64,35 @@
               home-manager.users.eblan = import ./home/eblan;
             }
           ]
-          ++ extraModules;
+          ++ nixpkgs.lib.optionals extras [ ./modules/extras.nix ]
+          ++ modules;
         };
     in
     {
       # обычная машина с NVIDIA
-      nixosConfigurations.nixos = mkSystem [ ];
+      nixosConfigurations.nixos = mkSystem { };
+
+      # обычная машина + необязательные приложения
+      nixosConfigurations.nixos-extras = mkSystem { extras = true; };
 
       # VM / железо без NVIDIA (virtio-gpu, vmwgfx, Intel/AMD)
-      nixosConfigurations.vm = mkSystem [
-        {
-          my.nvidia.enable = false;
-        }
-      ];
+      nixosConfigurations.vm = mkSystem {
+        modules = [
+          {
+            my.nvidia.enable = false;
+          }
+        ];
+      };
+
+      # VM / железо без NVIDIA + необязательные приложения
+      nixosConfigurations.vm-extras = mkSystem {
+        extras = true;
+        modules = [
+          {
+            my.nvidia.enable = false;
+          }
+        ];
+      };
 
       apps.${system} = {
         install = installApp;

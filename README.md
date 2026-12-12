@@ -16,6 +16,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
+| `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk, PCManFM |
 | `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
@@ -56,6 +57,17 @@ Windows: выключи «Быстрый запуск» (Fast Startup), инач
 ```bash
 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
 ```
+
+Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
+LuaTools для Steam, VSCord) ставятся отдельным профилем:
+
+```bash
+EXTRAS=1 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
+```
+
+Выбор запоминается: повторный запуск установщика без `EXTRAS` и команда
+`rebuild` остаются на профиле с extras. Чтобы убрать их, запусти один раз
+`EXTRAS=0 bash ~/nixos-config/install.sh`.
 
 `raw.githubusercontent.com` из РФ часто отдаёт HTML-заглушку, поэтому основной
 URL — jsDelivr. Установщик при старте сам проверяет последний коммит ветки и
@@ -146,6 +158,32 @@ Spotify идёт со Spicetify-темой `Win98`: верхняя полоса 
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
 `programs.throne`), PCManFM, mousepad, imv, nodejs/npm, lua 5.4, JDK, python3.
+
+### Необязательные приложения (extras)
+
+Профиль `nixos-extras` / `vm-extras` добавляет:
+
+* **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
+* **Discord** — обычный клиент из nixpkgs;
+* **PineconeMC** — форк PrismLauncher с Ely.by (пакет `pkgs.pineconemc`);
+* **VSCord** — Discord Rich Presence для VSCodium (расширение ставится
+  декларативно, нужен запущенный Discord);
+* **LuaTools** — установщик `luatools-moon-setup`, который ставит
+  slsteam-moon + Lumen + плагин LuaTools в домашний каталог.
+
+Steam и Minecraft занимают много места: extras лучше включать не на 20-гиговой
+VM, а на обычном диске.
+
+LuaTools ставится после первого запуска Steam (иначе установщик не найдёт
+нативный Steam). Перед запуском закрой Steam — установщик не стартует его
+автоматически (`--nolaunch`):
+
+```bash
+luatools-moon-setup
+```
+
+Скрипт запускается от обычного пользователя, ничего в NixOS не меняет и
+ставит стек в `~/.local/share/Lumen` + конфиг SLSsteam в `~/.config`.
 
 ### Обход блокировок: zapret
 

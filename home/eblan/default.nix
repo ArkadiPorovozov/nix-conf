@@ -148,7 +148,12 @@ in
     };
     initExtra = ''
       _nixos_host() {
-        if systemd-detect-virt --quiet 2>/dev/null; then echo vm; else echo nixos; fi
+        local host
+        if systemd-detect-virt --quiet 2>/dev/null; then host=vm; else host=nixos; fi
+        # Маркер ставит install.sh при EXTRAS=1. Без него rebuild вернул бы
+        # профиль без Steam/Discord/PineconeMC/LuaTools/VSCord.
+        [ -f "$HOME/.config/nixos-config/extras" ] && host="$host-extras"
+        echo "$host"
       }
       rebuild() {
         sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)" || return

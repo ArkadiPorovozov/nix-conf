@@ -4,6 +4,8 @@
 #   bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
 # или:
 #   nix run github:ArkadiPorovozov/nix-conf#install
+# Необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord):
+#   EXTRAS=1 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
 # Установщик сам проверяет последний коммит ветки и перезапускается свежим.
 set -euo pipefail
 
@@ -13,7 +15,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.8"
+INSTALLER_BUILD="2026-12-12.9"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -30,7 +32,24 @@ cleanup_src() {
 trap cleanup_src EXIT
 
 # --- профиль: VM или обычное железо -----------------------------------------
-# На VM нельзя включать проприетарный NVIDIA (его там нет) — берём #vm.
+# EXTRAS=1 добавляет необязательные приложения (Steam, Discord, PineconeMC,
+# LuaTools, VSCord) через отдельный профиль <host>-extras. Выбор запоминается
+# маркером, чтобы обычный повторный запуск установщика и функция `rebuild`
+# не откатывали систему на профиль без extras.
+EXTRAS_STATE="$HOME/.config/nixos-config/extras"
+EXTRAS="${EXTRAS:-}"
+case "$EXTRAS" in
+  1|yes|true|on)
+    EXTRAS=1
+    ;;
+  0|no|false|off)
+    EXTRAS=0
+    ;;
+  *)
+    if [ -f "$EXTRAS_STATE" ]; then EXTRAS=1; else EXTRAS=0; fi
+    ;;
+esac
+
 HOST="${HOST:-}"
 if [ -z "$HOST" ]; then
   if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --quiet; then
@@ -38,6 +57,15 @@ if [ -z "$HOST" ]; then
   else
     HOST="nixos"
   fi
+fi
+case "$HOST" in
+  *-extras) EXTRAS=1 ;;
+esac
+if [ "$EXTRAS" = 1 ]; then
+  case "$HOST" in
+    *-extras) ;;
+    *) HOST="$HOST-extras" ;;
+  esac
 fi
 
 # --- формат сообщений --------------------------------------------------------
@@ -552,6 +580,16 @@ if ! rebuild_system; then
 fi
 say OK "Система переключена" "SUCCESSFUL"
 
+# Запоминаем выбор extras только после успешной сборки: при падении
+# следующий запуск останется на прежнем профиле.
+mkdir -p "$(dirname "$EXTRAS_STATE")"
+if [ "$EXTRAS" = 1 ]; then
+  printf 'extras\n' >"$EXTRAS_STATE"
+  say OK "Необязательные приложения включены (Steam, Discord, PineconeMC, LuaTools, VSCord)" "ENABLED"
+else
+  rm -f "$EXTRAS_STATE"
+fi
+
 # sudo nixos-rebuild создаёт/обновляет flake.lock от root — иначе следующий
 # запуск установщика или `git pull` упрётся в Permission denied.
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
@@ -671,3 +709,6 @@ fi
 say OK "Установка завершена: $DEST" "SUCCESSFUL"
 say INFO "Перезагрузка не требуется" "DONE"
 say INFO "После смены ядра, загрузчика или переменных сессии нужен relogin или reboot" "OPTIONAL"
+if [ "$EXTRAS" = 1 ]; then
+  say INFO "Steam: запусти один раз, затем поставь LuaTools командой luatools-moon-setup" "OPTIONAL"
+fi
