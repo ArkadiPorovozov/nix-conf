@@ -11,6 +11,10 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
+# Метка версии установщика — чтобы по логу было видно, что запустился
+# свежий скрипт, а не закэшированная копия с CDN.
+INSTALLER_BUILD="2026-12-12.3"
+
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
 SRC_TEMP=0
@@ -106,7 +110,7 @@ run_step() {
   return 0
 }
 
-say INFO "Установка конфигурации" "STARTED"
+say INFO "Установка конфигурации (сборка $INSTALLER_BUILD)" "STARTED"
 
 [ "$(id -u)" -ne 0 ] || die "Запустите как пользователь, не через sudo."
 
@@ -160,6 +164,30 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
       say WARN "Проверка обновлений недоступна" "CONTINUE"
       rm -f "$tmp_self"
     fi
+  else
+    # API GitHub отдаёт 403 на общем IP. Тогда проверяем свежесть по
+    # raw-источникам: они без CDN-кэша, в отличие от jsdelivr @main,
+    # который может сутками отдавать старый install.sh.
+    tmp_self="$(mktemp)"
+    got=0
+    for url in \
+      "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" \
+      "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
+    do
+      if curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 \
+           --speed-time 20 --speed-limit 512 "$url" -o "$tmp_self" 2>/dev/null \
+         && head -n1 "$tmp_self" | grep -q '^#!/usr/bin/env bash'; then
+        got=1
+        break
+      fi
+    done
+    if [ "$got" -eq 1 ] && [ -f "$0" ] && ! cmp -s "$tmp_self" "$0"; then
+      say ALERT "Найден свежий установщик" "RESTART"
+      INSTALLER_REV="branch-head" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
+    elif [ "$got" -eq 1 ]; then
+      say INFO "Установщик актуален" "CONFIRMED"
+    fi
+    rm -f "$tmp_self"
   fi
 fi
 
@@ -346,6 +374,8 @@ stale_input() {
 
 refresh_lock() {
   local input=""
+  # Предыдущий sudo-вызов мог оставить flake.lock root-овым.
+  sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
   input="$(stale_input || true)"
   if [ -n "$input" ] && run_step "Обновление входа $input" \
        env NIX_CONFIG="$NIX_CONF" nix flake update "$input" --flake "$DEST"; then
@@ -384,6 +414,17 @@ step_with_lock_heal() {
   done
 }
 
+# Входы флейка лежат в store как fixed-output пути. `nix flake archive`
+# скачивает их все и проверяет narHash из lock: быстро (только архивы, без
+# сборки) и ловит устаревший lock ДО того, как потрачено время на сборку.
+say INFO "Загрузка входов флейка" "STARTED"
+if step_with_lock_heal "Загрузка входов флейка" \
+     env NIX_CONFIG="$NIX_CONF" nix flake archive "$DEST"; then
+  say OK "Входы флейка на месте" "DONE"
+else
+  say WARN "Входы флейка загрузить не удалось" "CONTINUE"
+fi
+
 # Сначала собираем и закрепляем отдельный кэш зависимостей desktop-icons.
 # Если сам бинарник не скомпилируется, GTK/glib-крейты уже будут в store
 # и следующий запуск не начнёт с нуля.
@@ -414,13 +455,27 @@ fi
 say INFO "Сборка и переключение системы (профиль: $HOST)" "STARTED"
 # Долгие шаги выше могли истечь по sudo timestamp (по умолчанию 15 минут).
 sudo -v
-if ! sudo env NIX_CONFIG="$NIX_CONF" \
-      nixos-rebuild switch --flake "$DEST#$HOST"; then
-  say WARN "Повтор с явными flakes-флагами" "RETRY"
+REBUILD_LOG="$(mktemp)"
+
+# Вывод nixos-rebuild дублируем в лог: если сборка упадёт на устаревшем
+# narHash, по этому тексту мы поймём, какой вход обновить, и повторим.
+rebuild_system() {
   sudo env NIX_CONFIG="$NIX_CONF" \
-    nixos-rebuild switch --flake "$DEST#$HOST" \
-    --option experimental-features "nix-command flakes" \
-    || die "nixos-rebuild завершился с ошибкой"
+    nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 | tee "$REBUILD_LOG"
+}
+
+if ! rebuild_system; then
+  LAST_STEP_LOG="$REBUILD_LOG"
+  if lock_is_stale; then
+    refresh_lock
+    rebuild_system || die "nixos-rebuild завершился с ошибкой"
+  else
+    say WARN "Повтор с явными flakes-флагами" "RETRY"
+    sudo env NIX_CONFIG="$NIX_CONF" \
+      nixos-rebuild switch --flake "$DEST#$HOST" \
+      --option experimental-features "nix-command flakes" \
+      || die "nixos-rebuild завершился с ошибкой"
+  fi
 fi
 say OK "Система переключена" "SUCCESSFUL"
 
