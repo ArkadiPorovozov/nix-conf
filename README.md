@@ -157,7 +157,8 @@ Spotify идёт со Spicetify-темой `Win98`: верхняя полоса 
 `Mod+Shift+колесо` — ширина окна ±5%.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
-`programs.throne`), PCManFM, mousepad, imv, nodejs/npm, lua 5.4, JDK, python3.
+`programs.throne`), OpenCode (AI-агент в терминале), PCManFM, mousepad, imv,
+nodejs/npm, lua 5.4, JDK, python3.
 
 ### Необязательные приложения (extras)
 

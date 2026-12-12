@@ -104,6 +104,7 @@ in
     fzf
     wget
     unzip
+    opencode
     pavucontrol
     polkit_gnome
     papirus-icon-theme
