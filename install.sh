@@ -13,7 +13,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.5"
+INSTALLER_BUILD="2026-12-12.6"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -22,6 +22,7 @@ SRC_TEMP=0
 # Временную копию репозитория (mktemp -d при запуске через curl) убираем
 # в любом случае — и при успехе, и при ошибке.
 cleanup_src() {
+  clear_line_hard
   if [ "$SRC_TEMP" -eq 1 ] && [ -n "${SRC:-}" ]; then
     rm -rf "$SRC"
   fi
@@ -44,7 +45,7 @@ fi
 #   [INFO ] Запрашиваю репозиторий  :: CONFIRMED
 #   [ALERT] Хранилище заполнено     :: GC STARTED
 #   [ERROR] Архив недоступен        :: NOT FOUND
-say() {
+fmt_line() {
   local type="$1" msg="$2" res="${3:-}" color
   case "$type" in
     ALERT) color='\033[1;33m' ;;
@@ -54,12 +55,38 @@ say() {
     *)     color='\033[1;36m' ;;
   esac
   if [ -n "$res" ]; then
-    printf "${color}[%-5s]\033[0m %s \033[2m:: %s\033[0m\n" "$type" "$msg" "$res"
+    printf "${color}[%-5s]\033[0m %s \033[2m:: %s\033[0m" "$type" "$msg" "$res"
   else
-    printf "${color}[%-5s]\033[0m %s\n" "$type" "$msg"
+    printf "${color}[%-5s]\033[0m %s" "$type" "$msg"
   fi
 }
-die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
+
+# Строка прогресса живёт в одной строке терминала и перерисовывается на месте
+# раз в 5 секунд, чтобы не засорять вывод десятками одинаковых сообщений.
+STATUS_ACTIVE=0
+
+clear_line_hard() {
+  if [ -t 1 ]; then printf '\r\033[2K'; fi
+  STATUS_ACTIVE=0
+}
+
+status() {
+  if [ -t 1 ]; then
+    printf '\r\033[2K'
+    fmt_line "$@"
+    STATUS_ACTIVE=1
+  else
+    fmt_line "$@"
+    printf '\n'
+  fi
+}
+
+say() {
+  clear_line_hard
+  fmt_line "$@"
+  printf '\n'
+}
+die() { clear_line_hard; printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
 
 # Сетевые таймауты Nix. Без них загрузка с зеркала, которое просто не отвечает,
 # висит бесконечно и выглядит как зависший установщик.
@@ -103,12 +130,12 @@ print_progress() {
   elif [ "$done_mb" -gt 0 ]; then
     progress=" · $done_mb МБ"
   fi
-  say INFO "$label ($((el / 60))м $((el % 60))с$progress)" "${last:-WORKING}"
+  status INFO "$label ($((el / 60))м $((el % 60))с$progress)" "${last:-WORKING}"
 }
 
-# Длинный шаг: полный вывод пишем в лог, а раз в 15 секунд печатаем одну
-# строку с объёмом скачанного и последним действием Nix. Иначе сборка GTK
-# молчит полчаса и кажется, что установщик встал. При ошибке показываем
+# Длинный шаг: полный вывод пишем в лог, а раз в 5 секунд перерисовываем
+# одну строку с объёмом скачанного и последним действием Nix. Иначе сборка
+# GTK молчит полчаса и кажется, что установщик встал. При ошибке показываем
 # хвост лога.
 run_step() {
   local quiet=0
@@ -128,11 +155,12 @@ run_step() {
     sleep 1
     tick=$((tick + 1))
     if [ -s "$donef" ]; then break; fi
-    if [ $((tick % 15)) -eq 0 ]; then
+    if [ $((tick % 5)) -eq 0 ]; then
       print_progress "$label" "$log" "$rx0" "$start"
     fi
   done
   wait "$pid" 2>/dev/null || true
+  clear_line_hard
   rc="$(cat "$donef" 2>/dev/null || echo 1)"
   rm -f "$donef"
   if [ "${rc:-1}" -ne 0 ]; then
@@ -505,23 +533,33 @@ REBUILD_LOG="$(mktemp)"
 
 # Вывод nixos-rebuild дублируем в лог: если сборка упадёт на устаревшем
 # narHash, по этому тексту мы поймём, какой вход обновить, и повторим.
-# Параллельно раз в 15 секунд печатаем, сколько уже скачано.
+# Параллельно раз в 5 секунд обновляем строку со скачанным объёмом.
 rebuild_system() {
   local rx0 start watcher rc
+  : >"$REBUILD_LOG"
   rx0="$(net_rx)"
   start="$SECONDS"
   (
     while :; do
-      sleep 15
+      sleep 5
       print_progress "Сборка системы" "$REBUILD_LOG" "$rx0" "$start"
     done
   ) &
   watcher=$!
+  # Вывод nix идёт построчно: перед каждой строкой стираем строку прогресса,
+  # чтобы они не налезали друг на друга. Копия — в лог.
   sudo env NIX_CONFIG="$NIX_CONF" \
-    nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 | tee "$REBUILD_LOG"
+    nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 \
+    | while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        clear_line_hard
+        printf '%s\n' "$line"
+        printf '%s\n' "$line" >>"$REBUILD_LOG"
+      done
   rc="${PIPESTATUS[0]}"
   kill "$watcher" 2>/dev/null || true
   wait "$watcher" 2>/dev/null || true
+  clear_line_hard
   return "$rc"
 }
 
@@ -532,10 +570,7 @@ if ! rebuild_system; then
     rebuild_system || die "nixos-rebuild завершился с ошибкой"
   else
     say WARN "Повтор с явными flakes-флагами" "RETRY"
-    sudo env NIX_CONFIG="$NIX_CONF" \
-      nixos-rebuild switch --flake "$DEST#$HOST" \
-      --option experimental-features "nix-command flakes" \
-      || die "nixos-rebuild завершился с ошибкой"
+    rebuild_system || die "nixos-rebuild завершился с ошибкой"
   fi
 fi
 say OK "Система переключена" "SUCCESSFUL"
