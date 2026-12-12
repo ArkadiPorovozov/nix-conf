@@ -13,7 +13,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.4"
+INSTALLER_BUILD="2026-12-12.5"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -68,32 +68,68 @@ connect-timeout = 20
 stalled-download-timeout = 60
 download-attempts = 3"
 
+# Сколько байт пришло по сети с момента старта шага: считаем дельту
+# /proc/net/dev (lo не в счёт). Дешевле, чем du по store, и работает
+# независимо от того, кто качает — nix или демон от root.
+net_rx() {
+  awk '/:/ && $1 != "lo:" { s += $2 } END { printf "%.0f", s + 0 }' /proc/net/dev 2>/dev/null || printf '0'
+}
+
+# Ожидаемый объём загрузки из лога: nix пишет
+#   these 12 paths will be fetched (228.0 MiB download, 900.1 MiB unpacked):
+# Батчей может быть несколько — суммируем уникальные строки.
+expected_mb() {
+  tr '\r' '\n' <"$1" 2>/dev/null \
+    | grep -oE 'will be fetched \([0-9.]+ MiB download' \
+    | sort -u \
+    | awk -F'[() ]+' '{ s += $4 } END { printf "%.0f", s + 0 }' 2>/dev/null || printf '0'
+}
+
+# Одна строка прогресса: сколько идёт шаг, сколько скачано и что делает nix.
+print_progress() {
+  local label="$1" log="$2" rx0="$3" start="$4"
+  local el last rx_now done_mb total_mb progress
+  el=$((SECONDS - start))
+  last="$(tr '\r' '\n' <"$log" 2>/dev/null \
+    | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
+    | tail -n 1 | cut -c1-64 || true)"
+  rx_now="$(net_rx)"
+  done_mb=$(((rx_now - rx0) / 1048576))
+  [ "$done_mb" -ge 0 ] || done_mb=0
+  total_mb="$(expected_mb "$log")"
+  progress=""
+  if [ "${total_mb:-0}" -gt 0 ]; then
+    progress=" · $done_mb/$total_mb МБ"
+  elif [ "$done_mb" -gt 0 ]; then
+    progress=" · $done_mb МБ"
+  fi
+  say INFO "$label ($((el / 60))м $((el % 60))с$progress)" "${last:-WORKING}"
+}
+
 # Длинный шаг: полный вывод пишем в лог, а раз в 15 секунд печатаем одну
-# строку с последним действием Nix. Иначе сборка GTK молчит полчаса и
-# кажется, что установщик встал. При ошибке показываем хвост лога.
+# строку с объёмом скачанного и последним действием Nix. Иначе сборка GTK
+# молчит полчаса и кажется, что установщик встал. При ошибке показываем
+# хвост лога.
 run_step() {
   local quiet=0
   if [ "${1:-}" = "--quiet" ]; then quiet=1; shift; fi
   local label="$1"
   shift
-  local log donef pid start el rc last tick
+  local log donef pid start rc tick rx0
   log="$(mktemp)"
   LAST_STEP_LOG="$log"
   donef="$log.done"
   ( "$@" >"$log" 2>&1; printf '%s\n' "$?" >"$donef" ) &
   pid=$!
   start="$SECONDS"
+  rx0="$(net_rx)"
   tick=0
   while [ ! -s "$donef" ]; do
     sleep 1
     tick=$((tick + 1))
     if [ -s "$donef" ]; then break; fi
     if [ $((tick % 15)) -eq 0 ]; then
-      el=$((SECONDS - start))
-      last="$(tr '\r' '\n' <"$log" 2>/dev/null \
-        | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
-        | tail -n 1 | cut -c1-64 || true)"
-      say INFO "$label ($((el / 60))м $((el % 60))с)" "${last:-WORKING}"
+      print_progress "$label" "$log" "$rx0" "$start"
     fi
   done
   wait "$pid" 2>/dev/null || true
@@ -469,9 +505,24 @@ REBUILD_LOG="$(mktemp)"
 
 # Вывод nixos-rebuild дублируем в лог: если сборка упадёт на устаревшем
 # narHash, по этому тексту мы поймём, какой вход обновить, и повторим.
+# Параллельно раз в 15 секунд печатаем, сколько уже скачано.
 rebuild_system() {
+  local rx0 start watcher rc
+  rx0="$(net_rx)"
+  start="$SECONDS"
+  (
+    while :; do
+      sleep 15
+      print_progress "Сборка системы" "$REBUILD_LOG" "$rx0" "$start"
+    done
+  ) &
+  watcher=$!
   sudo env NIX_CONFIG="$NIX_CONF" \
     nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 | tee "$REBUILD_LOG"
+  rc="${PIPESTATUS[0]}"
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  return "$rc"
 }
 
 if ! rebuild_system; then
