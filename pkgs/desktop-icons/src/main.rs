@@ -1313,11 +1313,14 @@ fn build_ui(app: &gtk::Application) {
 
             let mut incoming: Vec<(PathBuf, String)> = Vec::new();
             for file in list.files() {
-                if let Some(src) = file.path() {
-                    if let Some(name) = src.file_name().and_then(|n| n.to_str()) {
-                        incoming.push((src, name.to_string()));
-                    }
-                }
+                let Some(src) = file.path() else {
+                    continue;
+                };
+                let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                let name = name.to_string();
+                incoming.push((src, name));
             }
             if incoming.is_empty() {
                 return false;

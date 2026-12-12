@@ -13,7 +13,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.3"
+INSTALLER_BUILD="2026-12-12.4"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -437,6 +437,16 @@ if step_with_lock_heal "Зависимости desktop-icons" \
   say OK "Кэш зависимостей desktop-icons закреплён" "DONE"
 else
   say WARN "Не удалось собрать зависимости desktop-icons" "CONTINUE"
+fi
+
+# Собираем само приложение ДО системной сборки: ошибка в main.rs тогда
+# видна через минуту, а не после десяти минут компиляции системы.
+say INFO "Сборка приложения desktop-icons" "STARTED"
+if step_with_lock_heal "desktop-icons" \
+     env NIX_CONFIG="$NIX_CONF" nix build --no-link "$DEST#desktop-icons"; then
+  say OK "desktop-icons собран" "DONE"
+else
+  die "desktop-icons не собрался: ошибка в коде, см. лог выше"
 fi
 
 # Отдельный шаг загрузки: подставляем всё, что есть в cache.nixos.org,
