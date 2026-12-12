@@ -20,6 +20,7 @@
       # у spicetify-nix свой github:-инпут systems — тоже уводим с API.
       inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
     };
+  };
 
   outputs =
     {
