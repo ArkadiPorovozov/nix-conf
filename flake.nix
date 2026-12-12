@@ -21,10 +21,8 @@
       inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
     };
 
-    # crane: сборка Rust частями. Зависимости (gtk4/glib/...) собираются
-    # отдельной деривацией и кэшируются, поэтому правка main.rs не требует
-    # пересборки всех 70+ крейтов.
-    crane.url = "tarball+https://codeload.github.com/ipetkov/crane/tar.gz/refs/tags/v0.24.0";
+    # crane (сборка Rust) убран вместе с отключённым desktop-icons.
+    # Исходники стола остались в pkgs/desktop-icons на случай возврата.
   };
 
   outputs =
@@ -33,21 +31,11 @@
       nixpkgs,
       home-manager,
       spicetify-nix,
-      crane,
       ...
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-
-      # desktop-icons в две деривации: deps (кэш) + сам бинарник.
-      desktopIconsPkg =
-        p:
-        p.callPackage ./pkgs/desktop-icons.nix {
-          craneLib = crane.mkLib p;
-        };
-      desktopIconsFor = p: (desktopIconsPkg p).package;
-      desktopIconsDepsFor = p: (desktopIconsPkg p).deps;
 
       # `nix run .#install` / `curl ... | bash` -> один и тот же скрипт
       installer = pkgs.writeShellScriptBin "install" (
@@ -75,13 +63,6 @@
               home-manager.sharedModules = [ spicetify-nix.homeManagerModules.default ];
               home-manager.users.eblan = import ./home/eblan;
             }
-            {
-              nixpkgs.overlays = [
-                (_final: _prev: {
-                  desktop-icons = desktopIconsFor _final;
-                })
-              ];
-            }
           ]
           ++ extraModules;
         };
@@ -100,13 +81,6 @@
       apps.${system} = {
         install = installApp;
         default = installApp;
-      };
-
-      # Отдельная сборка рабочего стола: nix build .#desktop-icons
-      # и закрепляемый кэш зависимостей (gtk4/glib/...).
-      packages.${system} = {
-        desktop-icons = desktopIconsFor pkgs;
-        desktop-icons-deps = desktopIconsDepsFor pkgs;
       };
 
       formatter.${system} = pkgs.nixfmt-rfc-style;

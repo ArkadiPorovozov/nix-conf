@@ -13,7 +13,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.6"
+INSTALLER_BUILD="2026-12-12.7"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -423,7 +423,7 @@ lock_is_stale() {
 
 # Имя входа, на который ругается nix (по URL из текста ошибки). Точечное
 # обновление важно: полный `nix flake update` сдвинет nixpkgs и обнулит
-# кэш зависимостей desktop-icons, а он собирается долго.
+# кэш собранных зависимостей, а они собираются долго.
 stale_input() {
   local repo base cand
   repo="$(tr -d '\r' <"${LAST_STEP_LOG:-/dev/null}" 2>/dev/null \
@@ -489,33 +489,10 @@ else
   say WARN "Входы флейка загрузить не удалось" "CONTINUE"
 fi
 
-# Сначала собираем и закрепляем отдельный кэш зависимостей desktop-icons.
-# Если сам бинарник не скомпилируется, GTK/glib-крейты уже будут в store
-# и следующий запуск не начнёт с нуля.
-say INFO "Сборка зависимостей desktop-icons" "STARTED"
-mkdir -p "$HOME/.cache/nix"
-if step_with_lock_heal "Зависимости desktop-icons" \
-     env NIX_CONFIG="$NIX_CONF" \
-     nix build --out-link "$HOME/.cache/nix/desktop-icons-deps" \
-     "$DEST#desktop-icons-deps"; then
-  say OK "Кэш зависимостей desktop-icons закреплён" "DONE"
-else
-  say WARN "Не удалось собрать зависимости desktop-icons" "CONTINUE"
-fi
-
-# Собираем само приложение ДО системной сборки: ошибка в main.rs тогда
-# видна через минуту, а не после десяти минут компиляции системы.
-say INFO "Сборка приложения desktop-icons" "STARTED"
-if step_with_lock_heal "desktop-icons" \
-     env NIX_CONFIG="$NIX_CONF" nix build --no-link "$DEST#desktop-icons"; then
-  say OK "desktop-icons собран" "DONE"
-else
-  die "desktop-icons не собрался: ошибка в коде, см. лог выше"
-fi
-
 # Отдельный шаг загрузки: подставляем всё, что есть в cache.nixos.org,
 # НЕ собирая локальные компоненты (max-jobs 0 = только substitution).
-# Ошибка ожидаема: desktop-icons в кэше нет, его соберём дальше.
+# Ошибка ожидаема: локальные пакеты (perlin-wallpaper и т.п.) в кэше нет,
+# их соберём на шаге системы.
 say INFO "Предзагрузка зависимостей системы" "STARTED"
 if step_with_lock_heal --quiet-fail "Предзагрузка зависимостей системы" \
      env NIX_CONFIG="$NIX_CONF" \
@@ -669,13 +646,11 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v noctalia >/dev/null 2>&1 \
   setsid noctalia >/dev/null 2>&1 < /dev/null &
 fi
 
-# Рабочий стол desktop-icons запускается вместе с сессией niri. После
-# пересборки поднимаем свежий бинарник, не дожидаясь перезахода.
-if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v desktop-icons >/dev/null 2>&1; then
-  say INFO "Перезапуск desktop-icons" "RESTART"
+# Рабочий стол desktop-icons отключён: если старый процесс ещё висит с
+# прошлой сессии, гасим его, чтобы он не перекрывал окна до перезахода.
+if pgrep -x desktop-icons >/dev/null 2>&1; then
+  say INFO "Остановка desktop-icons (рабочий стол отключён)" "STOP"
   pkill -x desktop-icons 2>/dev/null || true
-  sleep 1
-  setsid desktop-icons >/dev/null 2>&1 < /dev/null &
 fi
 
 # После успешной сборки чистим старые поколения и неиспользуемые копии

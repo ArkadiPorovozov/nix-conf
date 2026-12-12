@@ -118,8 +118,6 @@ in
     pcmanfm
     mousepad
     imv
-    # Рабочий стол с иконками (Rust + gtk4-layer-shell).
-    desktop-icons
   ];
 
   home.sessionVariables = {
@@ -307,8 +305,8 @@ in
     center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
-    # Настоящий рабочий стол рисует desktop-icons (layer-shell). Штатные
-    # виджеты Noctalia на рабочем столе не нужны.
+    # Рабочий стол с иконками отключён: виджеты Noctalia на столе не нужны,
+    # остаётся только обои и нижний таскбар.
     [desktop_widgets]
     enabled = false
 
