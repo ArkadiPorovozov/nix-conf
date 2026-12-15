@@ -381,11 +381,19 @@ in
   # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
   programs.vscodium = {
     enable = true;
+    # Каталог расширений остаётся изменяемым, чтобы рядом с declarative-расширениями
+    # (VSCord из extras) лежала и наша встроенная тема.
+    mutableExtensionsDir = true;
     profiles.default = {
       userSettings = ./vscodium-settings.json;
       mutableUserSettings = true;
     };
   };
+
+  # Тема VSCodium "Win98 X" (палитра расширения Xscriptor X) лежит прямо в конфиге,
+  # поэтому само расширение Xscriptor Themes больше не нужно. home.file кладёт
+  # распакованное расширение в каталог расширений VSCodium (~/.vscode-oss/extensions).
+  home.file.".vscode-oss/extensions/win98-x-theme".source = ./vscode-theme;
 
   # Firefox: системный заголовок (квадратный), userChrome убирает скругления,
   # меню серые, тулбар чёрный.

@@ -100,7 +100,7 @@
   },
   "files.autoSave": "afterDelay",
   "factorio.docs.usePrototypeDumps": true,
-  "workbench.colorTheme": "X",
+  "workbench.colorTheme": "Win98 X",
   "omnicopilot.baseUrl": "http://localhost:20128/api/v1/vscode/sk-967993dde2a679d2-c4916d-15e9b754",
   "java.imports.gradle.wrapper.checksums": [
     {

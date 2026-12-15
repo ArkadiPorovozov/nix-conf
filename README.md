@@ -160,6 +160,12 @@ Spotify идёт со Spicetify-темой `Win98`: верхняя полоса 
 `programs.throne`), OpenCode (AI-агент в терминале), PCManFM, mousepad, imv,
 nodejs/npm, lua 5.4, JDK, python3.
 
+Тема VSCodium теперь своя: `Win98 X` — это палитра расширения Xscriptor `X`,
+перенесённая прямо в конфиг (`home/eblan/vscode-theme`) и наложенная на мои
+переопределения цветов + подсветку Lua из `vscodium-settings.json`. Поэтому
+расширение **Xscriptor Themes больше не нужно** — его можно удалить, вид не
+изменится.
+
 ### Необязательные приложения (extras)
 
 Профиль `nixos-extras` / `vm-extras` добавляет:

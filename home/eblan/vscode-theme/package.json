@@ -1,0 +1,23 @@
+{
+  "name": "win98-x-theme",
+  "displayName": "Win98 X",
+  "description": "Тёмная тема Win98: палитра Xscriptor X, встроена в конфиг (Xscriptor Themes не нужен).",
+  "version": "1.0.0",
+  "publisher": "eblan",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Themes"
+  ],
+  "contributes": {
+    "themes": [
+      {
+        "label": "Win98 X",
+        "uiTheme": "vs-dark",
+        "path": "./themes/win98-x.json"
+      }
+    ]
+  }
+}
