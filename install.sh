@@ -15,7 +15,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-16.5"
+INSTALLER_BUILD="2026-12-16.6"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -226,13 +226,18 @@ say INFO "Installing configuration (build $INSTALLER_BUILD)" "STARTED"
 
 [ "$(id -u)" -ne 0 ] || die "Run as a regular user, not via sudo."
 
-# --- самопроверка версии ------------------------------------------------------
-# Установщик узнаёт последний коммит ветки и, если локальная копия отличается,
-# перезапускает сам себя уже свежей версией. Дочерний процесс получает
-# INSTALLER_REV и повторно не обновляется (защита от бесконечного цикла).
+# --- проверка версии и самообновление ----------------------------------------
+# Установщик узнаёт последний коммит ветки (GitHub API, при 403 — atom-лента,
+# без API-лимитов). Если скрипт устарел, он перезапускает сам себя свежей
+# версией. После успешной установки ревизия сохраняется в
+# ~/.config/nixos-config/revision, чтобы в следующий раз показать,
+# есть ли новая версия конфигурации.
 INSTALLER_REV="${INSTALLER_REV:-}"
+REMOTE_REV="${REMOTE_REV:-}"
+REV_STATE="$HOME/.config/nixos-config/revision"
 
 latest_rev() {
+  local sha
   for api in \
     "https://api.github.com/repos/$REPO/commits/$BRANCH" \
     "https://ghproxy.net/https://api.github.com/repos/$REPO/commits/$BRANCH"
@@ -245,17 +250,34 @@ latest_rev() {
       return 0
     fi
   done
+  # API rate limit (403) на общем IP: atom-лента коммитов отдаёт тот же sha.
+  for atom in \
+    "https://github.com/$REPO/commits/$BRANCH.atom" \
+    "https://ghproxy.net/https://github.com/$REPO/commits/$BRANCH.atom"
+  do
+    sha="$(curl -fsSL --retry 1 --connect-timeout 10 --max-time 20 \
+      --speed-time 20 --speed-limit 512 "$atom" 2>/dev/null \
+      | sed -nE 's#.*Commit/([0-9a-f]{40}).*#\1#p' | head -n1 || true)"
+    if [ -n "${sha:-}" ]; then
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  done
   return 1
 }
 
+if [ -z "$REMOTE_REV" ] && command -v curl >/dev/null 2>&1; then
+  REMOTE_REV="$(latest_rev 2>/dev/null || true)"
+fi
+
 if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
-  if new_rev="$(latest_rev)"; then
+  if [ -n "$REMOTE_REV" ]; then
     tmp_self="$(mktemp)"
     got=0
     for url in \
-      "https://cdn.jsdelivr.net/gh/$REPO@$new_rev/install.sh" \
-      "https://raw.githack.com/$REPO/$new_rev/install.sh" \
-      "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$new_rev/install.sh"
+      "https://cdn.jsdelivr.net/gh/$REPO@$REMOTE_REV/install.sh" \
+      "https://raw.githack.com/$REPO/$REMOTE_REV/install.sh" \
+      "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$REMOTE_REV/install.sh"
     do
       if curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 \
            --speed-time 20 --speed-limit 512 "$url" -o "$tmp_self" 2>/dev/null \
@@ -266,20 +288,23 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
     done
     if [ "$got" -eq 1 ]; then
       if [ -f "$0" ] && cmp -s "$tmp_self" "$0"; then
-        say INFO "Installer version: $new_rev" "CONFIRMED"
+        say INFO "Installer script is up to date (${REMOTE_REV:0:7})" "CONFIRMED"
         rm -f "$tmp_self"
       else
-        say ALERT "New revision: $new_rev" "RESTART"
-        INSTALLER_REV="$new_rev" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
+        say ALERT "New installer revision: ${REMOTE_REV:0:7}" "RESTART"
+        export REMOTE_REV
+        export INSTALLER_REV="$REMOTE_REV"
+        export SKIP_SELF_UPDATE=1
+        exec bash "$tmp_self" "$@"
       fi
     else
-      say WARN "Update check unavailable" "CONTINUE"
+      say WARN "Installer update check unavailable" "CONTINUE"
       rm -f "$tmp_self"
     fi
   else
-    # API GitHub отдаёт 403 на общем IP. Тогда проверяем свежесть по
-    # raw-источникам: они без CDN-кэша, в отличие от jsdelivr @main,
-    # который может сутками отдавать старый install.sh.
+    # API и atom недоступны. Тогда проверяем свежесть по raw-источникам:
+    # они без CDN-кэша, в отличие от jsdelivr @main, который может сутками
+    # отдавать старый install.sh.
     tmp_self="$(mktemp)"
     got=0
     for url in \
@@ -295,12 +320,28 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
     done
     if [ "$got" -eq 1 ] && [ -f "$0" ] && ! cmp -s "$tmp_self" "$0"; then
       say ALERT "Fresh installer found" "RESTART"
-      INSTALLER_REV="branch-head" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
+      export INSTALLER_REV="branch-head"
+      export SKIP_SELF_UPDATE=1
+      exec bash "$tmp_self" "$@"
     elif [ "$got" -eq 1 ]; then
       say INFO "Installer is up to date" "CONFIRMED"
     fi
     rm -f "$tmp_self"
   fi
+fi
+
+# Сообщаем, есть ли новая версия конфигурации относительно установленной.
+INSTALLED_REV="$(head -n1 "$REV_STATE" 2>/dev/null || true)"
+if [ -n "$REMOTE_REV" ]; then
+  if [ "$INSTALLED_REV" = "$REMOTE_REV" ]; then
+    say INFO "Config version ${REMOTE_REV:0:7} is up to date" "CONFIRMED"
+  elif [ -n "$INSTALLED_REV" ]; then
+    say ALERT "New config version ${REMOTE_REV:0:7} available (installed ${INSTALLED_REV:0:7})" "UPDATE"
+  else
+    say ALERT "New config version ${REMOTE_REV:0:7} available" "AVAILABLE"
+  fi
+else
+  say WARN "Version check unavailable" "CONTINUE"
 fi
 
 # Если запускаем из nix run — SRC уже задан. Во всех остальных случаях
@@ -730,6 +771,10 @@ if [ "$EXTRAS" = 1 ]; then
   say OK "Optional apps enabled (Steam, Discord, PineconeMC, LuaTools, VSCord)" "ENABLED"
 else
   rm -f "$EXTRAS_STATE"
+fi
+if [ -n "${REMOTE_REV:-}" ]; then
+  mkdir -p "$(dirname "$REV_STATE")"
+  printf '%s\n' "$REMOTE_REV" >"$REV_STATE"
 fi
 
 # sudo nixos-rebuild создаёт/обновляет flake.lock от root — иначе следующий

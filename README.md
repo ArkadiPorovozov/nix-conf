@@ -129,11 +129,15 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 
 Скрипт:
 
-1. скачивает репозиторий в `~/nixos-config`;
-2. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
-3. генерирует `hosts/nixos/data.nix` для общего NTFS-тома (D:), если находит его;
-4. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI и dual-boot;
-5. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
+1. проверяет последний коммит ветки на GitHub (API, при 403 — atom-лента),
+   перезапускает себя свежей версией и пишет `up to date` / `New config
+   version ... available` (установленная ревизия хранится в
+   `~/.config/nixos-config/revision`);
+2. скачивает репозиторий в `~/nixos-config`;
+3. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
+4. генерирует `hosts/nixos/data.nix` для общего NTFS-тома (D:), если находит его;
+5. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI и dual-boot;
+6. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
 
 Перед сборкой установщик ничего не удаляет из Nix store (GC отложен до
 успешного `switch`). Если места критически не хватает, он останавливается и
