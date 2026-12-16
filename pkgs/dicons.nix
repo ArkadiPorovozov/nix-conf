@@ -1,4 +1,4 @@
-{ lib, stdenv, fetchurl, pkg-config, wrapGAppsHook3, gtk3, gtk-layer-shell }:
+{ lib, stdenv, fetchurl, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell }:
 
 # Готовый рабочий стол с иконками из ~/Desktop: Geronymos/desktop-icons (dicons).
 # Однофайловое C-приложение на GTK3 + gtk-layer-shell, рисует слой BOTTOM
@@ -20,6 +20,7 @@ stdenv.mkDerivation {
   ];
 
   buildInputs = [
+    glib
     gtk3
     gtk-layer-shell
   ];
@@ -29,9 +30,9 @@ stdenv.mkDerivation {
     mkdir -p build
     cp $src build/dicons.c
     cd build
-    $CC $CFLAGS $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0) \
+    $CC $CFLAGS $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0) \
       -o dicons dicons.c \
-      $(pkg-config --libs gtk+-3.0 gtk-layer-shell-0) $LDFLAGS
+      $(pkg-config --libs gtk+-3.0 gtk-layer-shell-0 gio-2.0) $LDFLAGS
     runHook postBuild
   '';
 
