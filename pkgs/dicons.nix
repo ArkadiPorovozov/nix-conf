@@ -30,9 +30,9 @@ stdenv.mkDerivation {
     mkdir -p build
     cp $src build/dicons.c
     cd build
-    $CC $CFLAGS $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0) \
+    $CC $CFLAGS $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) \
       -o dicons dicons.c \
-      $(pkg-config --libs gtk+-3.0 gtk-layer-shell-0 gio-2.0) $LDFLAGS
+      $(pkg-config --libs gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) $LDFLAGS
     runHook postBuild
   '';
 
