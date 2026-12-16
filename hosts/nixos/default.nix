@@ -8,6 +8,7 @@
   imports = [
     ./hardware-configuration.nix
     ./boot.nix
+    ./data.nix
     ../../modules/nvidia.nix
     ../../modules/desktop.nix
     ../../modules/noctalia.nix
@@ -33,13 +34,14 @@
 
   # --- загрузчик ------------------------------------------------------------
   # hosts/nixos/boot.nix генерируется install.sh под конкретную машину:
-  # UEFI+ESP в /boot -> systemd-boot, BIOS -> GRUB, UEFI без ESP в /boot ->
-  # GRUB с efiInstallAsRemovable. В репозитории лежит дефолт (systemd-boot).
+  # UEFI+ESP в /boot -> systemd-boot, BIOS -> GRUB, UEFI с ESP в /boot/efi ->
+  # GRUB (не removable, с os-prober для Windows). В репозитории дефолт (systemd-boot).
   boot.loader.timeout = 5;
   # 20 ГБ на VM: держим максимум 3 системных поколения, иначе store
-  # забивается быстрее, чем успевает чиститься.
-  boot.loader.systemd-boot.configurationLimit = 3;
-  boot.loader.grub.configurationLimit = 3;
+  # забивается быстрее, чем успевает чиститься. mkDefault — чтобы install.sh
+  # мог уменьшить лимит для маленького общего с Windows ESP.
+  boot.loader.systemd-boot.configurationLimit = lib.mkDefault 3;
+  boot.loader.grub.configurationLimit = lib.mkDefault 3;
 
   # --- nix ------------------------------------------------------------------
   nix.settings = {

@@ -15,7 +15,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-12.9"
+INSTALLER_BUILD="2026-12-16.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -354,10 +354,110 @@ else
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
+# --- общий NTFS-раздел (D:) ------------------------------------------------
+# В dual-boot с Windows обычно есть отдельный большой NTFS-том (D:), общий
+# для обеих систем. Ищем самый большой NTFS-раздел >= 150 ГиБ (Windows C:
+# ~100 ГБ сюда не попадает) и генерируем hosts/nixos/data.nix с автомонтом
+# в /mnt/d. Отключить: NO_DATA=1; выбрать вручную: DATA_DEVICE=/dev/sdXN.
+DATA="$DEST/hosts/nixos/data.nix"
+DATA_DEVICE="${DATA_DEVICE:-}"
+DATA_MOUNT="${DATA_MOUNT:-/mnt/d}"
+NO_DATA="${NO_DATA:-0}"
+DATA_DEV=""
+DATA_UUID=""
+DATA_SIZE=0
+case "$NO_DATA" in
+  1|yes|true|on) DATA_DISABLED=1 ;;
+  *) DATA_DISABLED=0 ;;
+esac
+
+if [ "$DATA_DISABLED" = 1 ]; then
+  say INFO "Автоподключение общего NTFS-раздела отключено (NO_DATA)" "SKIP"
+else
+  if [ -n "$DATA_DEVICE" ]; then
+    if [ -b "$DATA_DEVICE" ]; then
+      line="$(lsblk -Pnb -o NAME,FSTYPE,UUID,SIZE "$DATA_DEVICE" 2>/dev/null | head -n1 || true)"
+      unset NAME FSTYPE UUID SIZE
+      if [ -n "$line" ]; then eval "$line"; fi
+      case "${FSTYPE:-}" in
+        ntfs|ntfs3)
+          DATA_DEV="$DATA_DEVICE"
+          DATA_UUID="${UUID:-}"
+          DATA_SIZE="${SIZE:-0}"
+          ;;
+        *)
+          say WARN "DATA_DEVICE=$DATA_DEVICE не NTFS (${FSTYPE:-?})" "IGNORED"
+          ;;
+      esac
+    else
+      say WARN "DATA_DEVICE=$DATA_DEVICE не является блочным устройством" "IGNORED"
+    fi
+  else
+    # Берём самый большой NTFS-раздел. Разбор вывода lsblk через eval безопасен:
+    # NAME/FSTYPE/UUID/SIZE/TYPE не содержат произвольных строк с кавычками.
+    while IFS= read -r line; do
+      unset NAME FSTYPE UUID SIZE TYPE
+      eval "$line" 2>/dev/null || continue
+      [ "${TYPE:-}" = "part" ] || continue
+      case "${FSTYPE:-}" in ntfs|ntfs3) ;; *) continue ;; esac
+      size="${SIZE:-0}"
+      # 150 ГиБ: меньше, чем 600 ГБ D:, но больше 100 ГБ Windows C:.
+      if [ "$size" -ge 161061273600 ] && [ "$size" -gt "$DATA_SIZE" ]; then
+        DATA_DEV="${NAME:-}"
+        DATA_UUID="${UUID:-}"
+        DATA_SIZE="$size"
+      fi
+    done < <(lsblk -Pnb -o NAME,FSTYPE,UUID,SIZE,TYPE 2>/dev/null || true)
+  fi
+
+  if [ -n "$DATA_DEV" ] && [ -n "$DATA_UUID" ]; then
+    DATA_GIB=$((DATA_SIZE / 1073741824))
+    if grep -qF "$DATA_UUID" "$HW" 2>/dev/null || grep -qF "\"$DATA_MOUNT\"" "$HW" 2>/dev/null; then
+      say INFO "NTFS $DATA_DEV уже описан в hardware-configuration.nix" "SKIP"
+    else
+      DATA_UID="$(id -u eblan 2>/dev/null || id -u)"
+      DATA_GID="$(id -g eblan 2>/dev/null || id -g)"
+      cat > "$DATA" <<EOF
+# Сгенерировано install.sh: общий NTFS-раздел ($DATA_DEV) для Windows и NixOS.
+# Перегенерируется при каждом запуске установщика.
+{ ... }:
+{
+  fileSystems."$DATA_MOUNT" = {
+    device = "/dev/disk/by-uuid/$DATA_UUID";
+    fsType = "ntfs3";
+    options = [
+      "uid=$DATA_UID"
+      "gid=$DATA_GID"
+      "umask=022"
+      "noatime"
+      "nofail"
+      "x-systemd.device-timeout=15s"
+    ];
+  };
+}
+EOF
+      say OK "Общий NTFS $DATA_DEV (${DATA_GIB} ГиБ) → $DATA_MOUNT" "MOUNTED"
+    fi
+  elif [ -n "$DATA_DEV" ]; then
+    say WARN "У NTFS $DATA_DEV нет UUID — пропускаю" "SKIP"
+  else
+    say INFO "Общий NTFS-раздел >= 150 ГиБ не найден" "SKIP"
+  fi
+fi
+
 # --- загрузчик ---------------------------------------------------------------
 # systemd-boot ставится только если /boot — смонтированный vfat ESP (UEFI).
 # На BIOS (дефолт VirtualBox) /boot — обычный каталог, и systemd-boot падает
 # с "is not a mounted partition". Тогда нужен GRUB на диск.
+#
+# Dual-boot с Windows:
+#   * ESP смонтирован в /boot (vfat) -> systemd-boot; Windows Boot Manager на
+#     том же ESP systemd-boot находит автоматически. Но ESP Windows часто
+#     100–260 МиБ, а ядра NixOS копируются на ESP — для маленького ESP
+#     предупреждаем и уменьшаем число поколений.
+#   * ESP смонтирован в /boot/efi (vfat), /boot — каталог на ext4 -> GRUB
+#     с обычной установкой в EFI nixos (не removable, fallback Windows не
+#     перезаписываем) и os-prober для Windows. Ядра остаются на корне.
 BOOT="$DEST/hosts/nixos/boot.nix"
 
 if [ ! -d /sys/firmware/efi ]; then
@@ -379,28 +479,51 @@ if [ ! -d /sys/firmware/efi ]; then
 }
 EOF
 elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
-  say INFO "UEFI: ESP смонтирован в /boot" "SYSTEMD-BOOT ENABLED"
-  cat > "$BOOT" <<'EOF'
+  BOOT_SIZE_KB="$(df -Pk /boot 2>/dev/null | awk 'NR==2 {print $2}' || true)"
+  WIN_NOTE=""
+  if [ -d /boot/EFI/Microsoft/Boot ]; then
+    WIN_NOTE="; Windows Boot Manager на том же ESP — будет в меню systemd-boot"
+  fi
+  if [ -n "${BOOT_SIZE_KB:-}" ] && [ "$BOOT_SIZE_KB" -lt 524288 ]; then
+    say ALERT "ESP в /boot всего $((BOOT_SIZE_KB / 1024)) МиБ — ядрам NixOS может не хватить места" "USE /boot/efi"
+    say WARN "Для dual-boot надёжнее смонтировать Windows ESP в /boot/efi и перезапустить установщик (будет GRUB)" "RECOMMENDED"
+    say INFO "UEFI: ESP смонтирован в /boot, ставим systemd-boot (лимит 2 поколения)$WIN_NOTE" "CONFIGURED"
+    cat > "$BOOT" <<'EOF'
+{ lib, ... }:
+{
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+  boot.loader.systemd-boot.configurationLimit = lib.mkForce 2;
+}
+EOF
+  else
+    say INFO "UEFI: ESP смонтирован в /boot, ставим systemd-boot$WIN_NOTE" "CONFIGURED"
+    cat > "$BOOT" <<'EOF'
 { ... }:
 {
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
 }
 EOF
-else
-  say INFO "UEFI без ESP в /boot" "GRUB REMOVABLE"
+  fi
+elif [ "$(findmnt -no FSTYPE /boot/efi 2>/dev/null || true)" = "vfat" ]; then
+  say INFO "UEFI: ESP в /boot/efi, ставим GRUB (Windows ищется os-prober)" "CONFIGURED"
   cat > "$BOOT" <<'EOF'
 { ... }:
 {
+  boot.loader.efi.canTouchEfiVariables = true;
+  boot.loader.efi.efiSysMountPoint = "/boot/efi";
   boot.loader.grub = {
     enable = true;
     device = "nodev";
     efiSupport = true;
-    efiInstallAsRemovable = true;
-    efiSysMountPoint = "/boot/efi";
+    efiInstallAsRemovable = false;
+    useOSProber = true;
   };
 }
 EOF
+else
+  die "UEFI: ESP (vfat) не смонтирован ни в /boot, ни в /boot/efi. Смонтируй Windows ESP в /boot/efi (не форматируя) и запусти установщик снова."
 fi
 
 # Если конфиг — git-клон, flake увидит только отслеживаемые файлы,
@@ -428,9 +551,8 @@ fi
 say INFO "GC отложен до успешной сборки" "SKIP"
 AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
 if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 2097152 ]; then
-  say ALERT "Критически мало места (~$((AVAIL_KB / 1024)) MiB)" "GC FORCED"
-  sudo nix-collect-garbage -d >/dev/null 2>&1 || true
-  sudo nix store gc >/dev/null 2>&1 || true
+  say ALERT "Критически мало места (~$((AVAIL_KB / 1024)) МиБ)" "NO GC BEFORE BUILD"
+  die "Освободи место вручную (например sudo nix-collect-garbage --delete-older-than 3d) и запусти снова; автоматический GC до успешной сборки отключён."
 fi
 
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
@@ -671,23 +793,63 @@ if [ -f "$NOCTALIA_STATE" ]; then
   fi
 fi
 
-# Noctalia zapushchen niri pri starte sessii i sam ne perezagruzitsya posle
-# nixos-rebuild: bez etogo staraya sborka s kruglymi uglami prodolzhit rabotat.
-if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v noctalia >/dev/null 2>&1 \
-   && pgrep -x noctalia >/dev/null 2>&1; then
-  say INFO "Перезапуск Noctalia" "RESTART"
-  pkill -x noctalia 2>/dev/null || true
-  for _ in 1 2 3 4 5; do
-    pgrep -x noctalia >/dev/null 2>&1 || break
-    sleep 1
-  done
-  setsid noctalia >/dev/null 2>&1 < /dev/null &
+# Noctalia и dicons теперь systemd user services (home/eblan/default.nix):
+# они сами перезапускаются при падении и пишут логи в journal. После switch
+# в живой сессии перезапускаем их, чтобы применилась новая сборка/конфиг.
+# Пакеты обёрнуты makeWrapper (bin/foo -> .foo-wrapped), поэтому pgrep/pkill
+# по имени процесса ненадёжны — ищем по пути в cmdline ('/bin/foo').
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 \
+     && systemctl --user cat noctalia.service >/dev/null 2>&1; then
+    say INFO "Перезапуск Noctalia (systemd)" "RESTART"
+    systemctl --user stop noctalia.service >/dev/null 2>&1 || true
+    pkill -x noctalia 2>/dev/null || true
+    pkill -f '/bin/noctalia' 2>/dev/null || true
+    for _ in 1 2 3 4 5; do
+      pgrep -f '/bin/noctalia' >/dev/null 2>&1 || break
+      sleep 1
+    done
+    systemctl --user reset-failed noctalia.service >/dev/null 2>&1 || true
+    systemctl --user start noctalia.service >/dev/null 2>&1 || true
+  elif command -v noctalia >/dev/null 2>&1 \
+       && { pgrep -x noctalia >/dev/null 2>&1 || pgrep -f '/bin/noctalia' >/dev/null 2>&1; }; then
+    say INFO "Перезапуск Noctalia" "RESTART"
+    pkill -x noctalia 2>/dev/null || true
+    pkill -f '/bin/noctalia' 2>/dev/null || true
+    for _ in 1 2 3 4 5; do
+      pgrep -f '/bin/noctalia' >/dev/null 2>&1 || break
+      sleep 1
+    done
+    setsid noctalia >/dev/null 2>&1 < /dev/null &
+  fi
+
+  if command -v systemctl >/dev/null 2>&1 \
+     && systemctl --user cat dicons.service >/dev/null 2>&1; then
+    say INFO "Перезапуск dicons (systemd)" "RESTART"
+    systemctl --user stop dicons.service >/dev/null 2>&1 || true
+    pkill -x dicons 2>/dev/null || true
+    pkill -f '/bin/dicons' 2>/dev/null || true
+    for _ in 1 2 3 4 5; do
+      pgrep -f '/bin/dicons' >/dev/null 2>&1 || break
+      sleep 1
+    done
+    systemctl --user reset-failed dicons.service >/dev/null 2>&1 || true
+    systemctl --user start dicons.service >/dev/null 2>&1 || true
+  elif command -v dicons >/dev/null 2>&1 \
+       && ! { pgrep -x dicons >/dev/null 2>&1 || pgrep -f '/bin/dicons' >/dev/null 2>&1; }; then
+    say INFO "Запуск dicons" "START"
+    setsid dicons >/dev/null 2>&1 < /dev/null &
+  fi
 fi
 
-# Рабочий стол desktop-icons отключён: если старый процесс ещё висит с
-# прошлой сессии, гасим его, чтобы он не перекрывал окна до перезахода.
+# Старый кастомный desktop-icons удалён: если процесс ещё висит с прошлой
+# сессии, гасим его, чтобы он не перекрывал окна до перезахода.
 if pgrep -x desktop-icons >/dev/null 2>&1; then
-  say INFO "Остановка desktop-icons (рабочий стол отключён)" "STOP"
+  say INFO "Остановка старого desktop-icons" "STOP"
   pkill -x desktop-icons 2>/dev/null || true
 fi
 

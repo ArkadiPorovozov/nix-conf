@@ -475,6 +475,47 @@ in
   # Стандартные папки пользователя, в первую очередь ~/Desktop.
   xdg.userDirs.enable = true;
 
+  # Общий с Windows NTFS-том (D:) установщик монтирует в /mnt/d.
+  # Ярлык в PCManFM/GTK-диалогах; если раздела нет — просто нерабочий пункт.
+  xdg.configFile."gtk-3.0/bookmarks".text = ''
+    file:///mnt/d D:
+  '';
+
+  # Noctalia и dicons — systemd user services, а не spawn-at-startup:
+  # при падении systemd перезапускает их через 2 секунды, а логи пишутся
+  # в journal (journalctl --user -u noctalia / -u dicons).
+  systemd.user.services.noctalia = {
+    Unit = {
+      Description = "Noctalia Wayland desktop shell";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      ExecStart = "${pkgs.noctalia}/bin/noctalia";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  systemd.user.services.dicons = {
+    Unit = {
+      Description = "Desktop icons for ~/Desktop (dicons)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      ExecStart = "${desktopIcons}/bin/dicons";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {

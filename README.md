@@ -10,8 +10,9 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 |---|---|
 | `flake.nix` | входная точка, `nixosConfigurations.nixos` |
 | `hosts/nixos/default.nix` | хост: hostname, юзер, загрузчик, nix, локаль |
-| `hosts/nixos/boot.nix` | загрузчик; генерируется установщиком под машину |
+| `hosts/nixos/boot.nix` | загрузчик; генерируется установщиком под машину (BIOS/UEFI, dual-boot) |
 | `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
+| `hosts/nixos/data.nix` | общий NTFS-раздел (D:) для dual-boot; генерируется установщиком |
 | `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
 | `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
@@ -19,7 +20,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk, PCManFM |
-| `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons — systemd user services) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
 | `pkgs/dicons.nix` | упаковка готового рабочего стола с иконками (dicons) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
@@ -42,14 +43,60 @@ URL уже проставлен под репозиторий `ArkadiPorovozov/n
 
 ## 2. Установка NixOS
 
-Ставь обычный ISO 26.11 (графический или minimal) и проследи за тремя вещами:
+Ставь обычный ISO 26.11 (графический или minimal) и проследи за этими вещами:
 
 * пользователь — **eblan** (иначе поправь `hosts/nixos/default.nix` и `home/eblan/default.nix`);
 * hostname — **nixos** (не критично, поменяешь в конфиге);
-* загрузчик — **systemd-boot**, Secure Boot **выключен** (иначе NVIDIA не заведётся);
-* диск — свободное место рядом с Windows, ESP не форматировать заново.
+* Secure Boot **выключен** (иначе NVIDIA не заведётся).
 
-Windows: выключи «Быстрый запуск» (Fast Startup), иначе разделы будут в грязном состоянии.
+### Dual-boot с Windows: диск 60 / 100 / 600 ГБ
+
+Пример раскладки: 60 ГБ — Linux, 100 ГБ — Windows (C:), 600 ГБ — общий
+NTFS-том (D:), плюс существующий Windows ESP (обычно 100–260 МиБ, vfat).
+**Не форматируй Windows, D: и ESP** — форматируется только раздел под Linux.
+
+В ручном разбиении установщика NixOS:
+
+* раздел Linux 60 ГБ (ext4) → точка монтирования `/` (форматировать);
+* Windows ESP **не форматировать**, смонтировать в `/boot/efi` (рекомендуется)
+  или в `/boot` (если ESP достаточно большая);
+  при установке NixOS с ESP в `/boot/efi` выбирай загрузчик **GRUB**
+  (systemd-boot требует vfat именно в `/boot`);
+* D: 600 ГБ не трогать и в установщике не монтировать — конфиг сам подключит его
+  в `/mnt/d` (см. ниже). Если D: уже описан в
+  `/etc/nixos/hardware-configuration.nix`, установщик его не задублирует.
+
+Какой загрузчик выберет `install.sh`:
+
+* **UEFI, ESP смонтирован в `/boot/efi`, `/boot` на ext4** (рекомендуется для
+  dual-boot) → GRUB ставится в EFI как обычный NixOS-загрузчик, не трогает
+  Windows fallback, а `useOSProber` добавляет пункт Windows в меню. Ядра лежат
+  на корневом разделе, крошечный ESP не переполняется.
+* **UEFI, ESP смонтирован в `/boot`** (vfat) → systemd-boot; Windows Boot Manager
+  на том же ESP определяется автоматически. Если ESP меньше 512 МиБ,
+  установщик предупредит и ограничит число поколений до 2 — но надёжнее
+  перемонтировать ESP в `/boot/efi`.
+* **BIOS** → GRUB на диск с `useOSProber = true`.
+
+Windows: выключи «Быстрый запуск» (Fast Startup) и гибернацию, иначе NTFS
+D: останется в «грязном» состоянии и Linux не смонтирует его. Если D: под
+BitLocker — отключи или разблокируй его перед установкой (Linux без ключа том
+не прочитает).
+
+Общий том D: установщик находит сам: берёт самый большой NTFS-раздел
+≥ 150 ГиБ (C: на 100 ГБ не подходит) и генерирует `hosts/nixos/data.nix` с
+монтированием в `/mnt/d` (ntfs3, `uid`/`gid` пользователя eblan, `umask=022`,
+`noatime`, `nofail` — если том грязный, загрузка не встанет). В PCManFM есть
+закладка `D:`. Управление:
+
+```bash
+NO_DATA=1 bash ~/nixos-config/install.sh              # не монтировать D:
+DATA_DEVICE=/dev/nvme0n1p4 DATA_MOUNT=/mnt/d \
+  bash ~/nixos-config/install.sh                      # выбрать раздел вручную
+```
+
+Игры/большие файлы из Steam лучше ставить в библиотеку на `/mnt/d`, а не на
+60-гиговый корень.
 
 ## 3. Установка конфига одной командой
 
@@ -84,16 +131,30 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 
 1. скачивает репозиторий в `~/nixos-config`;
 2. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
-3. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI;
-4. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
+3. генерирует `hosts/nixos/data.nix` для общего NTFS-тома (D:), если находит его;
+4. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI и dual-boot;
+5. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
+
+Перед сборкой установщик ничего не удаляет из Nix store (GC отложен до
+успешного `switch`). Если места критически не хватает, он останавливается и
+просит освободить место вручную, а не удаляет скачанный кэш.
 
 Первый билд долгий (NVIDIA, Niri, Noctalia). `switch` применяет конфиг сразу,
 без перезагрузки; reboot нужен только если менял ядро/загрузчик.
 
 ### Обновление без ребута
 
+В `~/nixos-config` нет `.git` (установщик специально удаляет его, чтобы flake
+не игнорировал `hardware-configuration.nix`), поэтому `git pull` там не
+сработает. Чтобы подтянуть свежий конфиг из репозитория:
+
 ```bash
-cd ~/nixos-config && git pull
+bash ~/nixos-config/install.sh
+```
+
+Если правишь файлы прямо в `~/nixos-config`:
+
+```bash
 rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
 ```
 
@@ -119,6 +180,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 * Рабочий стол с иконками есть: содержимое `~/Desktop` рисует готовый `dicons`
   (Geronymos/desktop-icons) на слое BOTTOM — над обоями и под окнами.
   `~/Desktop` по-прежнему открывается через PCManFM (`Mod + E`).
+* Общий с Windows том D: смонтирован в `/mnt/d` (если найден при установке).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty,
   `Mod + E` — проводник PCManFM.
 
@@ -156,12 +218,29 @@ GTK3 + gtk-layer-shell, слой BOTTOM — над обоями Noctalia и по
 сам обновляет список при добавлении/удалении, поддерживает несколько мониторов,
 запуск двойным кликом и drag-and-drop с рабочего стола и на него. Своего кода
 нет — только упаковка upstream-исходника. Отключить: убрать `desktopIcons` из
-`home.packages` в `home/eblan/default.nix` и `spawn-at-startup "dicons"` в
-`home/eblan/niri.nix`.
+`home.packages`, блок `systemd.user.services.dicons` и `desktopIcons` из `let`
+в `home/eblan/default.nix`.
 
 Ограничения upstream: иконки в автоматической сетке (без свободного
 позиционирования и запоминания мест), нет миниатюр и контекстного меню,
 перетаскивание иконок внутри самого стола может падать (issue #10).
+
+Noctalia и `dicons` запускаются как **systemd user services** (`noctalia.service`,
+`dicons.service`), а не через `spawn-at-startup`. Если графическая оболочка
+упадёт, systemd перезапустит её через 2 секунды. Посмотреть статус и причину
+падения:
+
+```bash
+systemctl --user status noctalia dicons
+journalctl --user -u noctalia -b
+journalctl --user -u dicons -b
+systemctl --user restart noctalia   # перезапустить вручную
+```
+
+На VM оболочка может падать из-за нестабильного 3D-ускорения/OpenGL
+(особенно VirtualBox VMSVGA); на реальном NVIDIA-железе драйвер уже
+настроен в `modules/nvidia.nix`. Если после падения сервис не поднялся —
+смотри `journalctl --user -u noctalia -b` и `coredumpctl list`.
 
 Spotify идёт со Spicetify-темой `Win98`: верхняя полоса серая (не синяя),
 всё квадратное, палитра ч/б/серый/красный. Размер окна: `Mod+F` — полный
@@ -217,6 +296,27 @@ sudo nix-shell -p zapret iptables --command blockcheck
 systemctl status zapret
 journalctl -u zapret -f
 ```
+
+### Общий диск D: и dual-boot
+
+Установщик сам создаёт `hosts/nixos/data.nix` для самого большого NTFS-раздела
+≥ 150 ГиБ и монтирует его в `/mnt/d` (`ntfs3`, `nofail`). Требования к Windows:
+
+* «Быстрый запуск» (Fast Startup) и гибернация выключены — иначе NTFS грязный;
+* BitLocker на D: выключен (или том разблокирован);
+* после обновления конфига `data.nix` перегенерируется; ручные правки там не
+  сохранятся.
+
+Если хочешь примонтировать другой раздел или другое имя точки монтирования:
+
+```bash
+DATA_DEVICE=/dev/sdX DATA_MOUNT=/mnt/data bash ~/nixos-config/install.sh
+NO_DATA=1 bash ~/nixos-config/install.sh   # отключить автомонт
+```
+
+Учти: при `EXTRAS=1` Steam ставится в корень (60 ГБ хватит на клиент и
+несколько небольших игр); большие игры добавляй в Steam как отдельную
+библиотеку на `/mnt/d`.
 
 ### Firefox
 
@@ -316,7 +416,8 @@ home-manager, spicetify-nix) тянутся тарболлами с codeload, а
 ## Частые правки
 
 **Загрузчик** — ничего менять не нужно: `install.sh` сам генерирует
-`hosts/nixos/boot.nix` (BIOS → GRUB на корневой диск, UEFI → systemd-boot).
+`hosts/nixos/boot.nix`: BIOS → GRUB на корневой диск; UEFI + ESP в `/boot` →
+systemd-boot; UEFI + ESP в `/boot/efi` → GRUB с `os-prober` для Windows.
 Если правишь вручную — правь этот файл, а не `default.nix`.
 
 **Другая видеокарта** — убери `modules/nvidia.nix` из импортов и поставь
