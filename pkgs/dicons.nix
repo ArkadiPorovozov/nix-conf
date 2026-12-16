@@ -9,7 +9,7 @@ stdenv.mkDerivation {
 
   src = fetchurl {
     url = "https://raw.githubusercontent.com/Geronymos/desktop-icons/b7428f479fcb87c81618185fe75f28429aa566f0/dicons.c";
-    hash = "sha256-sPyPnOJsfW3KpMfb4ImuHFHU/wigL9JIAa0FyDaNvb0=";
+    hash = "sha256-sPyPnOJsfW3KpMfb4ImuHFHU/wigL9JIAe0FyDaNvb0=";
   };
 
   dontUnpack = true;

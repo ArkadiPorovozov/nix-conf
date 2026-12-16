@@ -5,6 +5,12 @@
   ...
 }:
 {
+  options.my.extras.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = false;
+    description = "Включены необязательные приложения (профиль *-extras).";
+  };
+
   imports = [
     ./hardware-configuration.nix
     ./boot.nix
@@ -75,6 +81,24 @@
   services.journald.settings.Journal = {
     SystemMaxUse = "200M";
     RuntimeMaxUse = "64M";
+  };
+
+  # --- слабое железо / VM ---------------------------------------------------
+  # zram: сжатый swap в RAM (zstd). На слабой машине с 2-4 ГБ RAM и в VM с
+  # малым объёмом памяти спасает от OOM и тормозов диска; на мощных машинах
+  # почти незаметен (zstd — хороший баланс степени сжатия и скорости).
+  zramSwap = {
+    enable = true;
+    algorithm = "zstd";
+    memoryPercent = 50;
+    priority = 100;
+  };
+
+  # Настройки ядра под zram: агрессивнее выгружать холодные страницы и
+  # читать их одним кластером (page-cluster=0 — по одной странице).
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 180;
+    "vm.page-cluster" = 0;
   };
 
   # NVIDIA и некоторые пакеты несвободные

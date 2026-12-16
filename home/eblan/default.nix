@@ -264,6 +264,19 @@ in
     corner_radius_scale = 0.0
     font_family = "Monocraft"
     panel_anchor_bar = "main"
+    telemetry_enabled = false
+
+    # Без анимаций и теней: мгновенные панели, меньше работы GPU/CPU
+    # (особенно на VM и слабом железе), и это ближе к Win98.
+    [shell.animation]
+    enabled = false
+
+    [shell.shadow]
+    alpha = 0.0
+
+    [shell.launcher]
+    # Не ходить в сеть за курсами валют при открытии лаунчера.
+    fetch_exchange_rates = false
 
     [shell.panel]
     open_near_click_launcher = true
@@ -282,11 +295,17 @@ in
     custom_palette = "Win98"
     pure_black_dark = false
 
+    # Не тянуть список community-шаблонов с api.noctalia.dev.
+    [theme.templates]
+    enable_builtin_templates = true
+    enable_community_templates = false
+
     # Обои — сплошной чёрный (анимированные Perlin-обои отключены).
     [wallpaper]
     enabled = true
     fill_mode = "crop"
     fill_color = "#000000"
+    transition_on_startup = false
 
     [wallpaper.default]
     path = "color:#000000"
@@ -318,6 +337,25 @@ in
     # Виджеты Noctalia на рабочем столе не нужны: остаются обои и таскбар.
     [desktop_widgets]
     enabled = false
+
+    # Сбор CPU/RAM/сети/GPU/диска каждые 2-10 секунд нам не нужен — виджетов
+    # системного монитора нет. Отключаем фоновый опрос целиком.
+    [system.monitor]
+    enabled = false
+
+    # Caps/Num/Scroll Lock не опрашиваем (виджета/индикатора нет).
+    [osd.kinds]
+    lock_keys = false
+
+    # Визуализатор звука в центре управления не рисуем.
+    [control_center.media]
+    show_visualizer = false
+
+    # Локскрин без анимаций и блюра.
+    [lockscreen]
+    transition = []
+    blurred_desktop = false
+    blur_intensity = 0.0
 
     # Кнопки окон: только иконки, название всплывает при наводке.
     # Закреплённые ярлыки — в нижнем таскбаре (Win98), отдельный док не нужен.
@@ -460,6 +498,9 @@ in
         "browser.tabs.inTitlebar" = 0;
         # Без QUIC/HTTP3: YouTube пойдёт по TCP 443, где zapret обходит DPI.
         "network.http.http3.enable" = false;
+        # Слабое железо: меньше процессов контента и реже запись сессии на диск.
+        "dom.ipc.processCount" = 4;
+        "browser.sessionstore.interval" = 60000;
       };
     };
   };

@@ -15,11 +15,12 @@ in
   };
 
   config = {
-    # графический стек + 32-бит для wine/steam-подобного софта.
-    # Нужен и на NVIDIA, и на VM (virtio-gpu/vmwgfx), поэтому включается всегда.
+    # Графический стек нужен и на NVIDIA, и на VM (virtio-gpu/vmwgfx).
+    # 32-битные библиотеки — только с extras (Steam/Wine), чтобы базовый
+    # профиль и VM не тянули лишний гигабайтный пласт.
     hardware.graphics = {
       enable = true;
-      enable32Bit = true;
+      enable32Bit = config.my.extras.enable;
     };
 
     # общие Wayland-переменные для Electron/Chromium/Firefox

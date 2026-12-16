@@ -20,7 +20,10 @@
   "editor.cursorBlinking": "expand",
   "editor.cursorStyle": "line",
   "editor.cursorWidth": 2,
-  "editor.cursorSmoothCaretAnimation": "on",
+  "editor.cursorSmoothCaretAnimation": "off",
+  "editor.smoothScrolling": false,
+  "workbench.list.smoothScrolling": false,
+  "terminal.integrated.smoothScrolling": false,
   "window.titleBarStyle": "native",
   "workbench.colorCustomizations": {
     "editorCursor.foreground": "#d5e0e7",

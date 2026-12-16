@@ -15,7 +15,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-16.2"
+INSTALLER_BUILD="2026-12-16.4"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -123,6 +123,26 @@ connect-timeout = 20
 stalled-download-timeout = 60
 download-attempts = 3"
 
+# Слабые машины и VM с малым объёмом RAM: локальные сборки (Noctalia, dicons)
+# по умолчанию запускаются во все ядра и могут уйти в OOM/своп. Ограничиваем
+# параллелизм, чтобы сборка просто шла дольше, а не падала.
+MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
+MEM_MB="${MEM_MB:-0}"
+BUILD_THROTTLE=""
+if [ "$MEM_MB" -gt 0 ] && [ "$MEM_MB" -lt 4096 ]; then
+  if [ "$MEM_MB" -lt 2048 ]; then
+    NIX_CONF="$NIX_CONF
+max-jobs = 1
+cores = 1"
+    BUILD_THROTTLE="RAM ${MEM_MB} MiB: building with 1 thread"
+  else
+    NIX_CONF="$NIX_CONF
+max-jobs = 1
+cores = 2"
+    BUILD_THROTTLE="RAM ${MEM_MB} MiB: building with 1 job / 2 threads"
+  fi
+fi
+
 # Сколько байт пришло по сети с момента старта шага: считаем дельту
 # /proc/net/dev (lo не в счёт). Дешевле, чем du по store, и работает
 # независимо от того, кто качает — nix или демон от root.
@@ -154,11 +174,11 @@ print_progress() {
   total_mb="$(expected_mb "$log")"
   progress=""
   if [ "${total_mb:-0}" -gt 0 ]; then
-    progress=" · $done_mb/$total_mb МБ"
+    progress=" · $done_mb/$total_mb MB"
   elif [ "$done_mb" -gt 0 ]; then
-    progress=" · $done_mb МБ"
+    progress=" · $done_mb MB"
   fi
-  status INFO "$label ($((el / 60))м $((el % 60))с$progress)" "${last:-WORKING}"
+  status INFO "$label ($((el / 60))m $((el % 60))s$progress)" "${last:-WORKING}"
 }
 
 # Длинный шаг: полный вывод пишем в лог, а раз в 5 секунд перерисовываем
@@ -202,9 +222,9 @@ run_step() {
   return 0
 }
 
-say INFO "Установка конфигурации (сборка $INSTALLER_BUILD)" "STARTED"
+say INFO "Installing configuration (build $INSTALLER_BUILD)" "STARTED"
 
-[ "$(id -u)" -ne 0 ] || die "Запустите как пользователь, не через sudo."
+[ "$(id -u)" -ne 0 ] || die "Run as a regular user, not via sudo."
 
 # --- самопроверка версии ------------------------------------------------------
 # Установщик узнаёт последний коммит ветки и, если локальная копия отличается,
@@ -246,14 +266,14 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
     done
     if [ "$got" -eq 1 ]; then
       if [ -f "$0" ] && cmp -s "$tmp_self" "$0"; then
-        say INFO "Версия установщика: $new_rev" "CONFIRMED"
+        say INFO "Installer version: $new_rev" "CONFIRMED"
         rm -f "$tmp_self"
       else
-        say ALERT "Новая ревизия: $new_rev" "RESTART"
+        say ALERT "New revision: $new_rev" "RESTART"
         INSTALLER_REV="$new_rev" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
       fi
     else
-      say WARN "Проверка обновлений недоступна" "CONTINUE"
+      say WARN "Update check unavailable" "CONTINUE"
       rm -f "$tmp_self"
     fi
   else
@@ -274,10 +294,10 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
       fi
     done
     if [ "$got" -eq 1 ] && [ -f "$0" ] && ! cmp -s "$tmp_self" "$0"; then
-      say ALERT "Найден свежий установщик" "RESTART"
+      say ALERT "Fresh installer found" "RESTART"
       INSTALLER_REV="branch-head" SKIP_SELF_UPDATE=1 exec bash "$tmp_self" "$@"
     elif [ "$got" -eq 1 ]; then
-      say INFO "Установщик актуален" "CONFIRMED"
+      say INFO "Installer is up to date" "CONFIRMED"
     fi
     rm -f "$tmp_self"
   fi
@@ -287,11 +307,11 @@ fi
 # ВСЕГДА качаем свежий архив: локальная копия в ~/nixos-config легко
 # оказывается старее репозитория и тянет старые ошибки.
 if [ -z "$SRC" ]; then
-  command -v curl >/dev/null || die "curl не найден"
-  command -v tar >/dev/null || die "tar не найден"
+  command -v curl >/dev/null || die "curl not found"
+  command -v tar >/dev/null || die "tar not found"
   SRC="$(mktemp -d)"
   SRC_TEMP=1
-  say INFO "Источник: $REPO@$BRANCH" "REMOTE"
+  say INFO "Source: $REPO@$BRANCH" "REMOTE"
   # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
   # файла, поэтому пробуем несколько путей к одному и тому же архиву.
   fetched=0
@@ -300,7 +320,7 @@ if [ -z "$SRC" ]; then
     "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
     "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
   do
-    say INFO "Загрузка $REPO@$BRANCH: $url"
+    say INFO "Downloading $REPO@$BRANCH: $url"
     if curl -fsSL --retry 2 --connect-timeout 15 --max-time 1800 \
          --speed-time 30 --speed-limit 1024 "$url" \
          | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
@@ -308,13 +328,13 @@ if [ -z "$SRC" ]; then
       break
     fi
   done
-  [ "$fetched" -eq 1 ] || die "Архив недоступен. Проверьте сеть или выполните: git clone https://github.com/$REPO \"\$DEST\""
+  [ "$fetched" -eq 1 ] || die "Archive unavailable. Check network or run: git clone https://github.com/$REPO \"\$DEST\""
 fi
 
-[ -f "$SRC/flake.nix" ] || die "flake.nix не найден в $SRC"
+[ -f "$SRC/flake.nix" ] || die "flake.nix not found in $SRC"
 
 if [ "$SRC" != "$DEST" ]; then
-  say INFO "Копирование конфигурации в $DEST" "CONFIRMED"
+  say INFO "Copying configuration to $DEST" "CONFIRMED"
   # flake.lock фиксирует точные ревизии/хэши входов. Без него nix каждый
   # раз резолвит ветки через api.github.com и упирается в 403 rate limit.
   # Переживает переустановку: сохраняем перед rm -rf и возвращаем после cp.
@@ -328,7 +348,7 @@ if [ "$SRC" != "$DEST" ]; then
   # Прошлый запуск мог оставить root-овые файлы: sudo nixos-rebuild пишет
   # flake.lock в каталог конфига. Тогда chmod/cp падают с EPERM.
   if [ -e "$DEST" ] && ! rm -rf "$DEST" 2>/dev/null; then
-    say ALERT "Старая копия содержит root-файлы" "SUDO CLEANUP"
+    say ALERT "Old copy contains root-owned files" "SUDO CLEANUP"
     sudo rm -rf "$DEST"
   fi
   mkdir -p "$DEST"
@@ -347,10 +367,10 @@ fi
 HW="$DEST/hosts/nixos/hardware-configuration.nix"
 
 if [ -f /etc/nixos/hardware-configuration.nix ]; then
-  say INFO "Копирование /etc/nixos/hardware-configuration.nix" "FOUND"
+  say INFO "Copying /etc/nixos/hardware-configuration.nix" "FOUND"
   install -m 0644 /etc/nixos/hardware-configuration.nix "$HW"
 else
-  say ALERT "/etc/nixos/hardware-configuration.nix не найден" "GENERATED"
+  say ALERT "/etc/nixos/hardware-configuration.nix not found" "GENERATED"
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
@@ -372,7 +392,7 @@ case "$NO_DATA" in
 esac
 
 if [ "$DATA_DISABLED" = 1 ]; then
-  say INFO "Автоподключение общего NTFS-раздела отключено (NO_DATA)" "SKIP"
+  say INFO "Shared NTFS automount disabled (NO_DATA)" "SKIP"
 else
   if [ -n "$DATA_DEVICE" ]; then
     if [ -b "$DATA_DEVICE" ]; then
@@ -386,11 +406,11 @@ else
           DATA_SIZE="${SIZE:-0}"
           ;;
         *)
-          say WARN "DATA_DEVICE=$DATA_DEVICE не NTFS (${FSTYPE:-?})" "IGNORED"
+          say WARN "DATA_DEVICE=$DATA_DEVICE is not NTFS (${FSTYPE:-?})" "IGNORED"
           ;;
       esac
     else
-      say WARN "DATA_DEVICE=$DATA_DEVICE не является блочным устройством" "IGNORED"
+      say WARN "DATA_DEVICE=$DATA_DEVICE is not a block device" "IGNORED"
     fi
   else
     # Берём самый большой NTFS-раздел. Разбор вывода lsblk через eval безопасен:
@@ -413,7 +433,7 @@ else
   if [ -n "$DATA_DEV" ] && [ -n "$DATA_UUID" ]; then
     DATA_GIB=$((DATA_SIZE / 1073741824))
     if grep -qF "$DATA_UUID" "$HW" 2>/dev/null || grep -qF "\"$DATA_MOUNT\"" "$HW" 2>/dev/null; then
-      say INFO "NTFS $DATA_DEV уже описан в hardware-configuration.nix" "SKIP"
+      say INFO "NTFS $DATA_DEV already defined in hardware-configuration.nix" "SKIP"
     else
       DATA_UID="$(id -u eblan 2>/dev/null || id -u)"
       DATA_GID="$(id -g eblan 2>/dev/null || id -g)"
@@ -436,12 +456,12 @@ else
   };
 }
 EOF
-      say OK "Общий NTFS $DATA_DEV (${DATA_GIB} ГиБ) → $DATA_MOUNT" "MOUNTED"
+      say OK "Shared NTFS $DATA_DEV (${DATA_GIB} GiB) -> $DATA_MOUNT" "MOUNTED"
     fi
   elif [ -n "$DATA_DEV" ]; then
-    say WARN "У NTFS $DATA_DEV нет UUID — пропускаю" "SKIP"
+    say WARN "NTFS $DATA_DEV has no UUID - skipping" "SKIP"
   else
-    say INFO "Общий NTFS-раздел >= 150 ГиБ не найден" "SKIP"
+    say INFO "No shared NTFS partition >= 150 GiB found" "SKIP"
   fi
 fi
 
@@ -467,7 +487,7 @@ if [ ! -d /sys/firmware/efi ]; then
     ROOT_DISK="$(lsblk -no PKNAME "$ROOT_SRC" 2>/dev/null | head -n1)"
   fi
   [ -n "$ROOT_DISK" ] || ROOT_DISK="sda"
-  say INFO "BIOS: GRUB на /dev/$ROOT_DISK" "CONFIGURED"
+  say INFO "BIOS: GRUB on /dev/$ROOT_DISK" "CONFIGURED"
   cat > "$BOOT" <<EOF
 { ... }:
 {
@@ -482,12 +502,12 @@ elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
   BOOT_SIZE_KB="$(df -Pk /boot 2>/dev/null | awk 'NR==2 {print $2}' || true)"
   WIN_NOTE=""
   if [ -d /boot/EFI/Microsoft/Boot ]; then
-    WIN_NOTE="; Windows Boot Manager на том же ESP — будет в меню systemd-boot"
+    WIN_NOTE="; Windows Boot Manager on the same ESP - will appear in systemd-boot menu"
   fi
   if [ -n "${BOOT_SIZE_KB:-}" ] && [ "$BOOT_SIZE_KB" -lt 524288 ]; then
-    say ALERT "ESP в /boot всего $((BOOT_SIZE_KB / 1024)) МиБ — ядрам NixOS может не хватить места" "USE /boot/efi"
-    say WARN "Для dual-boot надёжнее смонтировать Windows ESP в /boot/efi и перезапустить установщик (будет GRUB)" "RECOMMENDED"
-    say INFO "UEFI: ESP смонтирован в /boot, ставим systemd-boot (лимит 2 поколения)$WIN_NOTE" "CONFIGURED"
+    say ALERT "ESP at /boot is only $((BOOT_SIZE_KB / 1024)) MiB - NixOS kernels may not fit" "USE /boot/efi"
+    say WARN "For dual-boot, mount the Windows ESP at /boot/efi and rerun installer (GRUB will be used)" "RECOMMENDED"
+    say INFO "UEFI: ESP mounted at /boot, installing systemd-boot (2-generation limit)$WIN_NOTE" "CONFIGURED"
     cat > "$BOOT" <<'EOF'
 { lib, ... }:
 {
@@ -497,7 +517,7 @@ elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
 }
 EOF
   else
-    say INFO "UEFI: ESP смонтирован в /boot, ставим systemd-boot$WIN_NOTE" "CONFIGURED"
+    say INFO "UEFI: ESP mounted at /boot, installing systemd-boot$WIN_NOTE" "CONFIGURED"
     cat > "$BOOT" <<'EOF'
 { ... }:
 {
@@ -507,7 +527,7 @@ EOF
 EOF
   fi
 elif [ "$(findmnt -no FSTYPE /boot/efi 2>/dev/null || true)" = "vfat" ]; then
-  say INFO "UEFI: ESP в /boot/efi, ставим GRUB (Windows ищется os-prober)" "CONFIGURED"
+  say INFO "UEFI: ESP at /boot/efi, installing GRUB (Windows detected via os-prober)" "CONFIGURED"
   cat > "$BOOT" <<'EOF'
 { ... }:
 {
@@ -523,23 +543,23 @@ elif [ "$(findmnt -no FSTYPE /boot/efi 2>/dev/null || true)" = "vfat" ]; then
 }
 EOF
 else
-  die "UEFI: ESP (vfat) не смонтирован ни в /boot, ни в /boot/efi. Смонтируй Windows ESP в /boot/efi (не форматируя) и запусти установщик снова."
+  die "UEFI: ESP (vfat) is mounted at neither /boot nor /boot/efi. Mount the Windows ESP at /boot/efi (without formatting) and rerun the installer."
 fi
 
 # Если конфиг — git-клон, flake увидит только отслеживаемые файлы,
 # поэтому добавляем hardware-configuration.nix и правки в индекс.
 if [ -d "$DEST/.git" ]; then
-  say INFO "Индексирую изменения для flake" "CONFIRMED"
+  say INFO "Indexing changes for flake" "CONFIRMED"
   git -C "$DEST" add -A
 fi
 
-say INFO "Запрашиваю привилегии" "SUDO"
+say INFO "Requesting privileges" "SUDO"
 sudo -v
 
 # home-manager поколения — тоже GC-корни. Root-овый nix-collect-garbage их
 # не трогает, поэтому store не освобождается. Просрочиваем как пользователь.
 if command -v home-manager >/dev/null 2>&1; then
-  say INFO "Удаление поколений home-manager старше 7 дней" "GC"
+  say INFO "Deleting home-manager generations older than 7 days" "GC"
   home-manager expire-generations "-7 days" >/dev/null 2>&1 || true
 fi
 # nix-collect-garbage здесь НЕ вызываем: он удалит скачанные зависимости,
@@ -548,11 +568,11 @@ fi
 # GC перед сборкой НЕ запускаем: он удаляет скачанные из кэша зависимости,
 # и следующая попытка качает их заново. Чистим только поколения (без
 # nix store gc), а полный GC делаем после успешной сборки.
-say INFO "GC отложен до успешной сборки" "SKIP"
+say INFO "GC deferred until successful build" "SKIP"
 AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
 if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 2097152 ]; then
-  say ALERT "Критически мало места (~$((AVAIL_KB / 1024)) МиБ)" "NO GC BEFORE BUILD"
-  die "Освободи место вручную (например sudo nix-collect-garbage --delete-older-than 3d) и запусти снова; автоматический GC до успешной сборки отключён."
+  say ALERT "Critically low disk space (~$((AVAIL_KB / 1024)) MiB)" "NO GC BEFORE BUILD"
+  die "Free up space manually (e.g. sudo nix-collect-garbage --delete-older-than 3d) and rerun; automatic GC before a successful build is disabled."
 fi
 
 # /etc/nix/nix.conf на NixOS — symlink в read-only store, писать туда нельзя.
@@ -591,15 +611,15 @@ refresh_lock() {
   # Предыдущий sudo-вызов мог оставить flake.lock root-овым.
   sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
   input="$(stale_input || true)"
-  if [ -n "$input" ] && run_step "Обновление входа $input" \
+  if [ -n "$input" ] && run_step "Updating input $input" \
        env NIX_CONFIG="$NIX_CONF" nix flake update "$input" --flake "$DEST"; then
-    say OK "flake.lock обновлён: $input" "DONE"
+    say OK "flake.lock updated: $input" "DONE"
     return 0
   fi
-  say ALERT "Точечное обновление не удалось" "REFRESH ALL"
-  run_step "Обновление flake.lock" \
+  say ALERT "Targeted update failed" "REFRESH ALL"
+  run_step "Updating flake.lock" \
     env NIX_CONFIG="$NIX_CONF" nix flake update --flake "$DEST" || return 1
-  say OK "flake.lock обновлён" "DONE"
+  say OK "flake.lock updated" "DONE"
 }
 
 # Шаг nix + самолечение lock: упал на устаревшем narHash — обновляем только
@@ -631,29 +651,29 @@ step_with_lock_heal() {
 # Входы флейка лежат в store как fixed-output пути. `nix flake archive`
 # скачивает их все и проверяет narHash из lock: быстро (только архивы, без
 # сборки) и ловит устаревший lock ДО того, как потрачено время на сборку.
-say INFO "Загрузка входов флейка" "STARTED"
-if step_with_lock_heal "Загрузка входов флейка" \
+say INFO "Fetching flake inputs" "STARTED"
+if step_with_lock_heal "Fetching flake inputs" \
      env NIX_CONFIG="$NIX_CONF" nix flake archive "$DEST"; then
-  say OK "Входы флейка на месте" "DONE"
+  say OK "Flake inputs ready" "DONE"
 else
-  say WARN "Входы флейка загрузить не удалось" "CONTINUE"
+  say WARN "Failed to fetch flake inputs" "CONTINUE"
 fi
 
 # Отдельный шаг загрузки: подставляем всё, что есть в cache.nixos.org,
 # НЕ собирая локальные компоненты (max-jobs 0 = только substitution).
 # Ошибка ожидаема: локальные пакеты (perlin-wallpaper и т.п.) в кэше нет,
 # их соберём на шаге системы.
-say INFO "Предзагрузка зависимостей системы" "STARTED"
-if step_with_lock_heal --quiet-fail "Предзагрузка зависимостей системы" \
+say INFO "Prefetching system dependencies" "STARTED"
+if step_with_lock_heal --quiet-fail "Prefetching system dependencies" \
      env NIX_CONFIG="$NIX_CONF" \
      nix build --no-link --option max-jobs 0 \
      "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel"; then
-  say OK "Зависимости системы загружены из кэша" "DONE"
+  say OK "System dependencies fetched from cache" "DONE"
 else
-  say INFO "Осталось собрать только локальные компоненты" "EXPECTED"
+  say INFO "Only local components left to build" "EXPECTED"
 fi
 
-say INFO "Сборка и переключение системы (профиль: $HOST)" "STARTED"
+say INFO "Building and switching system (profile: $HOST)" "STARTED"
 # Долгие шаги выше могли истечь по sudo timestamp (по умолчанию 15 минут).
 sudo -v
 REBUILD_LOG="$(mktemp)"
@@ -669,7 +689,7 @@ rebuild_system() {
   (
     while :; do
       sleep 5
-      print_progress "Сборка системы" "$REBUILD_LOG" "$rx0" "$start"
+      print_progress "Building system" "$REBUILD_LOG" "$rx0" "$start"
     done
   ) &
   watcher=$!
@@ -694,20 +714,20 @@ if ! rebuild_system; then
   LAST_STEP_LOG="$REBUILD_LOG"
   if lock_is_stale; then
     refresh_lock
-    rebuild_system || die "nixos-rebuild завершился с ошибкой"
+    rebuild_system || die "nixos-rebuild failed"
   else
-    say WARN "Повтор с явными flakes-флагами" "RETRY"
-    rebuild_system || die "nixos-rebuild завершился с ошибкой"
+    say WARN "Retrying with explicit flake flags" "RETRY"
+    rebuild_system || die "nixos-rebuild failed"
   fi
 fi
-say OK "Система переключена" "SUCCESSFUL"
+say OK "System switched" "SUCCESSFUL"
 
 # Запоминаем выбор extras только после успешной сборки: при падении
 # следующий запуск останется на прежнем профиле.
 mkdir -p "$(dirname "$EXTRAS_STATE")"
 if [ "$EXTRAS" = 1 ]; then
   printf 'extras\n' >"$EXTRAS_STATE"
-  say OK "Необязательные приложения включены (Steam, Discord, PineconeMC, LuaTools, VSCord)" "ENABLED"
+  say OK "Optional apps enabled (Steam, Discord, PineconeMC, LuaTools, VSCord)" "ENABLED"
 else
   rm -f "$EXTRAS_STATE"
 fi
@@ -720,8 +740,8 @@ sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 for PI in "$HOME/.nix-profile/bin/pixel-icons" \
           "/etc/profiles/per-user/$(id -un)/bin/pixel-icons"; do
   if [ -x "$PI" ]; then
-    say INFO "Сборка пиксельных иконок" "STARTED"
-    run_step "Пиксельные иконки" "$PI" || true
+    say INFO "Building pixel icons" "STARTED"
+    run_step "Pixel icons" "$PI" || true
     break
   fi
 done
@@ -737,7 +757,7 @@ pkill -x mpvpaper 2>/dev/null || true
 NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
 NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v9"
 if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
-  say ALERT "Сброс настроек Noctalia" "BACKUP: $NOCTALIA_STATE.bak"
+  say ALERT "Resetting Noctalia settings" "BACKUP: $NOCTALIA_STATE.bak"
   mv "$NOCTALIA_STATE" "$NOCTALIA_STATE.bak"
   mkdir -p "$(dirname "$NOCTALIA_MARK")"
   touch "$NOCTALIA_MARK"
@@ -748,7 +768,7 @@ fi
 # обновлении, иначе углы снова становятся круглыми после похода в настройки.
 if [ -f "$NOCTALIA_STATE" ]; then
   if grep -Eq '^[[:space:]]*[a-z_]*radius[a-z_]*[[:space:]]*=[[:space:]]*([1-9]|[0-9]*\.0*[1-9])' "$NOCTALIA_STATE" 2>/dev/null; then
-    say INFO "Скругления Noctalia обнулены" "DONE"
+    say INFO "Noctalia corner radii zeroed" "DONE"
     sed -i -E 's/^([[:space:]]*[a-z_]*radius[a-z_]*[[:space:]]*=)[[:space:]]*[0-9.]+/\1 0.0/' "$NOCTALIA_STATE" 2>/dev/null || true
   fi
   # Панель/шрифт из GUI тоже перекрывают config.toml. Удаляем только ключи,
@@ -760,7 +780,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   # задаётся конфигом, поэтому выкидываем его секции из state (остальные
   # настройки пользователя не трогаем).
   if grep -Eq '^\[widget\.launcher(\]|\.)' "$NOCTALIA_STATE" 2>/dev/null; then
-    say INFO "Удаление старой кнопки «Пуск» из состояния Noctalia" "DONE"
+    say INFO "Removing old Start button from Noctalia state" "DONE"
     awk '
       /^\[/ { skip = ($0 ~ /^\[widget\.launcher(\]|\.)/) }
       !skip { print }
@@ -772,7 +792,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   # Док слева отключён: вычищаем его секции из state, иначе старые
   # GUI-настройки могут снова включить его поверх config.toml.
   if grep -Eq '^\[dock(\]|\.)' "$NOCTALIA_STATE" 2>/dev/null; then
-    say INFO "Удаление настроек дока из состояния Noctalia" "DONE"
+    say INFO "Removing dock settings from Noctalia state" "DONE"
     awk '
       /^\[/ { skip = ($0 ~ /^\[dock(\]|\.)/) }
       !skip { print }
@@ -805,7 +825,7 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
 
   if command -v systemctl >/dev/null 2>&1 \
      && systemctl --user cat noctalia.service >/dev/null 2>&1; then
-    say INFO "Перезапуск Noctalia (systemd)" "RESTART"
+    say INFO "Restarting Noctalia (systemd)" "RESTART"
     systemctl --user stop noctalia.service >/dev/null 2>&1 || true
     pkill -x noctalia 2>/dev/null || true
     pkill -f '/bin/noctalia' 2>/dev/null || true
@@ -817,7 +837,7 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     systemctl --user start noctalia.service >/dev/null 2>&1 || true
   elif command -v noctalia >/dev/null 2>&1 \
        && { pgrep -x noctalia >/dev/null 2>&1 || pgrep -f '/bin/noctalia' >/dev/null 2>&1; }; then
-    say INFO "Перезапуск Noctalia" "RESTART"
+    say INFO "Restarting Noctalia" "RESTART"
     pkill -x noctalia 2>/dev/null || true
     pkill -f '/bin/noctalia' 2>/dev/null || true
     for _ in 1 2 3 4 5; do
@@ -829,7 +849,7 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
 
   if command -v systemctl >/dev/null 2>&1 \
      && systemctl --user cat dicons.service >/dev/null 2>&1; then
-    say INFO "Перезапуск dicons (systemd)" "RESTART"
+    say INFO "Restarting dicons (systemd)" "RESTART"
     systemctl --user stop dicons.service >/dev/null 2>&1 || true
     pkill -x dicons 2>/dev/null || true
     pkill -f '/bin/dicons' 2>/dev/null || true
@@ -841,7 +861,7 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     systemctl --user start dicons.service >/dev/null 2>&1 || true
   elif command -v dicons >/dev/null 2>&1 \
        && ! { pgrep -x dicons >/dev/null 2>&1 || pgrep -f '/bin/dicons' >/dev/null 2>&1; }; then
-    say INFO "Запуск dicons" "START"
+    say INFO "Starting dicons" "START"
     setsid dicons >/dev/null 2>&1 < /dev/null &
   fi
 fi
@@ -849,28 +869,62 @@ fi
 # Старый кастомный desktop-icons удалён: если процесс ещё висит с прошлой
 # сессии, гасим его, чтобы он не перекрывал окна до перезахода.
 if pgrep -x desktop-icons >/dev/null 2>&1; then
-  say INFO "Остановка старого desktop-icons" "STOP"
+  say INFO "Stopping old desktop-icons" "STOP"
   pkill -x desktop-icons 2>/dev/null || true
 fi
 
 # После успешной сборки чистим старые поколения и неиспользуемые копии
 # конфигурации в store: на 20 ГБ они копятся быстрее всего.
 if command -v home-manager >/dev/null 2>&1; then
-  say INFO "Удаление старых поколений home-manager" "GC"
+  say INFO "Deleting old home-manager generations" "GC"
   home-manager expire-generations "-3 days" >/dev/null 2>&1 || true
 fi
-say INFO "Удаление старых поколений NixOS" "GC"
+say INFO "Deleting old NixOS generations" "GC"
 sudo nix-collect-garbage --delete-older-than 3d >/dev/null 2>&1 || true
 AVAIL_KB="$(df -Pk /nix/store 2>/dev/null | awk 'NR==2 {print $4}' || true)"
 if [ -n "${AVAIL_KB:-}" ] && [ "$AVAIL_KB" -lt 6291456 ]; then
-  say ALERT "Мало места после сборки" "FULL GC"
+  say ALERT "Low disk space after build" "FULL GC"
   sudo nix-collect-garbage -d >/dev/null 2>&1 || true
   sudo nix store gc >/dev/null 2>&1 || true
 fi
 
-say OK "Установка завершена: $DEST" "SUCCESSFUL"
-say INFO "Перезагрузка не требуется" "DONE"
-say INFO "После смены ядра, загрузчика или переменных сессии нужен relogin или reboot" "OPTIONAL"
+say OK "Installation complete: $DEST" "SUCCESSFUL"
+if [ -n "${BUILD_THROTTLE:-}" ]; then
+  say INFO "$BUILD_THROTTLE" "DONE"
+fi
 if [ "$EXTRAS" = 1 ]; then
-  say INFO "Steam: запусти один раз, затем поставь LuaTools командой luatools-moon-setup" "OPTIONAL"
+  say INFO "Steam: launch once, then install LuaTools with luatools-moon-setup" "OPTIONAL"
+fi
+
+# Финал: даём выбрать перезагрузку, relogin или ничего не делать. В
+# неинтерактивном запуске (pipe/CI) ничего не трогаем.
+if [ -t 0 ] && [ -t 1 ]; then
+  while :; do
+    printf '\n'
+    say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
+    printf '  Choice [1/2/3]: '
+    IFS= read -r action || action=3
+    action="${action:-3}"
+    case "$action" in
+      1|r|R|reboot|REBOOT)
+        say OK "Rebooting system" "REBOOT"
+        sudo systemctl reboot
+        exit 0
+        ;;
+      2|l|L|relogin|RELOGIN|logout)
+        say OK "Logging out (relogin)" "RELOGIN"
+        loginctl terminate-user "$(id -un)"
+        exit 0
+        ;;
+      3|n|N|none|NONE|"")
+        say OK "Skipped reboot and relogin" "SKIPPED"
+        exit 0
+        ;;
+      *)
+        say WARN "Unknown choice: $action" "RETRY"
+        ;;
+    esac
+  done
+else
+  say INFO "Relogin or reboot may be required after kernel, bootloader, or session variable changes" "OPTIONAL"
 fi

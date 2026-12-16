@@ -11,6 +11,10 @@ let
   luatoolsMoon = pkgs.callPackage ../pkgs/luatools-moon.nix { };
 in
 {
+  # Маркер для базовых модулей: 32-битные библиотеки (Mesa/ALSA) нужны только
+  # с extras, без них образ/загрузка заметно легче.
+  my.extras.enable = true;
+
   # Steam сам включает 32-битную графику и steam-hardware.
   programs.steam.enable = true;
 

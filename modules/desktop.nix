@@ -21,7 +21,8 @@
   services.pipewire = {
     enable = true;
     alsa.enable = true;
-    alsa.support32Bit = true;
+    # 32-битный ALSA-плагин нужен только 32-битным приложениям (Steam/Wine из extras).
+    alsa.support32Bit = config.my.extras.enable;
     pulse.enable = true;
   };
 

@@ -785,8 +785,22 @@ function writeThemeIndex(dir, contexts) {
       lines.push(`[${s}x${s}/${c}]`, `Size=${s}`, `Context=${title}`, "Type=Fixed", "");
     }
   }
-  fs.writeFileSync(path.join(dir, "index.theme"), lines.join("\n"));
-  fs.writeFileSync(path.join(dir, ".version"), VERSION + "\n");
+  const indexPath = path.join(dir, "index.theme");
+  const content = lines.join("\n");
+  let prev = null;
+  try {
+    prev = fs.readFileSync(indexPath, "utf8");
+  } catch {}
+  let changed = false;
+  if (prev !== content) {
+    fs.writeFileSync(indexPath, content);
+    changed = true;
+  }
+  if (loadVersion(dir) !== VERSION) {
+    fs.writeFileSync(path.join(dir, ".version"), VERSION + "\n");
+    changed = true;
+  }
+  return changed;
 }
 
 function updateCache(dir) {
@@ -814,6 +828,7 @@ function main() {
   const contexts = new Set();
   let made = 0;
   let failed = 0;
+  let changed = full;
   for (const src of sources) {
     contexts.add(src.ctx);
     const outs = SIZES.map((s) => path.join(target, `${s}x${s}`, src.ctx, `${src.name}.png`));
@@ -838,7 +853,8 @@ function main() {
     }
   }
 
-  writeThemeIndex(target, contexts);
+  if (writeThemeIndex(target, contexts)) changed = true;
+  if (made > 0) changed = true;
 
   if (full) {
     const old = path.join(iconsRoot, "Pixel.old");
@@ -848,7 +864,9 @@ function main() {
     fs.rmSync(old, { recursive: true, force: true });
   }
 
-  updateCache(dst);
+  // Пересобираем кэш GTK и gsettings только если что-то реально изменилось:
+  // иначе каждый rebuild впустую гоняет gtk-update-icon-cache по тысячам иконок.
+  if (changed) updateCache(dst);
   console.log(`pixel-icons: gotovo, novyh faylov: ${made}, propushcheno: ${failed} -> ${dst}`);
 }
 
