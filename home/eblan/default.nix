@@ -35,6 +35,9 @@ let
     exec ${pkgs.nodejs}/bin/node ${./perlin-wallpaper.js} "$@"
   '';
 
+  # Готовый рабочий стол с иконками ~/Desktop (Geronymos/desktop-icons).
+  desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
+
   # Win98: никаких скруглений в GTK-приложениях. libadwaita (GTK4) игнорирует
   # gtk-theme-name и рисует свои круглые окна/попапы, поэтому обнуляем radius
   # в user-CSS поверх темы и импортируем Win98Dark в GTK4 явно (см. gtk.gtk4.theme).
@@ -113,6 +116,7 @@ in
     adwaita-icon-theme
     pixelIcons
     perlinWallpaper
+    desktopIcons
     brightnessctl
     playerctl
     # Файловый менеджер в стиле Проводника 98 и просмотрщики для рабочего стола.

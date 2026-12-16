@@ -60,6 +60,8 @@
     spawn-sh-at-startup "pixel-icons >/dev/null 2>&1"
     // Noctalia: бар, лаунчер, уведомления, локскрин, обои
     spawn-at-startup "noctalia"
+    // Рабочий стол с иконками ~/Desktop (dicons, слой BOTTOM — над обоями и под окнами).
+    spawn-at-startup "dicons"
     // Анимированные обои (Perlin noise + mpvpaper) отключены. Генератор
     // остался доступен: perlin-wallpaper --force, видео в
     // ~/.local/share/wallpapers/perlin.mp4. Включить — вернуть spawn ниже.

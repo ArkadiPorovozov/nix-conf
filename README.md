@@ -21,6 +21,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk, PCManFM |
 | `home/eblan/niri.nix` | конфиг Niri + автозапуск Noctalia |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
+| `pkgs/dicons.nix` | упаковка готового рабочего стола с иконками (dicons) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
 ## 1. Подготовка репозитория
@@ -115,8 +116,9 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,
   кнопки окон, часы/трей; кнопки «Пуск» нет, лаунчер открывается по `Mod + D`).
-* Рабочего стола с иконками нет: `~/Desktop` открывается через PCManFM
-  (`Mod + E`), иконки на столе не рисуются.
+* Рабочий стол с иконками есть: содержимое `~/Desktop` рисует готовый `dicons`
+  (Geronymos/desktop-icons) на слое BOTTOM — над обоями и под окнами.
+  `~/Desktop` по-прежнему открывается через PCManFM (`Mod + E`).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty,
   `Mod + E` — проводник PCManFM.
 
@@ -147,9 +149,19 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 (`pcmanfm`, Firefox, VSCodium, kitty, Spotify): порядок меняется
 перетаскиванием и сохраняется. Отдельного дока слева нет.
 
-Рабочего стола с иконками нет: он конфликтовал с раскладкой Niri и мешал
-окнам, поэтому удалён из конфига совсем. Нижний таскбар, ярлыки и обои
-работают как обычно, `~/Desktop` открывается через PCManFM.
+Рабочий стол с иконками возвращён готовым приложением `dicons`
+(`pkgs/dicons.nix`, [Geronymos/desktop-icons](https://github.com/Geronymos/desktop-icons)):
+GTK3 + gtk-layer-shell, слой BOTTOM — над обоями Noctalia и под окнами, поэтому
+раскладке Niri он не мешает. Показывает файлы из `~/Desktop` (XDG user dir),
+сам обновляет список при добавлении/удалении, поддерживает несколько мониторов,
+запуск двойным кликом и drag-and-drop с рабочего стола и на него. Своего кода
+нет — только упаковка upstream-исходника. Отключить: убрать `desktopIcons` из
+`home.packages` в `home/eblan/default.nix` и `spawn-at-startup "dicons"` в
+`home/eblan/niri.nix`.
+
+Ограничения upstream: иконки в автоматической сетке (без свободного
+позиционирования и запоминания мест), нет миниатюр и контекстного меню,
+перетаскивание иконок внутри самого стола может падать (issue #10).
 
 Spotify идёт со Spicetify-темой `Win98`: верхняя полоса серая (не синяя),
 всё квадратное, палитра ч/б/серый/красный. Размер окна: `Mod+F` — полный
