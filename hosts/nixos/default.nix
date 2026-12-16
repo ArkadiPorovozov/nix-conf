@@ -5,16 +5,11 @@
   ...
 }:
 {
-  options.my.extras.enable = lib.mkOption {
-    type = lib.types.bool;
-    default = false;
-    description = "Включены необязательные приложения (профиль *-extras).";
-  };
-
   imports = [
     ./hardware-configuration.nix
     ./boot.nix
     ./data.nix
+    ../../modules/profile.nix
     ../../modules/nvidia.nix
     ../../modules/desktop.nix
     ../../modules/noctalia.nix

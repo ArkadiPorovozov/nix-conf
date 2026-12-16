@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+
 # Установка/обновление этого конфига на уже установленной NixOS.
 # Запускать обычным пользователем. Использование:
 #   bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
@@ -15,7 +15,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-16.4"
+INSTALLER_BUILD="2026-12-16.5"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
