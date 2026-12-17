@@ -7,7 +7,7 @@
     git
     curl
     wget
-    kitty
+    foot
     btop
     fastfetch
     wl-clipboard

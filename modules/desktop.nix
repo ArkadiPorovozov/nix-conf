@@ -114,7 +114,7 @@
   programs.nix-ld.enable = true;
 
   # Noctalia открывает терминальные .desktop-файлы через $TERMINAL
-  environment.sessionVariables.TERMINAL = "kitty";
+  environment.sessionVariables.TERMINAL = "foot";
   # Electron/Chromium (VSCodium, Spotify) — через XWayland: на нативном
   # Wayland они рисуют свои скругления и синие CSD-рамки, а на X11 окно
   # прямоугольное и берёт GTK-тему (Win98Dark, без радиусов).

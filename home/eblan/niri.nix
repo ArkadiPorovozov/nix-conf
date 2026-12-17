@@ -98,7 +98,7 @@
     binds {
         Mod+Shift+Slash { show-hotkey-overlay; }
 
-        Mod+Return { spawn "kitty"; }
+        Mod+Return { spawn "foot"; }
         // Проводник, как Win+E в Windows.
         Mod+E { spawn "pcmanfm"; }
         Mod+Q repeat=false { close-window; }

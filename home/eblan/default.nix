@@ -128,7 +128,7 @@ in
   home.sessionVariables = {
     EDITOR = "nano";
     BROWSER = "firefox";
-    TERMINAL = "kitty";
+    TERMINAL = "foot";
   };
 
   # --- git ------------------------------------------------------------------
@@ -174,41 +174,159 @@ in
 
   programs.starship.enable = true;
 
-  # --- терминал -------------------------------------------------------------
-  programs.kitty = {
+  # --- терминал: foot -------------------------------------------------------
+  # Лёгкий Wayland-нативный терминал без GPU/OpenGL: идеально для VM и
+  # слабого железа (kitty тянул Python + OpenGL). Настраивается целиком здесь.
+  programs.foot = {
     enable = true;
     settings = {
-      font_family = "Monocraft";
-      font_size = 14;
-      background_opacity = "1.0";
-      window_padding_width = 6;
-      confirm_os_window_close = 0;
-      enable_audio_bell = "no";
-      cursor_shape = "block";
-      tab_bar_style = "separator";
-      tab_bar_edge = "top";
-      # только чёрный / серый / белый / красный (без синего)
-      foreground = "#ffffff";
-      background = "#000000";
-      selection_foreground = "#000000";
-      selection_background = "#ffffff";
-      cursor = "#ffffff";
-      color0 = "#000000";
-      color8 = "#555555";
-      color1 = "#aa0000";
-      color9 = "#ff5555";
-      color2 = "#c0c0c0";
-      color10 = "#ffffff";
-      color3 = "#ffffff";
-      color11 = "#ffffff";
-      color4 = "#c0c0c0";
-      color12 = "#ffffff";
-      color5 = "#aa0000";
-      color13 = "#ff5555";
-      color6 = "#c0c0c0";
-      color14 = "#ffffff";
-      color7 = "#ffffff";
-      color15 = "#ffffff";
+      main = {
+        font = "Monocraft:size=12";
+        dpi-aware = "no";
+        pad = "8x8";
+        initial-color-theme = "dark";
+        # Выделение сразу копирует в системный буфер (как в Windows).
+        selection-target = "clipboard";
+        resize-delay-ms = "50";
+        # Один поток рендера: меньше памяти и нагрузки на слабом CPU.
+        workers = "1";
+        # Не осветлять жирный текст — сохраняем палитру Win98Dark.
+        bold-text-in-bright = "no";
+      };
+
+      scrollback = {
+        lines = "4000";
+        multiplier = "3.0";
+      };
+
+      cursor = {
+        style = "block";
+        blink = "no";
+        unfocused-style = "hollow";
+      };
+
+      mouse = {
+        hide-when-typing = "yes";
+        alternate-scroll-mode = "yes";
+      };
+
+      bell = {
+        system = "no";
+        urgent = "yes";
+        notify = "no";
+        visual = "no";
+      };
+
+      security = {
+        # OSC52 — копирование в буфер даже изнутри SSH/OpenCode.
+        osc52 = "enabled";
+      };
+
+      # Win98Dark: только чёрный / серый / белый / красный (без синего).
+      colors-dark = {
+        alpha = "1.0";
+        background = "000000";
+        foreground = "ffffff";
+        cursor = "000000 ffffff";
+        selection-foreground = "000000";
+        selection-background = "ffffff";
+        regular0 = "000000";
+        regular1 = "aa0000";
+        regular2 = "c0c0c0";
+        regular3 = "ffffff";
+        regular4 = "c0c0c0";
+        regular5 = "aa0000";
+        regular6 = "c0c0c0";
+        regular7 = "ffffff";
+        bright0 = "555555";
+        bright1 = "ff5555";
+        bright2 = "ffffff";
+        bright3 = "ffffff";
+        bright4 = "ffffff";
+        bright5 = "ff5555";
+        bright6 = "ffffff";
+        bright7 = "ffffff";
+        scrollback-indicator = "000000 c0c0c0";
+        search-box-no-match = "ffffff aa0000";
+        search-box-match = "000000 ffffff";
+        urls = "c0c0c0";
+        flash = "242424";
+        flash-alpha = "0.5";
+      };
+
+      # Классическая светлая палитра Win98 — переключается Ctrl+Shift+T.
+      colors-light = {
+        alpha = "1.0";
+        background = "ffffff";
+        foreground = "000000";
+        cursor = "ffffff 000000";
+        selection-foreground = "ffffff";
+        selection-background = "000080";
+        regular0 = "000000";
+        regular1 = "800000";
+        regular2 = "008000";
+        regular3 = "808000";
+        regular4 = "000080";
+        regular5 = "800080";
+        regular6 = "008080";
+        regular7 = "c0c0c0";
+        bright0 = "808080";
+        bright1 = "ff0000";
+        bright2 = "00ff00";
+        bright3 = "ffff00";
+        bright4 = "0000ff";
+        bright5 = "ff00ff";
+        bright6 = "00ffff";
+        bright7 = "ffffff";
+        scrollback-indicator = "ffffff 000080";
+        search-box-no-match = "ffffff aa0000";
+        search-box-match = "000000 ffff00";
+        urls = "000080";
+        flash = "c0c0c0";
+        flash-alpha = "0.5";
+      };
+
+      # Рамка/заголовок в стиле GTK-темы Win98Dark: тёмно-серый, квадратный,
+      # светлый крестик только у close (AARRGGBB).
+      csd = {
+        preferred = "client";
+        size = "26";
+        font = "Monocraft";
+        color = "ff242424";
+        button-width = "20";
+        button-color = "ffffffff";
+        button-minimize-color = "ff1a1a1a";
+        button-maximize-color = "ff1a1a1a";
+        button-close-color = "ff7a0d0d";
+        border-width = "1";
+        border-color = "ff3a3a3a";
+        hide-when-maximized = "no";
+        double-click-to-maximize = "yes";
+      };
+
+      key-bindings = {
+        clipboard-copy = "Control+Shift+c XF86Copy";
+        clipboard-paste = "Control+Shift+v XF86Paste";
+        primary-paste = "Shift+Insert";
+        search-start = "Control+Shift+r";
+        font-increase = "Control+plus Control+equal Control+KP_Add";
+        font-decrease = "Control+minus Control+KP_Subtract";
+        font-reset = "Control+0 Control+KP_0";
+        spawn-terminal = "Control+Shift+n";
+        fullscreen = "F11";
+        color-theme-toggle = "Control+Shift+t";
+        quit = "Control+Shift+q";
+        show-urls-launch = "Control+Shift+o";
+      };
+
+      mouse-bindings = {
+        selection-override-modifiers = "Shift";
+        primary-paste = "BTN_MIDDLE";
+        scrollback-up-mouse = "BTN_WHEEL_BACK";
+        scrollback-down-mouse = "BTN_WHEEL_FORWARD";
+        font-increase = "Control+BTN_WHEEL_BACK";
+        font-decrease = "Control+BTN_WHEEL_FORWARD";
+      };
     };
   };
 
@@ -360,7 +478,7 @@ in
     # Кнопки окон: только иконки, название всплывает при наводке.
     # Закреплённые ярлыки — в нижнем таскбаре (Win98), отдельный док не нужен.
     [widget.taskbar]
-    pinned = ["pcmanfm", "firefox", "codium", "kitty", "spotify"]
+    pinned = ["pcmanfm", "firefox", "codium", "foot", "spotify"]
     show_window_title = false
     item_spacing = 14
     # 1.0 — без дробного масштабирования: иконки не мылятся, тема уже

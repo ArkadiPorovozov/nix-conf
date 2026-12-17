@@ -19,7 +19,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, kitty, bash, starship, gtk, PCManFM |
+| `home/eblan/default.nix` | home-manager: git, foot, bash, starship, gtk, PCManFM |
 | `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons — systemd user services) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 |
 | `pkgs/dicons.nix` | упаковка готового рабочего стола с иконками (dicons) |
@@ -193,7 +193,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
   (Geronymos/desktop-icons) на слое BOTTOM — над обоями и под окнами.
   `~/Desktop` по-прежнему открывается через PCManFM (`Mod + E`).
 * Общий с Windows том D: смонтирован в `/mnt/d` (если найден при установке).
-* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — kitty,
+* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — foot,
   `Mod + E` — проводник PCManFM.
 
 Тема: Win98 на тёмно-сером (`themes/win98-dark`) — окна почти чёрные, без
@@ -220,8 +220,15 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 Панель Noctalia снизу, толщиной 48 px,
 радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — только по `Mod + D`
 (центр управления — `Mod + S`). В нижнем таскбаре закреплены ярлыки
-(`pcmanfm`, Firefox, VSCodium, kitty, Spotify): порядок меняется
+(`pcmanfm`, Firefox, VSCodium, foot, Spotify): порядок меняется
 перетаскиванием и сохраняется. Отдельного дока слева нет.
+
+Терминал — **foot** (Wayland-нативный, без OpenGL/GPU, один поток рендера):
+лёгкий на VM, запускается по `Mod + Return` и с иконки в таскбаре. Оформлен
+под Win98Dark: Monocraft, квадратная рамка/заголовок, тёмная палитра
+(чёрный/серый/белый/красный), непрозрачный фон. `Ctrl+Shift+T` переключает
+тёмную и классическую светлую палитру Win98. Настройки — в
+`home/eblan/default.nix` (`programs.foot.settings`).
 
 Рабочий стол с иконками возвращён готовым приложением `dicons`
 (`pkgs/dicons.nix`, [Geronymos/desktop-icons](https://github.com/Geronymos/desktop-icons)):
@@ -260,7 +267,7 @@ Spotify идёт со Spicetify-темой `Win98`: верхняя полоса 
 `Mod+Shift+колесо` — ширина окна ±5%.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
-`programs.throne`), OpenCode (AI-агент в терминале), PCManFM, mousepad, imv,
+`programs.throne`), OpenCode (AI-агент в терминале), foot, PCManFM, mousepad, imv,
 nodejs/npm, lua 5.4, JDK, python3.
 
 Тема VSCodium теперь своя: `Win98 X` — это палитра расширения Xscriptor `X`,
@@ -391,6 +398,22 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + колесо / тачпад вверх-вниз` | то же, вкладки |
 | `Mod + Shift + E` | выйти из Niri |
 | `Alt + Shift` | переключение ru/en |
+
+Внутри терминала foot:
+
+| Клавиши | Действие |
+|---|---|
+| `Ctrl + Shift + C` / `Ctrl + Shift + V` | копировать / вставить |
+| `Ctrl + Shift + T` | тёмная ↔ светлая палитра Win98 |
+| `Ctrl + Shift + R` | поиск по истории |
+| `Ctrl + Shift + O` | открыть URL под курсором |
+| `Ctrl + Shift + N` | новое окно терминала |
+| `Ctrl + Shift + Q` | закрыть окно терминала |
+| `F11` | fullscreen |
+| `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` | размер шрифта / сброс |
+| `Ctrl + колесо` | размер шрифта |
+| `Shift + PageUp / PageDown` | прокрутка истории (4000 строк) |
+| выделение мышью | сразу копирует в системный буфер |
 
 ## 5. Обновление конфига
 
