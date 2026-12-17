@@ -1,16 +1,20 @@
 /* Win98Dark для GTK4: тёмно-серое окно без сплошной белой рамки,
    внутри пунктир белых точек. Синий не используется. */
 
-@define-color bg     #101010;
-@define-color bg2    #1a1a1a;
-@define-color bg3    #242424;
-@define-color fg     #ffffff;
-@define-color dim    #a0a0a0;
-@define-color line   #ffffff;
-@define-color blight #3a3a3a;
-@define-color bdark  #000000;
-@define-color red    #aa0000;
-@define-color red2   #ff5555;
+@define-color bg     {{bg}};
+@define-color bg2    {{bg2}};
+@define-color bg3    {{bg3}};
+@define-color fg     {{fg}};
+@define-color dim    {{dim}};
+@define-color line   {{line}};
+@define-color blight {{blight}};
+@define-color bdark  {{bdark}};
+@define-color red    {{red}};
+@define-color red2   {{red2}};
+@define-color close  {{close}};
+@define-color close_border {{closeBorder}};
+@define-color close_hover  {{closeHover}};
+@define-color close_fg     {{closeFg}};
 
 * {
   border-radius: 0;
@@ -30,7 +34,7 @@ decoration {
 
 headerbar,
 .titlebar {
-  min-height: 24px;
+  min-height: {{headerbarMinHeight}}px;
   padding: 2px 4px;
   background-image: none;
   background-color: @bg3;
@@ -54,8 +58,8 @@ headerbar:backdrop .title {
 
 headerbar button.titlebutton,
 windowcontrols button {
-  min-width: 14px;
-  min-height: 14px;
+  min-width: {{titleButtonSize}}px;
+  min-height: {{titleButtonSize}}px;
   padding: 0;
   margin: 1px 2px;
   -gtk-icon-size: 12px;
@@ -74,16 +78,16 @@ windowcontrols button:hover {
 /* Красный крестик: тёмный, без фаски — не бросается в глаза. */
 headerbar button.titlebutton.close,
 windowcontrols button.close {
-  background-color: #7a0d0d;
-  border-color: #8f1a1a;
-  color: #e8d0d0;
+  background-color: @close;
+  border-color: @close_border;
+  color: @close_fg;
   box-shadow: none;
 }
 
 headerbar button.titlebutton.close:hover,
 windowcontrols button.close:hover {
-  background-color: #9a1010;
-  color: #ffffff;
+  background-color: @close_hover;
+  color: @fg;
 }
 
 button {

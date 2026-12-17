@@ -4,6 +4,10 @@
   lib,
   ...
 }:
+let
+  # Единый стандарт окна: цвета индикаторов вкладок и квадратные окна.
+  std = import ../../themes/win98-standard.nix;
+in
 {
   xdg.configFile."niri/config.kdl".text = ''
     // Конфиг Niri. Полная документация:
@@ -50,9 +54,12 @@
             off
         }
 
-        // Win98: квадратные индикаторы вкладок (по умолчанию radius 8).
+        // Win98: квадратные индикаторы вкладок в цветах стандарта окна.
         tab-indicator {
             corner-radius 0
+            active-color "${std.colors.fg}"
+            inactive-color "${std.colors.mid}"
+            urgent-color "${std.colors.red2}"
         }
     }
 
@@ -81,6 +88,16 @@
     screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 
     // Оставляем CSD — GTK-приложения рисуют заголовки, их красит тема Win98Dark
+
+    // Единый стандарт окна (themes/win98-standard.nix): все окна и попапы
+    // квадратные, без скруглённых углов, даже если клиент просит радиус.
+    window-rule {
+        geometry-corner-radius 0
+        clip-to-geometry true
+        popups {
+            geometry-corner-radius 0
+        }
+    }
 
     // Окно настроек Noctalia — плавающее, а не колонкой
     window-rule {

@@ -16,7 +16,12 @@
 .main-entityHeader-backgroundColor,
 .main-entityHeader-gradient,
 .main-actionBarBackground-background,
-.playlist-playlist-actionBarBackground-background,
+.playlist-playlist-actionBarBackground-background {
+  background-color: #242424 !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
 .main-nowPlayingBar-container {
   background-color: #101010 !important;
   background-image: none !important;

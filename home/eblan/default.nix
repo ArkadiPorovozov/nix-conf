@@ -5,10 +5,32 @@
   ...
 }:
 let
-  # Тёмная Win98-тема лежит в ./themes/win98-dark и кладётся в share/themes.
+  # Единый стандарт окна (цвета, высота заголовка, шрифт). Из него собираются
+  # GTK-тема, Firefox, foot и Niri — см. themes/win98-standard.nix.
+  std = import ../../themes/win98-standard.nix;
+
+  # Подстановка {{токенов}} в CSS-шаблоны.
+  renderCss =
+    text:
+    lib.replaceStrings (
+      map (k: "{{${k}}}") (builtins.attrNames std.tokens)
+    ) (map (k: toString std.tokens.${k}) (builtins.attrNames std.tokens)) text;
+
+  # Цвет для foot: без '#' и с альфой ff (AARRGGBB).
+  footHex = color: lib.removePrefix "#" color;
+  footColor = color: "ff" + footHex color;
+
+  # Тёмная Win98-тема: CSS-шаблоны из ./themes/win98-dark собираются
+  # со значениями стандарта и кладутся в share/themes/Win98Dark.
   win98Dark = pkgs.runCommand "win98-dark-theme" { } ''
-    mkdir -p $out/share/themes
-    cp -r ${../../themes/win98-dark} $out/share/themes/Win98Dark
+    mkdir -p $out/share/themes/Win98Dark/gtk-3.0 $out/share/themes/Win98Dark/gtk-4.0
+    cp ${../../themes/win98-dark/index.theme} $out/share/themes/Win98Dark/index.theme
+    cat >"$out/share/themes/Win98Dark/gtk-3.0/gtk.css" <<'WIN98_GTK3_CSS'
+    ${renderCss (builtins.readFile ../../themes/win98-dark/gtk-3.0/gtk.css)}
+    WIN98_GTK3_CSS
+    cat >"$out/share/themes/Win98Dark/gtk-4.0/gtk.css" <<'WIN98_GTK4_CSS'
+    ${renderCss (builtins.readFile ../../themes/win98-dark/gtk-4.0/gtk.css)}
+    WIN98_GTK4_CSS
   '';
 
   # Пиксельные курсоры из Chicago95 (в самом пакете они не ставятся).
@@ -38,34 +60,111 @@ let
   # Готовый рабочий стол с иконками ~/Desktop (Geronymos/desktop-icons).
   desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
 
-  # Win98: никаких скруглений в GTK-приложениях. libadwaita (GTK4) игнорирует
-  # gtk-theme-name и рисует свои круглые окна/попапы, поэтому обнуляем radius
-  # в user-CSS поверх темы и импортируем Win98Dark в GTK4 явно (см. gtk.gtk4.theme).
-  win98SquareCss = ''
-    * { border-radius: 0px; }
-    * { border-radius: 0px !important; }
+  # Firefox userChrome.css тоже собирается из стандарта (цвета/высота
+  # заголовка), чтобы окно Firefox было таким же, как GTK-окна.
+  firefoxUserChrome = pkgs.writeText "win98-userChrome.css" (
+    renderCss (builtins.readFile ./firefox/userChrome.css)
+  );
+
+  # Слой стандарта поверх темы: его получают и GTK3, и GTK4/libadwaita.
+  # libadwaita игнорирует gtk-theme-name и рисует свои круглые окна/попапы,
+  # поэтому здесь жёстко закрепляем квадраты, заголовок 26px, кнопки и close.
+  win98StandardCss = ''
+    * {
+      border-radius: 0px !important;
+    }
 
     window,
     window.csd,
-    window.csd.background,
-    window.csd.background > decoration,
-    window.csd > decoration,
-    window.csd > .titlebar,
-    window.csd > headerbar,
+    window.solid-csd,
     window.background,
+    .background,
     decoration,
     .csd,
-    .background,
-    .ssd,
+    .ssd {
+      background-color: ${std.colors.bg};
+      color: ${std.colors.fg};
+      border-width: 1px;
+      border-style: dotted;
+      border-color: ${std.colors.blight};
+      border-radius: 0px !important;
+      box-shadow: none !important;
+    }
+
     headerbar,
     .titlebar,
+    window.csd > .titlebar,
+    window.csd > headerbar,
+    window.solid-csd > .titlebar {
+      min-height: ${std.tokens.headerbarMinHeight}px;
+      padding: ${toString std.metrics.titlebarPaddingY}px 4px;
+      background-image: none;
+      background-color: ${std.colors.bg3};
+      color: ${std.colors.fg};
+      border-top-width: 0;
+      border-right-width: 0;
+      border-bottom-width: 1px;
+      border-left-width: 0;
+      border-style: dotted;
+      border-color: ${std.colors.line};
+      border-radius: 0px !important;
+      box-shadow: none !important;
+    }
+
+    headerbar:backdrop,
+    .titlebar:backdrop {
+      background-color: ${std.colors.bg2};
+    }
+
+    headerbar .title,
+    headerbar:backdrop .title {
+      color: ${std.colors.fg};
+      font-weight: bold;
+    }
+
+    headerbar button.titlebutton,
+    windowcontrols button {
+      min-width: ${std.tokens.titleButtonSize}px;
+      min-height: ${std.tokens.titleButtonSize}px;
+      padding: 0;
+      margin: 1px 2px;
+      background-image: none;
+      background-color: ${std.colors.bg2};
+      border-width: 1px;
+      border-style: solid;
+      border-color: ${std.colors.blight};
+      border-radius: 0px !important;
+      box-shadow: inset 1px 1px 0 ${std.colors.blight}, inset -1px -1px 0 ${std.colors.bdark};
+    }
+
+    headerbar button.titlebutton:hover,
+    windowcontrols button:hover {
+      background-color: ${std.colors.bg3};
+    }
+
+    headerbar button.titlebutton.close,
+    windowcontrols button.close {
+      background-color: ${std.colors.close};
+      border-color: ${std.colors.closeBorder};
+      color: ${std.colors.closeFg};
+      box-shadow: none;
+    }
+
+    headerbar button.titlebutton.close:hover,
+    windowcontrols button.close:hover {
+      background-color: ${std.colors.closeHover};
+      color: ${std.colors.fg};
+    }
+
     popover,
-    popover > contents,
     popover.background,
+    popover > contents,
     popover.background > contents,
     popover.menu,
     popover.menu > contents,
     menu,
+    .menu,
+    .context-menu,
     tooltip,
     entry,
     button,
@@ -79,9 +178,7 @@ let
     toast,
     window.dialog,
     window.dialog.message {
-      border-radius: 0px;
       border-radius: 0px !important;
-      box-shadow: none;
       box-shadow: none !important;
     }
   '';
@@ -181,7 +278,7 @@ in
     enable = true;
     settings = {
       main = {
-        font = "Monocraft:size=12";
+        font = "${std.font}:size=${toString std.fontSize}";
         dpi-aware = "no";
         pad = "8x8";
         initial-color-theme = "dark";
@@ -286,20 +383,20 @@ in
         flash-alpha = "0.5";
       };
 
-      # Рамка/заголовок в стиле GTK-темы Win98Dark: тёмно-серый, квадратный,
-      # светлый крестик только у close (AARRGGBB).
+      # Рамка/заголовок по единому стандарту окна (themes/win98-standard.nix):
+      # 26 px, тёмно-серый, квадратный, светлый крестик только у close.
       csd = {
         preferred = "client";
-        size = "26";
-        font = "Monocraft";
-        color = "ff242424";
-        button-width = "20";
-        button-color = "ffffffff";
-        button-minimize-color = "ff1a1a1a";
-        button-maximize-color = "ff1a1a1a";
-        button-close-color = "ff7a0d0d";
-        border-width = "1";
-        border-color = "ff3a3a3a";
+        size = std.tokens.titlebarHeight;
+        font = std.font;
+        color = footColor std.colors.bg3;
+        button-width = std.tokens.titleButtonOuter;
+        button-color = footColor std.colors.fg;
+        button-minimize-color = footColor std.colors.bg2;
+        button-maximize-color = footColor std.colors.bg2;
+        button-close-color = footColor std.colors.close;
+        border-width = std.tokens.borderWidth;
+        border-color = footColor std.colors.blight;
         hide-when-maximized = "no";
         double-click-to-maximize = "yes";
       };
@@ -352,8 +449,8 @@ in
       name = "Pixel";
     };
     font = {
-      name = "Monocraft";
-      size = 12;
+      name = std.font;
+      size = std.fontSize;
     };
     gtk3.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
@@ -361,8 +458,8 @@ in
     gtk4.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
     };
-    gtk3.extraCss = win98SquareCss;
-    gtk4.extraCss = win98SquareCss;
+    gtk3.extraCss = win98StandardCss;
+    gtk4.extraCss = win98StandardCss;
   };
 
   # Qt-приложения (Throne) тоже берут GTK-тему и пиксельный шрифт.
@@ -607,7 +704,7 @@ in
     };
 
     profiles.default = {
-      userChrome = ./firefox/userChrome.css;
+      userChrome = firefoxUserChrome;
       userContent = ./firefox/userContent.css;
       settings = {
         "ui.systemUsesDarkTheme" = 1;

@@ -6,6 +6,8 @@
 #   nix run github:ArkadiPorovozov/nix-conf#install
 # Необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord):
 #   EXTRAS=1 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
+# Таймаут автоматического relogin в конце (секунд, 0 — выключить):
+#   AUTO_RELOGIN_TIMEOUT=20 (по умолчанию 20 в графической сессии)
 # Установщик сам проверяет последний коммит ветки и перезапускается свежим.
 set -euo pipefail
 
@@ -15,7 +17,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-17.1"
+INSTALLER_BUILD="2026-12-17.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -941,15 +943,52 @@ if [ "$EXTRAS" = 1 ]; then
   say INFO "Steam: launch once, then install LuaTools with luatools-moon-setup" "OPTIONAL"
 fi
 
-# Финал: даём выбрать перезагрузку, relogin или ничего не делать. В
-# неинтерактивном запуске (pipe/CI) ничего не трогаем.
+# Финал: 1 - reboot, 2 - relogin, 3 - do nothing. В графической сессии через
+# AUTO_RELOGIN_TIMEOUT секунд (по умолчанию 20) автоматически делаем relogin:
+# после switch оболочка может упасть/не подхватить новое окружение, а relogin
+# возвращает чистый вход в систему. Любой выбор 1/2/3 прерывает ожидание.
+# AUTO_RELOGIN_TIMEOUT=0 отключает автоматический relogin.
+# В неинтерактивном запуске (pipe/CI) ничего не трогаем.
 if [ -t 0 ] && [ -t 1 ]; then
+  AUTO_RELOGIN_TIMEOUT="${AUTO_RELOGIN_TIMEOUT:-20}"
+  case "$AUTO_RELOGIN_TIMEOUT" in
+    ''|*[!0-9]*) AUTO_RELOGIN_TIMEOUT=20 ;;
+  esac
+  FINAL_DEFAULT=3
+  if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ] \
+     || [ "${XDG_SESSION_TYPE:-}" = "wayland" ] \
+     || [ "${XDG_SESSION_TYPE:-}" = "x11" ]; then
+    FINAL_DEFAULT=2
+  fi
+
   while :; do
     printf '\n'
-    say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
-    printf '  Choice [1/2/3]: '
-    IFS= read -r action || action=3
-    action="${action:-3}"
+    if [ "$FINAL_DEFAULT" = 2 ] && [ "$AUTO_RELOGIN_TIMEOUT" -gt 0 ]; then
+      say INFO "Completion: 1 - reboot, 2 - relogin, 3 - do nothing (auto-relogin in ${AUTO_RELOGIN_TIMEOUT}s)" "SELECT"
+      printf '  Choice [1/2/3] (Enter = relogin): '
+    else
+      say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
+      printf '  Choice [1/2/3]: '
+    fi
+
+    action=""
+    timed_out=0
+    if [ "$FINAL_DEFAULT" = 2 ] && [ "$AUTO_RELOGIN_TIMEOUT" -gt 0 ]; then
+      if ! IFS= read -r -t "$AUTO_RELOGIN_TIMEOUT" action; then
+        timed_out=1
+      fi
+    elif ! IFS= read -r action; then
+      action=3
+    fi
+
+    if [ "$timed_out" -eq 1 ]; then
+      printf '\n'
+      say INFO "No choice in ${AUTO_RELOGIN_TIMEOUT}s - automatic relogin" "TIMEOUT"
+      action=2
+    else
+      action="${action:-$FINAL_DEFAULT}"
+    fi
+
     case "$action" in
       1|r|R|reboot|REBOOT)
         say OK "Rebooting system" "REBOOT"

@@ -1,16 +1,30 @@
-/* Firefox: без скруглений, тёмно-серые окна, пунктир белых точек.
-   Синий не используется. */
+/* Firefox — часть единого стандарта окна Win98Dark (themes/win98-standard.nix).
+   Цвета и высота заголовка подставляются из Nix при сборке.
+   Без скруглений, без синего: фон #101010, панели #1a1a1a, заголовок #242424. */
 
 :root {
-  --toolbar-bgcolor: #101010 !important;
-  --toolbar-color: #ffffff !important;
-  --lwt-accent-color: #101010 !important;
-  --lwt-text-color: #ffffff !important;
-  --tab-selected-bgcolor: #ffffff !important;
-  --tab-selected-textcolor: #000000 !important;
-  --arrowpanel-background: #1a1a1a !important;
-  --arrowpanel-color: #ffffff !important;
-  --arrowpanel-border-color: #333333 !important;
+  --w98-bg: {{bg}};
+  --w98-bg2: {{bg2}};
+  --w98-bg3: {{bg3}};
+  --w98-fg: {{fg}};
+  --w98-dim: {{dim}};
+  --w98-line: {{line}};
+  --w98-blight: {{blight}};
+  --w98-bdark: {{bdark}};
+  --w98-close: {{close}};
+  --w98-close-border: {{closeBorder}};
+  --w98-close-hover: {{closeHover}};
+  --w98-close-fg: {{closeFg}};
+
+  --toolbar-bgcolor: var(--w98-bg) !important;
+  --toolbar-color: var(--w98-fg) !important;
+  --lwt-accent-color: var(--w98-bg) !important;
+  --lwt-text-color: var(--w98-fg) !important;
+  --tab-selected-bgcolor: var(--w98-fg) !important;
+  --tab-selected-textcolor: var(--w98-bdark) !important;
+  --arrowpanel-background: var(--w98-bg2) !important;
+  --arrowpanel-color: var(--w98-fg) !important;
+  --arrowpanel-border-color: var(--w98-blight) !important;
   --panel-border-radius: 0 !important;
   --tab-border-radius: 0 !important;
   --toolbarbutton-border-radius: 0 !important;
@@ -25,15 +39,72 @@
 #TabsToolbar,
 #nav-bar,
 #PersonalToolbar,
-#sidebar-header,
-#titlebar {
-  background-color: #101010 !important;
-  color: #ffffff !important;
+#sidebar-header {
+  background-color: var(--w98-bg) !important;
+  color: var(--w98-fg) !important;
   border-radius: 0 !important;
 }
 
 #navigator-toolbox {
-  border-bottom: 1px dotted #ffffff !important;
+  border-bottom: 1px dotted var(--w98-line) !important;
+}
+
+/* Заголовок окна — стандарт: 26 px, #242424, белый жирный, пунктир снизу,
+   квадратные кнопки, крестик закрытия тёмно-красный. */
+#titlebar {
+  background-color: var(--w98-bg3) !important;
+  color: var(--w98-fg) !important;
+  min-height: {{titlebarHeight}}px !important;
+  max-height: {{titlebarHeight}}px !important;
+  border-bottom: 1px dotted var(--w98-line) !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+}
+
+#titlebar .title {
+  color: var(--w98-fg) !important;
+  font-weight: bold !important;
+}
+
+#titlebar-buttonbox-container,
+#titlebar-buttonbox {
+  height: {{titlebarHeight}}px !important;
+  align-items: center !important;
+}
+
+.titlebar-button {
+  min-width: {{titleButtonSize}}px !important;
+  min-height: {{titleButtonSize}}px !important;
+  padding: 0 !important;
+  margin: 1px 2px !important;
+  background-color: var(--w98-bg2) !important;
+  color: var(--w98-fg) !important;
+  border: {{borderWidth}}px solid var(--w98-blight) !important;
+  border-radius: 0 !important;
+  box-shadow: inset 1px 1px 0 var(--w98-blight),
+    inset -1px -1px 0 var(--w98-bdark) !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+}
+
+.titlebar-button:hover {
+  background-color: var(--w98-bg3) !important;
+}
+
+.titlebar-button.close-button,
+.titlebar-button.titlebar-close,
+.titlebar-close {
+  background-color: var(--w98-close) !important;
+  border-color: var(--w98-close-border) !important;
+  color: var(--w98-close-fg) !important;
+  box-shadow: none !important;
+}
+
+.titlebar-button.close-button:hover,
+.titlebar-button.titlebar-close:hover,
+.titlebar-close:hover {
+  background-color: var(--w98-close-hover) !important;
+  color: var(--w98-fg) !important;
 }
 
 .tabbrowser-tab,
@@ -44,35 +115,35 @@
 }
 
 .tab-background {
-  background-color: #1a1a1a !important;
-  border: 1px solid #333333 !important;
+  background-color: var(--w98-bg2) !important;
+  border: 1px solid var(--w98-blight) !important;
 }
 
 .tabbrowser-tab[selected="true"] .tab-background {
-  background-color: #ffffff !important;
+  background-color: var(--w98-fg) !important;
 }
 
 .tabbrowser-tab .tab-label {
-  color: #ffffff !important;
+  color: var(--w98-fg) !important;
 }
 
 .tabbrowser-tab[selected="true"] .tab-label {
-  color: #000000 !important;
+  color: var(--w98-bdark) !important;
 }
 
 #urlbar,
 #urlbar-background,
 #searchbar {
   border-radius: 0 !important;
-  background-color: #101010 !important;
-  color: #ffffff !important;
-  border: 1px solid #333333 !important;
-  outline: 1px dotted #ffffff !important;
+  background-color: var(--w98-bg) !important;
+  color: var(--w98-fg) !important;
+  border: 1px solid var(--w98-blight) !important;
+  outline: 1px dotted var(--w98-line) !important;
   outline-offset: -3px !important;
 }
 
 #urlbar[focused] #urlbar-background {
-  outline-color: #ffffff !important;
+  outline-color: var(--w98-fg) !important;
 }
 
 menupopup,
@@ -81,15 +152,15 @@ panelview,
 #appMenu-popup,
 #unified-extensions-panel {
   --panel-border-radius: 0 !important;
-  background-color: #1a1a1a !important;
-  color: #ffffff !important;
-  border: 1px solid #333333 !important;
+  background-color: var(--w98-bg2) !important;
+  color: var(--w98-fg) !important;
+  border: 1px solid var(--w98-blight) !important;
 }
 
 menuitem,
 menu,
 toolbarbutton.subviewbutton {
-  color: #ffffff !important;
+  color: var(--w98-fg) !important;
 }
 
 menuitem:hover,
@@ -97,8 +168,8 @@ menu:hover,
 menuitem[_moz-menuactive="true"],
 menu[_moz-menuactive="true"],
 toolbarbutton.subviewbutton:hover {
-  background-color: #ffffff !important;
-  color: #000000 !important;
+  background-color: var(--w98-fg) !important;
+  color: var(--w98-bdark) !important;
 }
 
 toolbarbutton,
