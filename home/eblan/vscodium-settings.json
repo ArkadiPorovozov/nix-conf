@@ -25,6 +25,7 @@
   "workbench.list.smoothScrolling": false,
   "terminal.integrated.smoothScrolling": false,
   "window.titleBarStyle": "custom",
+  "window.controlsStyle": "custom",
   "window.commandCenter": false,
   "window.title": "${activeEditorShort}${separator}${appName}",
   "workbench.colorCustomizations": {

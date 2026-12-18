@@ -52,7 +52,7 @@ headerbar:backdrop .title,
 .titlebar .title,
 .titlebar:backdrop .title {
   color: @fg;
-  font-weight: bold;
+  font-weight: 400 !important;
   text-align: center;
 }
 
@@ -84,18 +84,29 @@ windowcontrols button:active {
   background-color: @bg;
 }
 
-/* Красный тонкий крестик на обычном квадрате (не красная заливка). */
+/* Close: буквальный строчный x, не жирный; SVG лежит рядом с gtk.css. */
 headerbar button.titlebutton.close,
 .titlebar button.titlebutton.close,
 windowcontrols button.close {
   background-color: transparent;
+  background-image: url("close-x-red.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 14px 14px;
   color: @red2;
+}
+
+headerbar button.titlebutton.close image,
+.titlebar button.titlebutton.close image,
+windowcontrols button.close image {
+  opacity: 0;
 }
 
 headerbar button.titlebutton.close:hover,
 .titlebar button.titlebutton.close:hover,
 windowcontrols button.close:hover {
   background-color: @close;
+  background-image: url("close-x-white.svg");
   color: @fg;
 }
 

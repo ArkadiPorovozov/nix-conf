@@ -76,7 +76,7 @@
 #titlebar #titlebar-title {
   flex: 1 1 auto !important;
   color: var(--w98-fg) !important;
-  font-weight: bold !important;
+  font-weight: normal !important;
   text-align: center !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -142,18 +142,27 @@
   background-color: var(--w98-bg2) !important;
 }
 
-/* Close: как в foot — тонкий красный крестик без рамки. */
+/* Close: буквальный строчный x, не жирный, без рамки. */
 .titlebar-button.close-button,
 .titlebar-button.titlebar-close,
 .titlebar-close,
 #titlebar-close {
   background-color: transparent !important;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48dGV4dCB4PSI4IiB5PSIxMi41IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iTW9ub2NyYWZ0LCBtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZjU1NTUiPng8L3RleHQ+PC9zdmc+") !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 14px 14px !important;
   color: var(--w98-red2) !important;
 }
 
+.titlebar-button.close-button > .toolbarbutton-icon,
+.titlebar-button.titlebar-close > .toolbarbutton-icon,
+.titlebar-button.close-button > image,
+.titlebar-button.titlebar-close > image,
 .titlebar-close > .toolbarbutton-icon,
 #titlebar-close > .toolbarbutton-icon,
 #titlebar-close > image {
+  opacity: 0 !important;
   background-color: transparent !important;
   color: var(--w98-red2) !important;
 }
@@ -165,6 +174,7 @@
 .titlebar-close:hover > .toolbarbutton-icon,
 #titlebar-close:hover > .toolbarbutton-icon {
   background-color: var(--w98-close) !important;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2Ij48dGV4dCB4PSI4IiB5PSIxMi41IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LWZhbWlseT0iTW9ub2NyYWZ0LCBtb25vc3BhY2UiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmZmZmYiPng8L3RleHQ+PC9zdmc+") !important;
   color: var(--w98-fg) !important;
 }
 

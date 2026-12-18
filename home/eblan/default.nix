@@ -21,13 +21,17 @@ let
   footColor = color: "ff" + footHex color;
 
   # foot с Win98-патчем подключается оверлеем в modules/packages.nix:
-  # центрированный заголовок и тонкий красный крестик close в CSD.
+  # центрированный заголовок (не жирный) и буквальная строчная x close в CSD.
 
   # Тёмная Win98-тема: CSS-шаблоны из ./themes/win98-dark собираются
   # со значениями стандарта и кладутся в share/themes/Win98Dark.
   win98Dark = pkgs.runCommand "win98-dark-theme" { } ''
     mkdir -p $out/share/themes/Win98Dark/gtk-3.0 $out/share/themes/Win98Dark/gtk-4.0
     cp ${../../themes/win98-dark/index.theme} $out/share/themes/Win98Dark/index.theme
+    cp ${../../themes/win98-dark/close-x-red.svg} $out/share/themes/Win98Dark/gtk-3.0/close-x-red.svg
+    cp ${../../themes/win98-dark/close-x-white.svg} $out/share/themes/Win98Dark/gtk-3.0/close-x-white.svg
+    cp ${../../themes/win98-dark/close-x-red.svg} $out/share/themes/Win98Dark/gtk-4.0/close-x-red.svg
+    cp ${../../themes/win98-dark/close-x-white.svg} $out/share/themes/Win98Dark/gtk-4.0/close-x-white.svg
     cat >"$out/share/themes/Win98Dark/gtk-3.0/gtk.css" <<'WIN98_GTK3_CSS'
     ${renderCss (builtins.readFile ../../themes/win98-dark/gtk-3.0/gtk.css)}
     WIN98_GTK3_CSS
@@ -118,7 +122,7 @@ let
     .titlebar .title,
     .titlebar:backdrop .title {
       color: ${std.colors.fg};
-      font-weight: bold;
+      font-weight: 400 !important;
       text-align: center;
     }
 
@@ -153,13 +157,24 @@ let
       background-color: ${std.colors.bg};
     }
 
-    /* Как в foot: тонкий красный крестик без рамки, заливка только при наведении. */
+    /* Как в foot: буквальный строчный x, не жирный, заливка только при наведении. */
     headerbar button.titlebutton.close,
     .titlebar button.titlebutton.close,
     windowcontrols button.close,
     windowcontrols > button.close {
       background-color: transparent;
+      background-image: url("file://${../../themes/win98-dark/close-x-red.svg}");
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: 14px 14px;
       color: ${std.colors.red2};
+    }
+
+    headerbar button.titlebutton.close image,
+    .titlebar button.titlebutton.close image,
+    windowcontrols button.close image,
+    windowcontrols > button.close image {
+      opacity: 0;
     }
 
     headerbar button.titlebutton.close:hover,
@@ -167,6 +182,7 @@ let
     windowcontrols button.close:hover,
     windowcontrols > button.close:hover {
       background-color: ${std.colors.close};
+      background-image: url("file://${../../themes/win98-dark/close-x-white.svg}");
       color: ${std.colors.fg};
     }
 
@@ -196,6 +212,84 @@ let
       box-shadow: none !important;
     }
   '';
+
+  # VSCodium: Linux-workbench в CSS жёстко ставит system-ui первым шрифтом,
+  # поэтому один editor.fontFamily не спасает UI. Дописываем свой CSS в
+  # собранный workbench: весь интерфейс на Monocraft + заголовок/кнопки в
+  # стиле foot (серый, заголовок не жирный, close — буквальный строчный x).
+  # Кнопки из DOM рисуются при window.controlsStyle = "custom" (см. settings).
+  vscodiumWin98 = pkgs.vscodium.overrideAttrs (old: {
+    postInstall = (old.postInstall or "") + ''
+      for css in "$out"/lib/*/resources/app/out/vs/workbench/workbench*.css; do
+        [ -f "$css" ] || continue
+        cat >> "$css" <<'VSC_WIN98_CSS'
+
+/* Win98/foot: весь UI на Monocraft, заголовок и кнопки как у foot. */
+.monaco-workbench,
+.monaco-workbench.linux,
+.monaco-workbench.windows {
+  font-family: "Monocraft", monospace !important;
+}
+.monaco-workbench .part.titlebar {
+  background-color: #242424 !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.monaco-workbench .part.titlebar.inactive {
+  background-color: #1a1a1a !important;
+  color: #a0a0a0 !important;
+}
+.monaco-workbench .part.titlebar .window-title {
+  font-family: "Monocraft", monospace !important;
+  font-weight: 400 !important;
+  color: #ffffff !important;
+}
+.monaco-workbench .part.titlebar.inactive .window-title {
+  color: #a0a0a0 !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container {
+  width: auto !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  padding-right: 2px !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container > .window-icon {
+  width: 20px !important;
+  height: 20px !important;
+  margin: 1px 1px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  line-height: 20px !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container > .window-icon:hover {
+  background-color: #1a1a1a !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container > .window-icon.window-close {
+  color: #ff5555 !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container > .window-icon.window-close::before {
+  content: "x" !important;
+  font-family: "Monocraft", monospace !important;
+  font-size: 15px !important;
+  font-weight: 400 !important;
+  line-height: 1 !important;
+}
+.monaco-workbench .part.titlebar .window-controls-container > .window-icon.window-close:hover {
+  background-color: #7a0d0d !important;
+  color: #ffffff !important;
+}
+VSC_WIN98_CSS
+      done
+    '';
+  });
 in
 {
   imports = [ ./niri.nix ];
@@ -398,8 +492,8 @@ in
       };
 
       # Рамка/заголовок по единому стандарту окна (themes/win98-standard.nix):
-      # 26 px, тёмно-серый, квадратный; тонкий красный крестик у close и
-      # квадрат maximize. Текст заголовка рисуется по центру.
+      # 26 px, тёмно-серый, квадратный; тонкая строчная x у close и
+      # квадрат maximize. Текст заголовка рисуется по центру, не жирный.
       # Внешнюю рамку 1px #3a3a3a рисует Niri для всех окон одинаково,
       # поэтому у foot собственная рамка отключена (не двоится).
       csd = {
@@ -662,6 +756,7 @@ in
   # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
   programs.vscodium = {
     enable = true;
+    package = vscodiumWin98;
     # Каталог расширений остаётся изменяемым, чтобы рядом с declarative-расширениями
     # (VSCord из extras) лежала и наша встроенная тема.
     mutableExtensionsDir = true;
