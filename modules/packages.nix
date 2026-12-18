@@ -3,6 +3,17 @@
   ...
 }:
 {
+  # Единый Win98-патч foot: тонкий красный крестик close и центрированный
+  # заголовок в CSD. Патчим пакет глобально, чтобы и системный foot, и
+  # home-manager использовали одну и ту же сборку.
+  nixpkgs.overlays = [
+    (final: prev: {
+      foot = prev.foot.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ../home/eblan/foot-win98.patch ];
+      });
+    })
+  ];
+
   environment.systemPackages = with pkgs; [
     git
     curl

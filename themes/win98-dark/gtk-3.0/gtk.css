@@ -28,9 +28,8 @@ window.background,
 decoration {
   background-color: @bg;
   color: @fg;
-  border: 1px dotted @blight;
-  outline: 1px dotted @line;
-  outline-offset: -4px;
+  border: none;
+  outline: none;
 }
 
 /* ── заголовки окон ─────────────────────────────────────────────────────── */
@@ -54,6 +53,7 @@ headerbar .title,
 headerbar:backdrop .title {
   color: @fg;
   font-weight: bold;
+  text-align: center;
 }
 
 headerbar button.titlebutton {
@@ -62,9 +62,19 @@ headerbar button.titlebutton {
   padding: 0;
   margin: 1px 2px;
   -gtk-icon-transform: scale(0.8);
+  -gtk-icon-shadow: none;
   background-color: @bg2;
+  color: @fg;
   border: 1px solid @blight;
   box-shadow: inset 1px 1px 0 @blight, inset -1px -1px 0 @bdark;
+}
+
+headerbar button.titlebutton.maximize {
+  color: @fg;
+}
+
+headerbar button.titlebutton.minimize {
+  color: @fg;
 }
 
 headerbar button.titlebutton:hover {
@@ -76,16 +86,17 @@ headerbar button.titlebutton:active {
   box-shadow: inset 1px 1px 0 @bdark;
 }
 
-/* Красный крестик: тёмный, без фаски — не бросается в глаза. */
+/* Красный тонкий крестик на обычном квадрате (не красная заливка). */
 headerbar button.titlebutton.close {
-  background-color: @close;
-  border-color: @close_border;
-  color: @close_fg;
-  box-shadow: none;
+  background-color: @bg2;
+  border-color: @blight;
+  color: @red2;
+  box-shadow: inset 1px 1px 0 @blight, inset -1px -1px 0 @bdark;
 }
 
 headerbar button.titlebutton.close:hover {
-  background-color: @close_hover;
+  background-color: @close;
+  border-color: @close_border;
   color: @fg;
 }
 

@@ -20,6 +20,9 @@ let
   footHex = color: lib.removePrefix "#" color;
   footColor = color: "ff" + footHex color;
 
+  # foot с Win98-патчем подключается оверлеем в modules/packages.nix:
+  # центрированный заголовок и тонкий красный крестик close в CSD.
+
   # Тёмная Win98-тема: CSS-шаблоны из ./themes/win98-dark собираются
   # со значениями стандарта и кладутся в share/themes/Win98Dark.
   win98Dark = pkgs.runCommand "win98-dark-theme" { } ''
@@ -84,9 +87,8 @@ let
     .ssd {
       background-color: ${std.colors.bg};
       color: ${std.colors.fg};
-      border-width: 1px;
-      border-style: dotted;
-      border-color: ${std.colors.blight};
+      border: none;
+      outline: none;
       border-radius: 0px !important;
       box-shadow: none !important;
     }
@@ -117,42 +119,57 @@ let
     }
 
     headerbar .title,
-    headerbar:backdrop .title {
+    headerbar:backdrop .title,
+    .titlebar .title,
+    .titlebar:backdrop .title {
       color: ${std.colors.fg};
       font-weight: bold;
+      text-align: center;
     }
 
     headerbar button.titlebutton,
-    windowcontrols button {
+    .titlebar button.titlebutton,
+    windowcontrols button,
+    windowcontrols > button {
       min-width: ${std.tokens.titleButtonSize}px;
       min-height: ${std.tokens.titleButtonSize}px;
       padding: 0;
       margin: 1px 2px;
       background-image: none;
       background-color: ${std.colors.bg2};
+      color: ${std.colors.fg};
       border-width: 1px;
       border-style: solid;
       border-color: ${std.colors.blight};
       border-radius: 0px !important;
       box-shadow: inset 1px 1px 0 ${std.colors.blight}, inset -1px -1px 0 ${std.colors.bdark};
+      -gtk-icon-shadow: none;
     }
 
     headerbar button.titlebutton:hover,
-    windowcontrols button:hover {
+    .titlebar button.titlebutton:hover,
+    windowcontrols button:hover,
+    windowcontrols > button:hover {
       background-color: ${std.colors.bg3};
     }
 
+    /* Красный тонкий крестик на обычном квадрате (не красная заливка). */
     headerbar button.titlebutton.close,
-    windowcontrols button.close {
-      background-color: ${std.colors.close};
-      border-color: ${std.colors.closeBorder};
-      color: ${std.colors.closeFg};
-      box-shadow: none;
+    .titlebar button.titlebutton.close,
+    windowcontrols button.close,
+    windowcontrols > button.close {
+      background-color: ${std.colors.bg2};
+      border-color: ${std.colors.blight};
+      color: ${std.colors.red2};
+      box-shadow: inset 1px 1px 0 ${std.colors.blight}, inset -1px -1px 0 ${std.colors.bdark};
     }
 
     headerbar button.titlebutton.close:hover,
-    windowcontrols button.close:hover {
-      background-color: ${std.colors.closeHover};
+    .titlebar button.titlebutton.close:hover,
+    windowcontrols button.close:hover,
+    windowcontrols > button.close:hover {
+      background-color: ${std.colors.close};
+      border-color: ${std.colors.closeBorder};
       color: ${std.colors.fg};
     }
 
@@ -384,7 +401,8 @@ in
       };
 
       # Рамка/заголовок по единому стандарту окна (themes/win98-standard.nix):
-      # 26 px, тёмно-серый, квадратный, светлый крестик только у close.
+      # 26 px, тёмно-серый, квадратный; тонкий красный крестик у close и
+      # квадрат maximize. Текст заголовка рисуется по центру.
       csd = {
         preferred = "client";
         size = std.tokens.titlebarHeight;
@@ -454,9 +472,12 @@ in
     };
     gtk3.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
+      # Все три кнопки справа: свернуть, квадрат (развернуть), крестик.
+      gtk-decoration-layout = ":minimize,maximize,close";
     };
     gtk4.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
+      gtk-decoration-layout = ":minimize,maximize,close";
     };
     gtk3.extraCss = win98StandardCss;
     gtk4.extraCss = win98StandardCss;

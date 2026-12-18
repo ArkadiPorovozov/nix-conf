@@ -91,9 +91,13 @@ in
 
     // Единый стандарт окна (themes/win98-standard.nix): все окна и попапы
     // квадратные, без скруглённых углов, даже если клиент просит радиус.
+    // tiled-state true сообщает приложениям, что окно тайловое — GTK/Qt/Electron
+    // сами убирают скругления и CSD-тени. В fullscreen clip-to-geometry
+    // отключается (niri сам это делает) — видео/игры на весь экран без рамок.
     window-rule {
         geometry-corner-radius 0
         clip-to-geometry true
+        tiled-state true
         popups {
             geometry-corner-radius 0
         }
@@ -132,14 +136,16 @@ in
 
         // --- фокус ---
         // Mod+Left/Right — между колонками, Mod+Up/Down — между вкладками
-        // (окнами внутри колонки, когда включён tabbed-режим Mod+W).
+        // (окнами внутри колонки, когда включён tabbed-режим Mod+W). Если
+        // вкладок нет — переходим на соседний воркспейс, чтобы бинд всегда
+        // давал видимый результат.
         Mod+Left { focus-column-left; }
-        Mod+Down { focus-window-down; }
-        Mod+Up { focus-window-up; }
+        Mod+Down { focus-window-or-workspace-down; }
+        Mod+Up { focus-window-or-workspace-up; }
         Mod+Right { focus-column-right; }
         Mod+H { focus-column-left; }
-        Mod+J { focus-window-down; }
-        Mod+K { focus-window-up; }
+        Mod+J { focus-window-or-workspace-down; }
+        Mod+K { focus-window-or-workspace-up; }
         Mod+L { focus-column-right; }
 
         Mod+Home { focus-column-first; }
@@ -216,16 +222,18 @@ in
 
         // Колесо мыши / тачпад с Mod: вкладки внутри колонки (не рабочие столы).
         // Столы — Mod+U/I и Mod+Tab. Чтобы появились вкладки, колонку нужно
-        // перевести в табнутый режим через Mod+W.
-        Mod+WheelScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
+        // перевести в табнутый режим через Mod+W (окна — в одну колонку
+        // через Mod+Comma). Если вкладок нет, колесо переключит воркспейс —
+        // бинд никогда не «мёртвый».
+        Mod+WheelScrollDown cooldown-ms=150 { focus-window-or-workspace-down; }
+        Mod+WheelScrollUp cooldown-ms=150 { focus-window-or-workspace-up; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
         // На ноутбуке libinput отдаёт прокрутку тачпада отдельными событиями
         // (TouchpadScroll), поэтому одних WheelScroll недостаточно.
-        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-up; }
+        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-or-workspace-down; }
+        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-or-workspace-up; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
 

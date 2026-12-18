@@ -11,6 +11,7 @@
   --w98-line: {{line}};
   --w98-blight: {{blight}};
   --w98-bdark: {{bdark}};
+  --w98-red2: {{red2}};
   --w98-close: {{close}};
   --w98-close-border: {{closeBorder}};
   --w98-close-hover: {{closeHover}};
@@ -49,9 +50,11 @@
   border-bottom: 1px dotted var(--w98-line) !important;
 }
 
-/* Заголовок окна — стандарт: 26 px, #242424, белый жирный, пунктир снизу,
-   квадратные кнопки, крестик закрытия тёмно-красный. */
+/* Заголовок окна — стандарт: 26 px, #242424, название по центру,
+   тонкий пунктир снизу, квадратные кнопки: свернуть, квадрат (maximize),
+   чистый красный тонкий крестик close (без красной заливки). */
 #titlebar {
+  position: relative !important;
   background-color: var(--w98-bg3) !important;
   color: var(--w98-fg) !important;
   min-height: {{titlebarHeight}}px !important;
@@ -61,9 +64,21 @@
   padding: 0 !important;
 }
 
-#titlebar .title {
+#titlebar-content {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: {{titlebarHeight}}px !important;
+}
+
+#titlebar .title,
+#titlebar #titlebar-title {
+  flex: 1 1 auto !important;
   color: var(--w98-fg) !important;
   font-weight: bold !important;
+  text-align: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
 }
 
 #titlebar-buttonbox-container,
@@ -72,13 +87,24 @@
   align-items: center !important;
 }
 
+#titlebar-buttonbox-container {
+  position: absolute !important;
+  top: 0 !important;
+  right: 0 !important;
+}
+
 .titlebar-button {
   min-width: {{titleButtonSize}}px !important;
   min-height: {{titleButtonSize}}px !important;
+  width: {{titleButtonSize}}px !important;
+  height: {{titleButtonSize}}px !important;
   padding: 0 !important;
   margin: 1px 2px !important;
   background-color: var(--w98-bg2) !important;
+  background-image: none !important;
   color: var(--w98-fg) !important;
+  fill: currentColor !important;
+  stroke: currentColor !important;
   border: {{borderWidth}}px solid var(--w98-blight) !important;
   border-radius: 0 !important;
   box-shadow: inset 1px 1px 0 var(--w98-blight),
@@ -87,23 +113,66 @@
   appearance: none !important;
 }
 
-.titlebar-button:hover {
+/* Новый Firefox рисует квадрат кнопки на вложенном .toolbarbutton-icon
+   (по умолчанию там круглый фон Adwaita). */
+.titlebar-button > .toolbarbutton-icon {
+  width: {{titleButtonSize}}px !important;
+  height: {{titleButtonSize}}px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  background-color: var(--w98-bg2) !important;
+  background-size: 12px !important;
+  border: {{borderWidth}}px solid var(--w98-blight) !important;
+  border-radius: 0 !important;
+  box-shadow: inset 1px 1px 0 var(--w98-blight),
+    inset -1px -1px 0 var(--w98-bdark) !important;
+  fill: currentColor !important;
+  stroke: currentColor !important;
+  -moz-context-properties: fill, fill-opacity, stroke !important;
+  transition: none !important;
+}
+
+.titlebar-button > image,
+.titlebar-button > .toolbarbutton-icon {
+  fill: currentColor !important;
+  color: inherit !important;
+}
+
+.titlebar-button:hover,
+.titlebar-button:hover > .toolbarbutton-icon {
   background-color: var(--w98-bg3) !important;
 }
 
+/* Close: обычный квадрат с тонким красным крестиком. */
 .titlebar-button.close-button,
 .titlebar-button.titlebar-close,
-.titlebar-close {
-  background-color: var(--w98-close) !important;
-  border-color: var(--w98-close-border) !important;
-  color: var(--w98-close-fg) !important;
-  box-shadow: none !important;
+.titlebar-close,
+#titlebar-close {
+  background-color: var(--w98-bg2) !important;
+  border-color: var(--w98-blight) !important;
+  color: var(--w98-red2) !important;
+  box-shadow: inset 1px 1px 0 var(--w98-blight),
+    inset -1px -1px 0 var(--w98-bdark) !important;
+}
+
+.titlebar-close > .toolbarbutton-icon,
+#titlebar-close > .toolbarbutton-icon,
+#titlebar-close > image {
+  background-color: var(--w98-bg2) !important;
+  border-color: var(--w98-blight) !important;
+  color: var(--w98-red2) !important;
+  box-shadow: inset 1px 1px 0 var(--w98-blight),
+    inset -1px -1px 0 var(--w98-bdark) !important;
 }
 
 .titlebar-button.close-button:hover,
 .titlebar-button.titlebar-close:hover,
-.titlebar-close:hover {
-  background-color: var(--w98-close-hover) !important;
+.titlebar-close:hover,
+#titlebar-close:hover,
+.titlebar-close:hover > .toolbarbutton-icon,
+#titlebar-close:hover > .toolbarbutton-icon {
+  background-color: var(--w98-close) !important;
+  border-color: var(--w98-close-border) !important;
   color: var(--w98-fg) !important;
 }
 

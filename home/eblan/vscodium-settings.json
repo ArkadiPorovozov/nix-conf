@@ -25,6 +25,8 @@
   "workbench.list.smoothScrolling": false,
   "terminal.integrated.smoothScrolling": false,
   "window.titleBarStyle": "custom",
+  "window.commandCenter": false,
+  "window.title": "${activeEditorShort}${separator}${appName}",
   "workbench.colorCustomizations": {
     "titleBar.activeBackground": "#242424",
     "titleBar.activeForeground": "#ffffff",
