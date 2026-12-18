@@ -220,20 +220,19 @@ in
         Mod+Ctrl+8 { move-column-to-workspace 8; }
         Mod+Ctrl+9 { move-column-to-workspace 9; }
 
-        // Колесо мыши / тачпад с Mod: вкладки внутри колонки (не рабочие столы).
-        // Столы — Mod+U/I и Mod+Tab. Чтобы появились вкладки, колонку нужно
-        // перевести в табнутый режим через Mod+W (окна — в одну колонку
-        // через Mod+Comma). Если вкладок нет, колесо переключит воркспейс —
-        // бинд никогда не «мёртвый».
-        Mod+WheelScrollDown cooldown-ms=150 { focus-window-or-workspace-down; }
-        Mod+WheelScrollUp cooldown-ms=150 { focus-window-or-workspace-up; }
+        // Колесо мыши / тачпад с Mod: вкладки (окна) внутри колонки, не
+        // рабочие столы. Столы — Mod+U/I, Mod+1..9, Mod+Tab. Чтобы появились
+        // вкладки, колонку нужно перевести в табнутый режим через Mod+W
+        // (окна — в одну колонку через Mod+Comma).
+        Mod+WheelScrollDown cooldown-ms=150 { focus-window-down; }
+        Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
         // На ноутбуке libinput отдаёт прокрутку тачпада отдельными событиями
         // (TouchpadScroll), поэтому одних WheelScroll недостаточно.
-        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-or-workspace-down; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-or-workspace-up; }
+        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-down; }
+        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-up; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
 
