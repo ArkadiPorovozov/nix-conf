@@ -106,6 +106,17 @@
       "Noto Sans".prefer = [ "Monocraft" ];
       "Cantarell".prefer = [ "Monocraft" ];
       "Inter".prefer = [ "Monocraft" ];
+      # Spotify/Encore: его семейства тоже сводим к Monocraft (в CSS он
+      # дополнительно принудительно задан в spicetify/user.css).
+      "SpotifyMix".prefer = [ "Monocraft" ];
+      "SpotifyMixUI".prefer = [ "Monocraft" ];
+      "SpotifyMixUITitle".prefer = [ "Monocraft" ];
+      "CircularSp".prefer = [ "Monocraft" ];
+      "CircularSp-Arab".prefer = [ "Monocraft" ];
+      "CircularSp-Hebr".prefer = [ "Monocraft" ];
+      "CircularSp-Cyrl".prefer = [ "Monocraft" ];
+      "CircularSp-Grek".prefer = [ "Monocraft" ];
+      "CircularSp-Deva".prefer = [ "Monocraft" ];
     };
   };
 

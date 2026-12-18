@@ -71,13 +71,72 @@
   border-radius: 0 !important;
 }
 
-/* Шрифт Monocraft как во всей системе. */
+/* Шрифт Monocraft во всём интерфейсе Spotify, включая новые Encore-токены.
+   Spotify подключает свои SpotifyMixUI/CircularSp через @font-face, поэтому
+   подменяем и сами семейства локальным Monocraft, и font-family всех
+   элементов (кнопки, поля, подписи, списки, шапки). */
+@font-face {
+  font-family: "SpotifyMixUI";
+  src: local("Monocraft");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "SpotifyMixUITitle";
+  src: local("Monocraft");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "CircularSp";
+  src: local("Monocraft");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "CircularSp-Arab";
+  src: local("Monocraft");
+}
+
+@font-face {
+  font-family: "CircularSp-Hebr";
+  src: local("Monocraft");
+}
+
+@font-face {
+  font-family: "CircularSp-Cyrl";
+  src: local("Monocraft");
+}
+
+@font-face {
+  font-family: "CircularSp-Grek";
+  src: local("Monocraft");
+}
+
+@font-face {
+  font-family: "CircularSp-Deva";
+  src: local("Monocraft");
+}
+
 body,
+body *,
+body *::before,
+body *::after,
 button,
 input,
 select,
 textarea {
   font-family: "Monocraft", monospace !important;
+}
+
+/* Тёмная основа окна: никакого белого фона/вспышек при старте. */
+:root,
+html,
+body,
+.Root,
+.Root__top-container {
+  background-color: #101010 !important;
+  color-scheme: dark !important;
 }
 
 /* Токены новых версий Spotify (Encore): убираем синие/зелёные акценты
@@ -116,6 +175,11 @@ textarea {
   --border-subdued: #3a3a3a !important;
   --encore-border-radius: 0px !important;
   --encore-border-width: 1px !important;
+  --encore-font-family: "Monocraft", monospace !important;
+  --encore-font-family-body: "Monocraft", monospace !important;
+  --encore-font-family-title: "Monocraft", monospace !important;
+  --encore-body-font-stack: "Monocraft", monospace !important;
+  --encore-title-font-stack: "Monocraft", monospace !important;
   --font-family: "Monocraft", monospace !important;
   --fallback-fonts: "Monocraft", monospace !important;
 }
@@ -162,6 +226,7 @@ textarea {
 }
 
 .Root__main-view,
+.Root__top-container,
 .Root__nav-bar,
 .Root__now-playing-bar,
 .main-nowPlayingBar-nowPlayingBar {

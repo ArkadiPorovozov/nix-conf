@@ -721,6 +721,8 @@ in
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   # Своя тема Win98: верхняя полоса серая (Spotify красит её в цвет страницы,
   # из-за чего заголовок был синим), всё квадратное, палитра — ч/б/серый/красный.
+  # Весь UI на Monocraft (spicetify/user.css), белая CEF-полоса заголовка
+  # убрана LD_PRELOAD-шимом cef_noframe (modules/packages.nix).
   programs.spicetify = {
     enable = true;
     # CEF/Spotify под Niri: явно X11 (XWayland), как VSCodium. На нативном

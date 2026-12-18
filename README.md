@@ -217,8 +217,9 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 `tiled-state`, тонкая рамка 1px `#3a3a3a` вокруг всех окон и индикаторы
 вкладок в палитре стандарта); VSCodium (custom title bar, centered title,
 весь UI принудительно на Monocraft патчем workbench CSS, DOM-кнопки с
-буквальной `x` в close) и Spotify (XWayland, Monocraft, верхняя полоса и
-палитра Encore) приведены к тем же цветам.
+буквальной `x` в close) и Spotify (XWayland, весь UI на Monocraft, верхняя
+полоса и палитра Encore, белая CEF-полоса заголовка убрана LD_PRELOAD-шимом
+`cef_noframe`) приведены к тем же цветам.
 Fullscreen-окна (видео в Firefox, игры) — исключение: Niri отключает
 clip-to-geometry, клиенты убирают заголовок сами. Меняешь стандарт в одном
 файле — подтягивается везде. Иконки —
@@ -285,8 +286,12 @@ systemctl --user restart noctalia   # перезапустить вручную
 смотри `journalctl --user -u noctalia -b` и `coredumpctl list`.
 
 Spotify идёт со Spicetify-темой `Win98` и принудительно через XWayland:
-рамка квадратная от Niri, без синих Wayland-CSD; шрифт Monocraft, всё
-квадратное, палитра и токены Encore ч/б/серый/красный. Размер окна:
+рамка квадратная от Niri, без синих Wayland-CSD; весь интерфейс на Monocraft
+(включая Encore-токены `SpotifyMixUI`/`CircularSp`), всё квадратное, палитра
+и токены Encore ч/б/серый/красный, тёмная основа без белых вспышек. Белая
+CEF-полоса заголовка `Spotify Premium` (её рисует сам CEF на тайловых WM,
+а не GTK/DOM) убрана LD_PRELOAD-шимом `cef_noframe` из `modules/packages.nix`.
+Размер окна:
 `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,
 `Mod+Shift+колесо` — ширина окна ±5%.
