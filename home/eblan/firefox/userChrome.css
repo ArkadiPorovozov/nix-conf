@@ -47,7 +47,7 @@
 }
 
 #navigator-toolbox {
-  border-bottom: 1px dotted var(--w98-line) !important;
+  border-bottom: none !important;
 }
 
 /* Заголовок окна — стандарт: 26 px, #242424, название по центру,
@@ -59,9 +59,10 @@
   color: var(--w98-fg) !important;
   min-height: {{titlebarHeight}}px !important;
   max-height: {{titlebarHeight}}px !important;
-  border-bottom: 1px dotted var(--w98-line) !important;
+  border: none !important;
   border-radius: 0 !important;
   padding: 0 !important;
+  box-shadow: none !important;
 }
 
 #titlebar-content {
@@ -99,16 +100,15 @@
   width: {{titleButtonSize}}px !important;
   height: {{titleButtonSize}}px !important;
   padding: 0 !important;
-  margin: 1px 2px !important;
-  background-color: var(--w98-bg2) !important;
+  margin: 1px 1px !important;
+  background-color: transparent !important;
   background-image: none !important;
   color: var(--w98-fg) !important;
   fill: currentColor !important;
   stroke: currentColor !important;
-  border: {{borderWidth}}px solid var(--w98-blight) !important;
+  border: none !important;
   border-radius: 0 !important;
-  box-shadow: inset 1px 1px 0 var(--w98-blight),
-    inset -1px -1px 0 var(--w98-bdark) !important;
+  box-shadow: none !important;
   -moz-appearance: none !important;
   appearance: none !important;
 }
@@ -120,12 +120,11 @@
   height: {{titleButtonSize}}px !important;
   padding: 0 !important;
   margin: 0 !important;
-  background-color: var(--w98-bg2) !important;
-  background-size: 12px !important;
-  border: {{borderWidth}}px solid var(--w98-blight) !important;
+  background-color: transparent !important;
+  background-size: 13px !important;
+  border: none !important;
   border-radius: 0 !important;
-  box-shadow: inset 1px 1px 0 var(--w98-blight),
-    inset -1px -1px 0 var(--w98-bdark) !important;
+  box-shadow: none !important;
   fill: currentColor !important;
   stroke: currentColor !important;
   -moz-context-properties: fill, fill-opacity, stroke !important;
@@ -140,29 +139,23 @@
 
 .titlebar-button:hover,
 .titlebar-button:hover > .toolbarbutton-icon {
-  background-color: var(--w98-bg3) !important;
+  background-color: var(--w98-bg2) !important;
 }
 
-/* Close: обычный квадрат с тонким красным крестиком. */
+/* Close: как в foot — тонкий красный крестик без рамки. */
 .titlebar-button.close-button,
 .titlebar-button.titlebar-close,
 .titlebar-close,
 #titlebar-close {
-  background-color: var(--w98-bg2) !important;
-  border-color: var(--w98-blight) !important;
+  background-color: transparent !important;
   color: var(--w98-red2) !important;
-  box-shadow: inset 1px 1px 0 var(--w98-blight),
-    inset -1px -1px 0 var(--w98-bdark) !important;
 }
 
 .titlebar-close > .toolbarbutton-icon,
 #titlebar-close > .toolbarbutton-icon,
 #titlebar-close > image {
-  background-color: var(--w98-bg2) !important;
-  border-color: var(--w98-blight) !important;
+  background-color: transparent !important;
   color: var(--w98-red2) !important;
-  box-shadow: inset 1px 1px 0 var(--w98-blight),
-    inset -1px -1px 0 var(--w98-bdark) !important;
 }
 
 .titlebar-button.close-button:hover,
@@ -172,7 +165,6 @@
 .titlebar-close:hover > .toolbarbutton-icon,
 #titlebar-close:hover > .toolbarbutton-icon {
   background-color: var(--w98-close) !important;
-  border-color: var(--w98-close-border) !important;
   color: var(--w98-fg) !important;
 }
 

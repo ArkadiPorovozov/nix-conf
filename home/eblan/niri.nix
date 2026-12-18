@@ -41,13 +41,18 @@ in
         center-focused-column "on-overflow"
         default-column-width { proportion 0.65; }
 
-        // Win98: без обводки вокруг активного окна (была синяя рамка в фокусе).
+        // Win98/foot: без focus-ring (синей обводки), но с тонкой сплошной
+        // рамкой 1px #3a3a3a вокруг каждого окна (и активного, и нет).
+        // В fullscreen niri сам скрывает рамку.
         focus-ring {
             off
         }
 
         border {
-            off
+            width 1
+            active-color "${std.colors.blight}"
+            inactive-color "${std.colors.blight}"
+            urgent-color "${std.colors.red2}"
         }
 
         shadow {

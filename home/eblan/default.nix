@@ -103,12 +103,7 @@ let
       background-image: none;
       background-color: ${std.colors.bg3};
       color: ${std.colors.fg};
-      border-top-width: 0;
-      border-right-width: 0;
-      border-bottom-width: 1px;
-      border-left-width: 0;
-      border-style: dotted;
-      border-color: ${std.colors.line};
+      border: none;
       border-radius: 0px !important;
       box-shadow: none !important;
     }
@@ -134,15 +129,13 @@ let
       min-width: ${std.tokens.titleButtonSize}px;
       min-height: ${std.tokens.titleButtonSize}px;
       padding: 0;
-      margin: 1px 2px;
+      margin: 1px 1px;
       background-image: none;
-      background-color: ${std.colors.bg2};
+      background-color: transparent;
       color: ${std.colors.fg};
-      border-width: 1px;
-      border-style: solid;
-      border-color: ${std.colors.blight};
+      border: none;
       border-radius: 0px !important;
-      box-shadow: inset 1px 1px 0 ${std.colors.blight}, inset -1px -1px 0 ${std.colors.bdark};
+      box-shadow: none !important;
       -gtk-icon-shadow: none;
     }
 
@@ -150,18 +143,23 @@ let
     .titlebar button.titlebutton:hover,
     windowcontrols button:hover,
     windowcontrols > button:hover {
-      background-color: ${std.colors.bg3};
+      background-color: ${std.colors.bg2};
     }
 
-    /* Красный тонкий крестик на обычном квадрате (не красная заливка). */
+    headerbar button.titlebutton:active,
+    .titlebar button.titlebutton:active,
+    windowcontrols button:active,
+    windowcontrols > button:active {
+      background-color: ${std.colors.bg};
+    }
+
+    /* Как в foot: тонкий красный крестик без рамки, заливка только при наведении. */
     headerbar button.titlebutton.close,
     .titlebar button.titlebutton.close,
     windowcontrols button.close,
     windowcontrols > button.close {
-      background-color: ${std.colors.bg2};
-      border-color: ${std.colors.blight};
+      background-color: transparent;
       color: ${std.colors.red2};
-      box-shadow: inset 1px 1px 0 ${std.colors.blight}, inset -1px -1px 0 ${std.colors.bdark};
     }
 
     headerbar button.titlebutton.close:hover,
@@ -169,7 +167,6 @@ let
     windowcontrols button.close:hover,
     windowcontrols > button.close:hover {
       background-color: ${std.colors.close};
-      border-color: ${std.colors.closeBorder};
       color: ${std.colors.fg};
     }
 
@@ -403,6 +400,8 @@ in
       # Рамка/заголовок по единому стандарту окна (themes/win98-standard.nix):
       # 26 px, тёмно-серый, квадратный; тонкий красный крестик у close и
       # квадрат maximize. Текст заголовка рисуется по центру.
+      # Внешнюю рамку 1px #3a3a3a рисует Niri для всех окон одинаково,
+      # поэтому у foot собственная рамка отключена (не двоится).
       csd = {
         preferred = "client";
         size = std.tokens.titlebarHeight;
@@ -413,7 +412,7 @@ in
         button-minimize-color = footColor std.colors.bg2;
         button-maximize-color = footColor std.colors.bg2;
         button-close-color = footColor std.colors.close;
-        border-width = std.tokens.borderWidth;
+        border-width = "0";
         border-color = footColor std.colors.blight;
         hide-when-maximized = "no";
         double-click-to-maximize = "yes";
@@ -630,6 +629,10 @@ in
   # из-за чего заголовок был синим), всё квадратное, палитра — ч/б/серый/красный.
   programs.spicetify = {
     enable = true;
+    # CEF/Spotify под Niri: явно X11 (XWayland), как VSCodium. На нативном
+    # Wayland окно рисует свои CSD со скруглениями и синей рамкой, а на X11
+    # оно прямоугольное и попадает под общий стиль Niri/Win98.
+    wayland = false;
 
     theme = {
       name = "Win98";

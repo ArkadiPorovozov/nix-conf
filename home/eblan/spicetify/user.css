@@ -39,10 +39,11 @@
   background-image: none !important;
 }
 
-/* Тонкая пунктирная граница снизу — как у titlebar в теме Win98. */
+/* Как foot: верхняя полоса #242424, без пунктирной границы. */
 .Root__globalNav,
 .main-topBar-container {
-  border-bottom: 1px dotted #ffffff !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 .main-globalNav-searchInputContainer,
@@ -68,6 +69,64 @@
 *::before,
 *::after {
   border-radius: 0 !important;
+}
+
+/* Шрифт Monocraft как во всей системе. */
+body,
+button,
+input,
+select,
+textarea {
+  font-family: "Monocraft", monospace !important;
+}
+
+/* Токены новых версий Spotify (Encore): убираем синие/зелёные акценты
+   и скругления, оставляем палитру Win98Dark как у foot. */
+:root,
+.Root {
+  --background-base: #101010 !important;
+  --background-highlight: #1a1a1a !important;
+  --background-press: #000000 !important;
+  --background-elevated-base: #1a1a1a !important;
+  --background-elevated-highlight: #242424 !important;
+  --background-elevated-press: #000000 !important;
+  --background-tinted-base: #1a1a1a !important;
+  --background-tinted-highlight: #242424 !important;
+  --background-tinted-press: #101010 !important;
+  --background-unsafe-for-small-text-base: #1a1a1a !important;
+  --background-unsafe-for-small-text-highlight: #242424 !important;
+  --background-unsafe-for-small-text-press: #101010 !important;
+  --text-base: #ffffff !important;
+  --text-subdued: #a0a0a0 !important;
+  --text-bright-accent: #ffffff !important;
+  --text-negative: #ff5555 !important;
+  --text-warning: #ff5555 !important;
+  --text-positive: #ffffff !important;
+  --text-announcement: #ffffff !important;
+  --essential-base: #ffffff !important;
+  --essential-subdued: #a0a0a0 !important;
+  --essential-bright-accent: #ffffff !important;
+  --essential-negative: #aa0000 !important;
+  --essential-warning: #ff5555 !important;
+  --essential-positive: #ffffff !important;
+  --essential-announcement: #ffffff !important;
+  --decorative-base: #3a3a3a !important;
+  --decorative-subdued: #242424 !important;
+  --border-base: #3a3a3a !important;
+  --border-subdued: #3a3a3a !important;
+  --encore-border-radius: 0px !important;
+  --encore-border-width: 1px !important;
+  --font-family: "Monocraft", monospace !important;
+  --fallback-fonts: "Monocraft", monospace !important;
+}
+
+/* Кнопки окна Spotify, если рисуются в DOM — квадратные, close красный. */
+.main-topBar-windowControls button,
+.main-topBar-container button[aria-label="Закрыть"],
+.main-topBar-container button[aria-label="Close"] {
+  border-radius: 0 !important;
+  color: #ff5555 !important;
+  background-color: transparent !important;
 }
 
 /* ---------------------------------------------------------------------------

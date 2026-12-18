@@ -38,10 +38,8 @@ headerbar,
   background-image: none;
   background-color: @bg3;
   color: @fg;
-  border-bottom-width: 1px;
-  border-bottom-style: dotted;
-  border-bottom-color: @line;
-  box-shadow: inset 0 1px 0 @blight;
+  border: none;
+  box-shadow: none;
 }
 
 headerbar:backdrop,
@@ -50,47 +48,54 @@ headerbar:backdrop,
 }
 
 headerbar .title,
-headerbar:backdrop .title {
+headerbar:backdrop .title,
+.titlebar .title,
+.titlebar:backdrop .title {
   color: @fg;
   font-weight: bold;
   text-align: center;
 }
 
 headerbar button.titlebutton,
+.titlebar button.titlebutton,
 windowcontrols button {
   min-width: {{titleButtonSize}}px;
   min-height: {{titleButtonSize}}px;
   padding: 0;
-  margin: 1px 2px;
-  -gtk-icon-size: 12px;
+  margin: 1px 1px;
+  -gtk-icon-size: 13px;
   -gtk-icon-shadow: none;
   background-image: none;
-  background-color: @bg2;
+  background-color: transparent;
   color: @fg;
-  border-width: 1px;
-  border-style: solid;
-  border-color: @blight;
-  box-shadow: inset 1px 1px 0 @blight, inset -1px -1px 0 @bdark;
+  border: none;
+  box-shadow: none;
 }
 
 headerbar button.titlebutton:hover,
+.titlebar button.titlebutton:hover,
 windowcontrols button:hover {
-  background-color: @bg3;
+  background-color: @bg2;
+}
+
+headerbar button.titlebutton:active,
+.titlebar button.titlebutton:active,
+windowcontrols button:active {
+  background-color: @bg;
 }
 
 /* Красный тонкий крестик на обычном квадрате (не красная заливка). */
 headerbar button.titlebutton.close,
+.titlebar button.titlebutton.close,
 windowcontrols button.close {
-  background-color: @bg2;
-  border-color: @blight;
+  background-color: transparent;
   color: @red2;
-  box-shadow: inset 1px 1px 0 @blight, inset -1px -1px 0 @bdark;
 }
 
 headerbar button.titlebutton.close:hover,
+.titlebar button.titlebutton.close:hover,
 windowcontrols button.close:hover {
   background-color: @close;
-  border-color: @close_border;
   color: @fg;
 }
 

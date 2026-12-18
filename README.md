@@ -212,9 +212,11 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 «развернуть», close с тонким красным крестиком) и шрифт Monocraft 12. Из него
 собираются GTK3/GTK4 и libadwaita (`win98StandardCss`), Firefox
 `userChrome.css`, foot (CSD 26 px, патч: центрированный заголовок и тонкий
-красный крестик close), Niri (квадратные окна/попапы, `tiled-state`
-и индикаторы вкладок в палитре стандарта); VSCodium (custom title bar,
-centered title) и Spotify (верхняя полоса) приведены к тем же цветам.
+красный крестик close), Niri (квадратные окна/попапы, `tiled-state`,
+тонкая рамка 1px `#3a3a3a` вокруг всех окон и индикаторы вкладок в палитре
+стандарта); VSCodium (custom title bar, centered title) и Spotify
+(XWayland, Monocraft, верхняя полоса и палитра Encore) приведены к тем же
+цветам.
 Fullscreen-окна (видео в Firefox, игры) — исключение: Niri отключает
 clip-to-geometry, клиенты убирают заголовок сами. Меняешь стандарт в одном
 файле — подтягивается везде. Иконки —
@@ -280,8 +282,10 @@ systemctl --user restart noctalia   # перезапустить вручную
 настроен в `modules/nvidia.nix`. Если после падения сервис не поднялся —
 смотри `journalctl --user -u noctalia -b` и `coredumpctl list`.
 
-Spotify идёт со Spicetify-темой `Win98`: верхняя полоса серая (не синяя),
-всё квадратное, палитра ч/б/серый/красный. Размер окна: `Mod+F` — полный
+Spotify идёт со Spicetify-темой `Win98` и принудительно через XWayland:
+рамка квадратная от Niri, без синих Wayland-CSD; шрифт Monocraft, всё
+квадратное, палитра и токены Encore ч/б/серый/красный. Размер окна:
+`Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,
 `Mod+Shift+колесо` — ширина окна ±5%.
 
