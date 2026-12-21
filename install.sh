@@ -17,7 +17,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-18.5"
+INSTALLER_BUILD="2026-12-18.6"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"

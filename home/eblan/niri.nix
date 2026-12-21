@@ -7,6 +7,49 @@
 let
   # Единый стандарт окна: цвета индикаторов вкладок и квадратные окна.
   std = import ../../themes/win98-standard.nix;
+
+  # Проверка физически зажатого Super через /dev/input/event* (EVIOCGKEY):
+  # нужна, чтобы после Mod+колеса не остался виртуально зажатый Super.
+  metaHeld = pkgs.stdenv.mkDerivation {
+    pname = "win98-meta-held";
+    version = "1";
+    src = ./meta-held.c;
+    dontUnpack = true;
+    buildInputs = [ pkgs.linuxHeaders ];
+    buildPhase = ''
+      runHook preBuild
+      $CC -O2 -Wall -Wextra "$src" -o win98-meta-held
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 win98-meta-held "$out/bin/win98-meta-held"
+      runHook postInstall
+    '';
+    meta = {
+      description = "Checks whether Super is physically held (evdev EVIOCGKEY)";
+      license = lib.licenses.mit;
+      platforms = lib.platforms.linux;
+    };
+  };
+
+  # Mod+колесо/тачпад: перелистывание вкладок Niri или вкладок/страниц
+  # приложения (Ctrl+PageUp/Down, Spotify — Alt+Left/Right) через ydotool.
+  wheelFlip = pkgs.writeShellScriptBin "win98-wheel-flip" ''
+    export PATH="${
+      lib.makeBinPath (
+        with pkgs;
+        [
+          niri
+          jq
+          ydotool
+          coreutils
+        ]
+      )
+    }:${metaHeld}/bin:$PATH"
+    export YDOTOOL_SOCKET="''${YDOTOOL_SOCKET:-/run/ydotoold/socket}"
+    exec ${pkgs.bash}/bin/bash ${./win98-wheel.sh} "$@"
+  '';
 in
 {
   xdg.configFile."niri/config.kdl".text = ''
@@ -225,19 +268,20 @@ in
         Mod+Ctrl+8 { move-column-to-workspace 8; }
         Mod+Ctrl+9 { move-column-to-workspace 9; }
 
-        // Колесо мыши / тачпад с Mod: вкладки (окна) внутри колонки, не
-        // рабочие столы. Столы — Mod+U/I, Mod+1..9, Mod+Tab. Чтобы появились
-        // вкладки, колонку нужно перевести в табнутый режим через Mod+W
-        // (окна — в одну колонку через Mod+Comma).
-        Mod+WheelScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
+        // Колесо мыши / тачпад с Mod: перелистывание вкладок и страниц, не
+        // рабочие столы. Сначала окна Niri в текущей колонке (вкладки Niri
+        // по кругу), а если окно одно — Ctrl+PageDown/Up в приложении
+        // (вкладки Firefox/VSCodium и т.п.; в Spotify — Alt+Right/Left).
+        // Столы — Mod+U/I, Mod+1..9, Mod+Tab.
+        Mod+WheelScrollDown cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip down"; }
+        Mod+WheelScrollUp cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip up"; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
         // На ноутбуке libinput отдаёт прокрутку тачпада отдельными событиями
         // (TouchpadScroll), поэтому одних WheelScroll недостаточно.
-        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-up; }
+        Mod+TouchpadScrollDown cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip down"; }
+        Mod+TouchpadScrollUp cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip up"; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
 
