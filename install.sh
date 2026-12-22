@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.16"
+INSTALLER_BUILD="2026-12-22.17"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -838,12 +838,34 @@ write_skip_list() {
   } >"$SKIP_FILE"
 }
 
-failed_packages() {
-  tr '\r' '\n' <"$1" 2>/dev/null \
-    | sed -nE \
-        -e "s#.*builder for '/nix/store/[a-z0-9]{32}-([^']+)\.drv' failed.*#\1#p" \
-        -e "s#.*cannot build '/nix/store/[a-z0-9]{32}-([^']+)\.drv'.*#\1#p" \
-    | sort -u
+# Все упоминания упавших derivations в логе Nix (новый формат "Cannot build"
+# и старый "builder for ... failed"), включая цепочку "dependency failed".
+failed_all_names() {
+  tr '\r' '\n' <"$1" 2>/dev/null | awk '
+    /Cannot build/ && /\/nix\/store\// {
+      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); print n; next
+    }
+    /builder for/ && /\/nix\/store\// && /failed/ {
+      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); print n
+    }
+  ' | sort -u
+}
+
+# Корневая причина: derivation с "Reason: builder failed" (не "dependency
+# failed") или старый формат "builder for ... failed".
+failed_leaf_names() {
+  tr '\r' '\n' <"$1" 2>/dev/null | awk '
+    /Cannot build/ && /\/nix\/store\// {
+      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); pending=n; next
+    }
+    /Reason:/ {
+      if (pending != "" && index($0, "dependency failed") == 0) print pending
+      pending=""; next
+    }
+    /builder for/ && /\/nix\/store\// && /failed/ {
+      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); print n
+    }
+  ' | sort -u
 }
 
 attempt_get() {
@@ -908,13 +930,18 @@ while [ "$BUILD_DONE" -eq 0 ]; do
     esac
   fi
 
-  mapfile -t failed < <(failed_packages "$REBUILD_LOG")
-  if [ "${#failed[@]}" -eq 0 ]; then
-    failed=("system-build")
+  mapfile -t failed_leaf < <(failed_leaf_names "$REBUILD_LOG")
+  mapfile -t failed_all < <(failed_all_names "$REBUILD_LOG")
+  if [ "${#failed_leaf[@]}" -eq 0 ]; then
+    if [ "${#failed_all[@]}" -gt 0 ]; then
+      failed_leaf=("${failed_all[@]}")
+    else
+      failed_leaf=("system-build")
+    fi
   fi
 
   fatal_reason=""
-  for pkg in "${failed[@]}"; do
+  for pkg in "${failed_leaf[@]}"; do
     if [ "$pkg" = "system-build" ]; then
       cnt="$(attempt_get "$pkg")"
       cnt=$(( ${cnt:-0} + 1 ))
@@ -927,7 +954,18 @@ while [ "$BUILD_DONE" -eq 0 ]; do
     fi
 
     if is_skipped_pkg "$pkg"; then
-      fatal_reason="package $pkg still fails after being skipped (dependency or not a top-level package)"
+      # Мог появиться новый верхний пакет в цепочке зависимостей — добавляем
+      # все новые имена из цепочки; если новых нет, пропуск не помог.
+      new_skip=0
+      for s in "${failed_all[@]}"; do
+        if [ -n "$s" ] && ! is_skipped_pkg "$s"; then
+          add_skipped_pkg "$s"
+          new_skip=1
+        fi
+      done
+      if [ "$new_skip" -eq 0 ]; then
+        fatal_reason="package $pkg still fails after being skipped (dependency or not in package lists)"
+      fi
       continue
     fi
 
@@ -936,6 +974,14 @@ while [ "$BUILD_DONE" -eq 0 ]; do
     attempt_set "$pkg" "$cnt"
     if [ "$cnt" -ge "$MAX_PKG_ATTEMPTS" ]; then
       say ALERT "Package $pkg failed $cnt times, skipping it for now" "SKIP"
+      # Пропускаем не только корневую причину (например source-архив), но и
+      # всю цепочку "Cannot build": среди имён есть верхний пакет из
+      # environment.systemPackages/home.packages, который и отфильтруется.
+      for s in "${failed_all[@]}"; do
+        if [ -n "$s" ]; then
+          add_skipped_pkg "$s"
+        fi
+      done
       add_skipped_pkg "$pkg"
     else
       say WARN "Package $pkg failed (attempt $cnt/$MAX_PKG_ATTEMPTS), retrying" "RETRY"
@@ -962,7 +1008,7 @@ if [ "${#SKIP_LIST[@]}" -gt 0 ]; then
     say OK "Skipped packages installed on retry: ${retry_list[*]}" "INSTALLED"
   else
     LAST_STEP_LOG="$REBUILD_LOG"
-    perfail="$(failed_packages "$REBUILD_LOG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
+    perfail="$(failed_leaf_names "$REBUILD_LOG" | tr '\n' ' ' | sed 's/[[:space:]]*$//')"
     say WARN "Retry failed${perfail:+ ($perfail)}; permanently skipping: ${retry_list[*]}" "SKIPPED"
     SKIP_LIST=("${retry_list[@]}")
     write_skip_list "${SKIP_LIST[@]}"
