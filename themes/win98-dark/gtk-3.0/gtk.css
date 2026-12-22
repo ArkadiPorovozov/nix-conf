@@ -253,6 +253,24 @@ treeview.view:selected:focus {
   color: @bdark;
 }
 
+/* Выделение в иконочных видах (PCManFM и рабочий стол dicons): та же
+   Win98-подсветка (белый фон, чёрный текст), без синего. */
+iconview.view:selected,
+iconview.view:selected:focus,
+iconview:selected,
+iconview:selected:focus {
+  background-color: @fg;
+  color: @bdark;
+}
+
+/* Рамка выделения мышью (rubberband) в PCManFM и на рабочем столе. */
+.rubberband,
+rubberband {
+  background-color: alpha(@fg, 0.20);
+  border: 1px solid @fg;
+  border-radius: 0;
+}
+
 treeview.view header button {
   background-color: @bg2;
   color: @fg;
