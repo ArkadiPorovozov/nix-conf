@@ -355,7 +355,13 @@ GVfs для корзины/сети/дисков включён в `modules/desk
 Noctalia и `caja-desktop` запускаются как **systemd user services**
 (`noctalia.service`, `caja-desktop.service`), а не через `spawn-at-startup`.
 Если графическая оболочка упадёт, systemd перезапустит её через 2 секунды.
-Посмотреть статус и причину падения:
+Если Noctalia упала/не стартовала (не при штатном stop/restart), её
+`ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
+открывается терминал foot `Win98 recovery` с последними строками
+`journalctl --user -u noctalia` — можно починить и пересобрать без ребута.
+Терминал открывается только один за раз и не открывается при обычном
+перезапуске установщиком или выходе из сессии. Посмотреть статус и причину
+падения:
 
 ```bash
 systemctl --user status noctalia caja-desktop

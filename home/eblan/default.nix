@@ -83,6 +83,20 @@ let
     exec ${pkgs.bash}/bin/bash ${./win98-info.sh} "$@"
   '';
 
+  # Recovery terminal: ExecStopPost of noctalia.service opens foot in the
+  # running Niri session when the desktop shell crashes (not on clean
+  # stop/restart by the installer or logout).
+  shellFallback = pkgs.writeShellScriptBin "win98-shell-fallback" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        foot
+        procps
+        coreutils
+      ])
+    }:$PATH"
+    exec ${pkgs.bash}/bin/bash ${./shell-fallback.sh} "$@"
+  '';
+
   # Firefox userChrome.css тоже собирается из стандарта (цвета/высота
   # заголовка), чтобы окно Firefox было таким же, как GTK-окна.
   firefoxUserChrome = pkgs.writeText "win98-userChrome.css" (
@@ -338,6 +352,7 @@ in
     pixelIcons
     perlinWallpaper
     infoCmd
+    shellFallback
     caja
     brightnessctl
     playerctl
@@ -374,6 +389,13 @@ in
       grep = "grep --color=auto";
     };
     initExtra = ''
+      if [ "''${WIN98_RECOVERY:-0}" = "1" ]; then
+        printf '\n  Noctalia shell crashed - recovery terminal in Niri session.\n'
+        printf '  Last log lines (journalctl --user -u noctalia -b):\n\n'
+        journalctl --user -u noctalia -n 12 --no-pager 2>/dev/null | sed 's/^/  /'
+        printf '\n  After fixing: rebuild  (or systemctl --user start noctalia)\n\n'
+        unset WIN98_RECOVERY
+      fi
       _nixos_host() {
         local host
         if systemd-detect-virt --quiet 2>/dev/null; then host=vm; else host=nixos; fi
@@ -914,6 +936,9 @@ in
     };
     Service = {
       ExecStart = "${pkgs.noctalia}/bin/noctalia";
+      # If Noctalia crashes, open a recovery foot terminal in the Niri
+      # session (the script ignores clean stops/restarts).
+      ExecStopPost = "${shellFallback}/bin/win98-shell-fallback";
       Restart = "on-failure";
       RestartSec = 2;
     };
