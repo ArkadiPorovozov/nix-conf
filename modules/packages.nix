@@ -84,14 +84,6 @@ in
     python3
   ];
 
-  # Mod+колесо перелистывает вкладки/страницы в приложениях через ydotool
-  # (uinput): ydotoold — системный сервис, сокет /run/ydotoold/socket.
-  # Группа сокета — input (она уже активна в сессии пользователя, в отличие
-  # от новой группы ydotool, которой до перелогина нет в текущем сеансе).
-  hardware.uinput.enable = true;
-  programs.ydotool.enable = true;
-  programs.ydotool.group = "input";
-
   # Throne: прокси-клиент, TUN-режим через setcap (модуль NixOS).
   programs.throne = {
     enable = true;

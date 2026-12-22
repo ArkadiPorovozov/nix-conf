@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Короткая установка одной строкой:
+# One-line installer bootstrap:
 #   curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | bash
 #   curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | EXTRAS=1 bash
 #
-# Сам get.sh (почти) не меняется, поэтому кэш jsDelivr ему не мешает.
-# Он скачивает актуальный install.sh с зеркал, проверяет синтаксис (bash -n)
-# и маркер конца (# WIN98_INSTALLER_EOF) и только потом запускает.
+# get.sh itself almost never changes, so the jsDelivr cache does not matter.
+# It downloads the current install.sh from mirrors, validates syntax (bash -n)
+# and the end marker (# WIN98_INSTALLER_EOF), and only then runs it.
 set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-# install.sh меняется часто, а jsDelivr кэширует ветку — сбрасываем кэш
-# (может быть throttled, тогда сработают raw/githack).
+# install.sh changes often and jsDelivr caches branches - purge the cache
+# (may be throttled; raw/githack will be used then).
 curl -fsS --connect-timeout 8 --max-time 15 \
   "https://purge.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" >/dev/null 2>&1 || true
 
@@ -33,5 +33,5 @@ do
 done
 
 rm -f "$f"
-echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
+echo "Failed to download install.sh - check your network and try again." >&2
 exit 1

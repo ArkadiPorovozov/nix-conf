@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# /info — сводка о системе, железе и установленной версии конфига.
-# Ничего не меняет: читает /proc, /etc, ~/.config и niri msg.
-# В терминале доступно как `/info` (функция bash) и как `win98-info`.
+# /info - system, hardware and installed config version summary.
+# Read-only: reads /proc, /etc, ~/.config and niri msg.
+# Available in the terminal as `/info` (bash function) and as `win98-info`.
 set -u
 
 have() { command -v "$1" >/dev/null 2>&1; }
-# Ровные столбцы: считаем длину метки в символах UTF-8, а не в байтах.
+# Align columns by UTF-8 character count, not bytes.
 row() {
   local label="$1" val="$2" n pad
   n="$(printf '%s' "$label" | LC_ALL=C.UTF-8 wc -m 2>/dev/null | tr -d '[:space:]')"
@@ -25,15 +25,15 @@ fmt_uptime() {
   h=$((s % 86400 / 3600))
   m=$((s % 3600 / 60))
   if [ "$d" -gt 0 ]; then
-    printf '%d д %d ч %d мин' "$d" "$h" "$m"
+    printf '%dd %dh %dm' "$d" "$h" "$m"
   elif [ "$h" -gt 0 ]; then
-    printf '%d ч %d мин' "$h" "$m"
+    printf '%dh %dm' "$h" "$m"
   else
-    printf '%d мин' "$m"
+    printf '%dm' "$m"
   fi
 }
 
-# Кибибайты -> ГиБ с одним знаком после точки (целочисленно, без bc/awk).
+# KiB -> GiB with one decimal digit (integer math, no bc/awk).
 fmt_gib() {
   local kb="${1:-0}" t
   t=$(( (kb * 10 + 524288) / 1048576 ))
@@ -52,40 +52,40 @@ disk_used() {
     | awk 'NR==2 { printf "%s / %s (%s)", $3, $2, $5 }'
 }
 
-printf '\n  NIXOS WIN98 · /info · %s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || date)"
+printf '\n  NIXOS WIN98 / /info / %s\n' "$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || date)"
 
-sect "Система"
-os_pretty="$( . /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-неизвестно}" )"
-row "Пользователь:" "$(id -un 2>/dev/null || printf '%s' "${USER:-?}") (uid $(id -u 2>/dev/null || printf '?')) · $(uname -n 2>/dev/null || true)"
-row "ОС:" "${os_pretty:-неизвестно}"
+sect "System"
+os_pretty="$( . /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-unknown}" )"
+row "User:" "$(id -un 2>/dev/null || printf '%s' "${USER:-?}") (uid $(id -u 2>/dev/null || printf '?')) / $(uname -n 2>/dev/null || true)"
+row "OS:" "${os_pretty:-unknown}"
 if have nixos-version; then
   row "NixOS:" "$(nixos-version 2>/dev/null || true)"
 fi
-row "Ядро:" "$(uname -r 2>/dev/null || true) ($(uname -m 2>/dev/null || true))"
+row "Kernel:" "$(uname -r 2>/dev/null || true) ($(uname -m 2>/dev/null || true))"
 virt="$(systemd-detect-virt 2>/dev/null || true)"
 if [ -z "$virt" ] || [ "$virt" = "none" ]; then
-  virt="нет (железо)"
+  virt="none (bare metal)"
 fi
-row "Виртуализация:" "$virt"
+row "Virtualization:" "$virt"
 if [ -r /proc/uptime ]; then
   read -r up _ < /proc/uptime || up=0
-  row "Аптайм:" "$(fmt_uptime "${up:-0}")"
+  row "Uptime:" "$(fmt_uptime "${up:-0}")"
 fi
 gen_link="$(readlink /nix/var/nix/profiles/system 2>/dev/null || true)"
 gen="${gen_link#system-}"
 gen="${gen%-link}"
 if [[ "$gen" =~ ^[0-9]+$ ]]; then
   gdate="$(mtime "/nix/var/nix/profiles/$gen_link" '+%Y-%m-%d %H:%M')"
-  row "Поколение NixOS:" "$gen${gdate:+ (переключено $gdate)}"
+  row "NixOS generation:" "$gen${gdate:+ (switched $gdate)}"
 fi
 
-sect "Конфиг nix-conf"
+sect "Config nix-conf"
 state="$HOME/.config/nixos-config"
 rev="$(head -n1 "$state/revision" 2>/dev/null || true)"
 build="$(head -n1 "$state/build" 2>/dev/null || true)"
 rev_date="$(mtime "$state/revision" '+%Y-%m-%d %H:%M')"
-row "Коммит конфига:" "${rev:-не записан}${rev_date:+ (установлен $rev_date)}"
-row "Билд установщика:" "${build:-не записан}"
+row "Config commit:" "${rev:-not recorded}${rev_date:+ (installed $rev_date)}"
+row "Installer build:" "${build:-not recorded}"
 
 copy="$HOME/nixos-config"
 if [ -d "$copy" ]; then
@@ -100,11 +100,11 @@ if [ -d "$copy" ]; then
   fi
   diff_note=""
   if [ -n "$copy_rev" ] && [ -n "$rev" ] && [ "$copy_rev" != "${rev:0:7}" ]; then
-    diff_note=" · копия отличается от установленного коммита"
+    diff_note=" / copy differs from installed commit"
   fi
-  row "Копия ~/nixos-config:" "${copy_rev:+git $copy_rev · }${copy_date:-нет даты}${diff_note}"
+  row "Copy ~/nixos-config:" "${copy_rev:+git $copy_rev / }${copy_date:-no date}${diff_note}"
 else
-  row "Копия ~/nixos-config:" "каталог не найден"
+  row "Copy ~/nixos-config:" "directory not found"
 fi
 
 host_profile="nixos"
@@ -112,64 +112,33 @@ if systemd-detect-virt --quiet 2>/dev/null; then
   host_profile="vm"
 fi
 if [ -f "$state/extras" ]; then
-  extras_txt="включены"
+  extras_txt="enabled"
   host_profile="$host_profile-extras"
 else
-  extras_txt="выключены"
+  extras_txt="disabled"
 fi
-row "Профиль сборки:" "$host_profile  (~/nixos-config#$host_profile)"
+row "Build profile:" "$host_profile  (~/nixos-config#$host_profile)"
 row "Extras:" "$extras_txt"
 
 kdl="$HOME/.config/niri/config.kdl"
 if [ -f "$kdl" ]; then
-  if grep -q 'win98-wheel-flip' "$kdl" 2>/dev/null; then
-    row "Mod+колесо:" "применён (win98-wheel-flip в config.kdl)"
-  else
-    row "Mod+колесо:" "НЕТ в config.kdl — конфиг старый"
-  fi
   if have niri; then
     if niri validate >/dev/null 2>&1; then
-      row "Конфиг Niri:" "валиден (niri validate)"
+      row "Niri config:" "valid (niri validate)"
     else
-      row "Конфиг Niri:" "ОШИБКА (niri validate — niri взял старый конфиг)"
+      row "Niri config:" "ERROR (niri validate failed, niri keeps old config)"
     fi
   fi
-else
-  row "Mod+колесо:" "config.kdl не найден"
-fi
-
-if have systemctl; then
-  yst="$(systemctl is-active ydotoold 2>/dev/null || true)"
-  sock="${YDOTOOL_SOCKET:-/run/ydotoold/socket}"
-  if [ -S "$sock" ]; then
-    sstat="$(stat -c '%U:%G %a' "$sock" 2>/dev/null || true)"
-    sock_info="$sock${sstat:+ ($sstat)}"
+  if grep -q 'focus-window-down' "$kdl" 2>/dev/null; then
+    row "Mod+wheel:" "native Niri tabs (focus-window-down/up)"
   else
-    sock_info="$sock — нет сокета"
-  fi
-  row "ydotoold:" "${yst:-неизвестно} · $sock_info"
-fi
-
-if have win98-meta-held; then
-  mh="$(win98-meta-held 2>/dev/null || printf '?')"
-  row "Super (физ.):" "$mh"
-fi
-
-wlog="/tmp/win98-wheel.log"
-if [ ! -f "$wlog" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -f "$XDG_RUNTIME_DIR/win98-wheel.log" ]; then
-  wlog="$XDG_RUNTIME_DIR/win98-wheel.log"
-fi
-if [ -f "$wlog" ]; then
-  wlast="$(tail -n 1 "$wlog" 2>/dev/null | cut -c1-80)"
-  row "Лог колеса:" "$(stat -c %s "$wlog" 2>/dev/null || printf '?') Б · $wlog"
-  if [ -n "$wlast" ]; then
-    row "" "→ $wlast"
+    row "Mod+wheel:" "not found in config.kdl"
   fi
 else
-  row "Лог колеса:" "нет ($wlog)"
+  row "Niri config:" "config.kdl not found"
 fi
 
-sect "Железо"
+sect "Hardware"
 cpu=""
 if [ -r /proc/cpuinfo ]; then
   while IFS= read -r l; do
@@ -179,7 +148,7 @@ if [ -r /proc/cpuinfo ]; then
   done < /proc/cpuinfo
 fi
 ncpu="$(nproc 2>/dev/null || true)"
-row "CPU:" "${cpu:-неизвестно}${ncpu:+ · $ncpu потоков}"
+row "CPU:" "${cpu:-unknown}${ncpu:+ / $ncpu threads}"
 
 mt=0
 ma=0
@@ -194,7 +163,7 @@ fi
 if [ "${mt:-0}" -gt 0 ]; then
   used=$((mt - ma))
   if [ "$used" -lt 0 ]; then used=0; fi
-  row "Память:" "$(fmt_gib "$mt") всего, занято $(fmt_gib "$used")"
+  row "Memory:" "$(fmt_gib "$mt") total, $(fmt_gib "$used") used"
 fi
 
 if have lspci; then
@@ -202,47 +171,47 @@ if have lspci; then
     | grep -Ei 'VGA compatible controller|3D controller|Display controller' \
     | cut -d' ' -f2- | paste -sd ';' -)"
   if [ -n "$gpus" ]; then
-    row "Видео:" "${gpus//; /; }"
+    row "GPU:" "${gpus//; /; }"
   fi
 fi
 if [ -r /proc/driver/nvidia/version ]; then
   ndrv="$(head -n 1 /proc/driver/nvidia/version 2>/dev/null \
     | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1 || true)"
   if [ -n "$ndrv" ]; then
-    row "Драйвер NVIDIA:" "$ndrv"
+    row "NVIDIA driver:" "$ndrv"
   fi
 fi
 
 if have df; then
-  row "Диск /:" "$(disk_used /)"
+  row "Disk /:" "$(disk_used /)"
   if mountpoint -q /mnt/d 2>/dev/null; then
-    row "Диск /mnt/d:" "$(disk_used /mnt/d)"
+    row "Disk /mnt/d:" "$(disk_used /mnt/d)"
   fi
 fi
 
-sect "Сессия"
+sect "Session"
 if have niri; then
   row "Niri:" "$(niri --version 2>/dev/null | head -n 1 || true)"
 fi
-row "Wayland:" "${WAYLAND_DISPLAY:-нет} · NIRI_SOCKET=${NIRI_SOCKET:-нет}"
+row "Wayland:" "${WAYLAND_DISPLAY:-none} / NIRI_SOCKET=${NIRI_SOCKET:-none}"
 if have niri && have jq && [ -n "${NIRI_SOCKET:-}" ]; then
   outs="$(niri msg --json outputs 2>/dev/null | jq -r '
     to_entries[]
     | .key as $name | .value as $o | ($o.current_mode) as $m
-    | if $m == null then "\($name): выключен"
+    | if $m == null then "\($name): off"
       else ($o.modes[$m]) as $md
-      | "\($name): \($md.width)x\($md.height)@\(($md.refresh_rate / 1000) | floor) Гц)"
+      | "\($name): \($md.width)x\($md.height)@\(($md.refresh_rate / 1000) | floor) Hz)"
       end
   ' 2>/dev/null | paste -sd ';' - || true)"
   if [ -n "$outs" ]; then
-    row "Экран:" "${outs//; /; }"
+    row "Display:" "${outs//; /; }"
   fi
   win="$(niri msg --json windows 2>/dev/null | jq -r '
     [.[] | select(.is_focused)][0]
-    | if . == null then "" else "\(.app_id // "?") — \(.title // "")" end
+    | if . == null then "" else "\(.app_id // "?") / \(.title // "")" end
   ' 2>/dev/null | tr '\n' ' ' | cut -c1-100 || true)"
   if [ -n "$win" ]; then
-    row "Окно в фокусе:" "$win"
+    row "Focused window:" "$win"
   fi
 fi
 printf '\n'
