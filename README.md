@@ -114,8 +114,8 @@ curl -fsS --max-time 15 \
   >/dev/null 2>&1 || true
 sleep 1
 for u in \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
 do
@@ -150,8 +150,8 @@ curl -fsS --max-time 15 \
   >/dev/null 2>&1 || true
 sleep 1
 for u in \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
 do
@@ -170,10 +170,10 @@ exit 1
 `rebuild` остаются на профиле с extras. Чтобы убрать их, запусти один раз
 `EXTRAS=0 bash ~/nixos-config/install.sh`.
 
-`raw.githack.com` и `raw.githubusercontent.com` отдают свежий файл без
-долгого кэша, поэтому они первые в списке зеркал (раньше первым был jsDelivr,
-но он кэширует ветку и после purge может отдавать старый `install.sh`).
-Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
+`raw.githubusercontent.com` — основной источник свежего файла (без долгого
+кэша), `raw.githack.com` — его CDN-зеркало; jsDelivr отдаёт закэшированный
+`install.sh` (purge выше помогает, но может быть throttled), поэтому он
+запасной. Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
 перезапускает установщик уже новой версией; дальше ставится ровно проверенная
 ревизия. Если обновление не нужно
 и надо поставить текущую копию скрипта без проверки, добавь флаг

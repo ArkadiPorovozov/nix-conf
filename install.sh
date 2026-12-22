@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.6"
+INSTALLER_BUILD="2026-12-22.7"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -339,8 +339,8 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
         >/dev/null 2>&1 || true
     fi
     for url in \
-      "https://raw.githack.com/$REPO/$BRANCH/install.sh" \
       "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" \
+      "https://raw.githack.com/$REPO/$BRANCH/install.sh" \
       "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" \
       "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
     do
