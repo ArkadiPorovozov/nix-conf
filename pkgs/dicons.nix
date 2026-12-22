@@ -1,15 +1,16 @@
-{ lib, stdenv, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell, foot, pcmanfm }:
+{ lib, stdenv, fetchurl, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell }:
 
-# Рабочий стол с иконками из ~/Desktop: GTK3 + gtk-layer-shell, слой BOTTOM
-# с прозрачным фоном поверх обоев Noctalia. Исходник — форк Geronymos/desktop-icons
-# (GPL-3.0) с ПКМ-меню (создать папку/файл, вставить, терминал здесь, открыть
-# в PCManFM; переименовать, корзина, удалить, свойства, копировать/вырезать)
-# и выделением как в проводнике.
+# Готовый рабочий стол с иконками из ~/Desktop: Geronymos/desktop-icons (dicons).
+# Однофайловое C-приложение на GTK3 + gtk-layer-shell, рисует слой BOTTOM
+# (под окнами, над обоями Noctalia) и не забирает клавиатуру.
 stdenv.mkDerivation {
   pname = "dicons";
-  version = "win98-1";
+  version = "0-unstable-2025-10-04";
 
-  src = ./dicons.c;
+  src = fetchurl {
+    url = "https://raw.githubusercontent.com/Geronymos/desktop-icons/b7428f479fcb87c81618185fe75f28429aa566f0/dicons.c";
+    hash = "sha256-sPyPnOJsfW3KpMfb4ImuHFHU/wigL9JIAe0FyDaNvb0=";
+  };
 
   dontUnpack = true;
 
@@ -28,10 +29,7 @@ stdenv.mkDerivation {
     runHook preBuild
     mkdir -p build
     cp $src build/dicons.c
-    $CC $CFLAGS \
-      -DTERMINAL_BIN='"${foot}/bin/foot"' \
-      -DFILE_MANAGER_BIN='"${pcmanfm}/bin/pcmanfm"' \
-      $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) \
+    $CC $CFLAGS $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) \
       -o build/dicons build/dicons.c \
       $(pkg-config --libs gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) $LDFLAGS
     runHook postBuild
@@ -44,7 +42,7 @@ stdenv.mkDerivation {
   '';
 
   meta = {
-    description = "Desktop icons layer for ~/Desktop (Win98/Niri layer-shell)";
+    description = "Show files from the Desktop directory as icons on the desktop (wlroots layer-shell)";
     homepage = "https://github.com/Geronymos/desktop-icons";
     license = lib.licenses.gpl3Only;
     mainProgram = "dicons";
