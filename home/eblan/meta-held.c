@@ -46,6 +46,8 @@ int main(void)
 {
     int left = 0;
     int right = 0;
+    int opened = 0;
+    int readable = 0;
     glob_t g;
 
     if (glob("/dev/input/event*", 0, NULL, &g) == 0) {
@@ -53,6 +55,7 @@ int main(void)
             int fd = open(g.gl_pathv[i], O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             if (fd < 0)
                 continue;
+            opened++;
 
             if (is_ydotool_device(fd)) {
                 close(fd);
@@ -63,6 +66,7 @@ int main(void)
             memset(keys, 0, sizeof(keys));
 
             if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0) {
+                readable++;
                 if (test_bit(keys, KEY_LEFTMETA))
                     left = 1;
                 if (test_bit(keys, KEY_RIGHTMETA))
@@ -71,6 +75,12 @@ int main(void)
             close(fd);
         }
         globfree(&g);
+    }
+
+    if (opened == 0 || readable == 0) {
+        // Нет доступа к /dev/input/event* (нужна группа input) или устройств нет.
+        puts("error");
+        return 0;
     }
 
     if (left && right)

@@ -150,6 +150,11 @@ if have systemctl; then
   row "ydotoold:" "${yst:-неизвестно} · $sock_info"
 fi
 
+if have win98-meta-held; then
+  mh="$(win98-meta-held 2>/dev/null || printf '?')"
+  row "Super (физ.):" "$mh"
+fi
+
 wlog="/tmp/win98-wheel.log"
 if [ ! -f "$wlog" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -f "$XDG_RUNTIME_DIR/win98-wheel.log" ]; then
   wlog="$XDG_RUNTIME_DIR/win98-wheel.log"

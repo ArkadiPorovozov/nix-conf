@@ -47,6 +47,16 @@ log_line() {
   printf '%s [%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || printf '?')" "$$" "$*" >>"$log" 2>/dev/null || true
 }
 
+# Строго по одному запуску: если два тика колеса обработаются параллельно,
+# их виртуальные release/press Super перепутаются и Mod «залипнет» или
+# наоборот перестанет работать.
+lock="/tmp/win98-wheel.lock"
+exec 9>"$lock" 2>/dev/null || true
+if ! flock -w 1 9 2>/dev/null; then
+  log_line "skip dir=$dir: previous run still busy"
+  exit 0
+fi
+
 log_line "start dir=$dir uid=$(id -u 2>/dev/null || printf '?') groups=$(id -nG 2>/dev/null || printf '?')"
 log_line "NIRI_SOCKET=${NIRI_SOCKET:-<unset>} YDOTOOL_SOCKET=${YDOTOOL_SOCKET:-<unset>}"
 sock="${YDOTOOL_SOCKET:-/run/ydotoold/socket}"
@@ -145,67 +155,55 @@ case "$app_lc" in
     ;;
 esac
 
-# Один вызов ydotool с -d 25: daemon выдержит 25 мс между событиями,
-# чтобы модификатор и клавиша гарантированно пришли приложению разными
-# кадрами (а не склеились в один).
+# Один вызов ydotool с -d 12: весь сценарий (снять Super -> клавиши ->
+# вернуть Super) укладывается в ~80-100 мс, чтобы не пересекаться со
+# следующим тиком колеса (cooldown-ms=200 в Niri).
 send_key() {
   log_line "ydotool key $*"
-  ydotool key -d 25 "$@" >>"$log" 2>&1 || log_line "ydotool key failed rc=$?"
+  ydotool key -d 12 "$@" >>"$log" 2>&1 || log_line "ydotool key failed rc=$?"
 }
 
-held="$(win98-meta-held 2>>"$log")" || held="none"
+held="$(win98-meta-held 2>>"$log")" || held="error"
 case "$held" in
   left|right|both|none) ;;
-  *) log_line "unexpected meta-held output: $held"; held="none" ;;
+  *) log_line "meta-held error: $held (нужен доступ к /dev/input/event*, группа input)"; held="none" ;;
 esac
 log_line "meta-held=$held"
 
 # Виртуально отпускаем ОБА Super ВСЕГДА: release безвреден, если клавиша не
 # зажата, но снимает модификатор в Niri, даже если пользователь держит
 # правый Win (134), и заодно чистит возможный залипший Super от прошлого раза.
-send_key "${META_L}:0" "${META_R}:0"
-sleep 0.02
-send_key "${core[@]}"
+# В том же вызове возвращаем ровно ту клавишу Super, которая зажата физически.
+keys=("${META_L}:0" "${META_R}:0" "${core[@]}")
+case "$held" in
+  left) keys+=("${META_L}:1") ;;
+  right) keys+=("${META_R}:1") ;;
+  both) keys+=("${META_L}:1" "${META_R}:1") ;;
+esac
+send_key "${keys[@]}"
 
-restore_meta() {
-  case "$1" in
-    left) send_key "${META_L}:1" ;;
-    right) send_key "${META_R}:1" ;;
-    both) send_key "${META_L}:1" "${META_R}:1" ;;
-  esac
-}
-
-release_meta() {
-  case "$1" in
-    left) send_key "${META_L}:0" ;;
-    right) send_key "${META_R}:0" ;;
-    both) send_key "${META_L}:0" "${META_R}:0" ;;
-  esac
-}
-
+# Страховка от гонки: если пользователь отпустил/сменил Win, пока шёл вызов,
+# приводим виртуальный Super к реальному состоянию (иначе он залипнет или,
+# наоборот, Mod перестанет работать до следующего нажатия Win).
 if [ "$held" != "none" ]; then
-  # Возвращаем Super, только если он всё ещё физически зажат.
-  sleep 0.02
+  sleep 0.03
   held2="$(win98-meta-held 2>>"$log")" || held2="none"
-  log_line "meta-held after keys=$held2"
-  case "$held2" in
-    left|right|both)
-      restore_meta "$held2"
-      # Страховка от гонки: пользователь мог отпустить Win между проверками
-      # или сразу после прокрутки — тогда снимаем виртуально зажатый Super.
-      sleep 0.04
-      held3="$(win98-meta-held 2>>"$log")" || held3="none"
-      if [ "$held3" = "none" ]; then
-        log_line "meta released by user, releasing virtual Super"
-        release_meta "$held2"
-      elif [ "$held3" != "$held2" ]; then
-        log_line "meta changed ($held2 -> $held3), syncing virtual Super"
-        release_meta "$held2"
-        restore_meta "$held3"
-      fi
-      ;;
-    *) : ;; # Super отпущен, пока шли клавиши — ничего не жмём
-  esac
+  log_line "meta-held after=$held2"
+  if [ "$held2" != "$held" ]; then
+    fix=()
+    case "$held" in
+      left) fix+=("${META_L}:0") ;;
+      right) fix+=("${META_R}:0") ;;
+      both) fix+=("${META_L}:0" "${META_R}:0") ;;
+    esac
+    case "$held2" in
+      left) fix+=("${META_L}:1") ;;
+      right) fix+=("${META_R}:1") ;;
+      both) fix+=("${META_L}:1" "${META_R}:1") ;;
+    esac
+    log_line "meta changed ($held -> $held2), syncing"
+    send_key "${fix[@]}"
+  fi
 fi
 log_line "done"
 exit 0

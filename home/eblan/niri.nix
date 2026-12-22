@@ -48,6 +48,7 @@ let
           jq
           ydotool
           coreutils
+          util-linux
         ]
       )
     }:${metaHeld}/bin:$PATH"
@@ -56,9 +57,13 @@ let
   '';
 in
 {
-  # win98-wheel-flip в PATH: можно проверить вручную из терминала
-  # (`win98-wheel-flip down`), не вытаскивая путь из config.kdl.
-  home.packages = [ wheelFlip ];
+  # win98-wheel-flip и win98-meta-held в PATH: можно проверить вручную из
+  # терминала (`win98-wheel-flip down`, `win98-meta-held`), не вытаскивая
+  # путь из config.kdl.
+  home.packages = [
+    wheelFlip
+    metaHeld
+  ];
 
   xdg.configFile."niri/config.kdl".text = ''
     // Конфиг Niri. Полная документация:
@@ -281,15 +286,15 @@ in
         // по кругу), а если окно одно — Ctrl+PageDown/Up в приложении
         // (вкладки Firefox/VSCodium и т.п.; в Spotify — Alt+Right/Left).
         // Столы — Mod+U/I, Mod+1..9, Mod+Tab.
-        Mod+WheelScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
-        Mod+WheelScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
+        Mod+WheelScrollDown cooldown-ms=200 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+WheelScrollUp cooldown-ms=200 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
         // На ноутбуке libinput отдаёт прокрутку тачпада отдельными событиями
         // (TouchpadScroll), поэтому одних WheelScroll недостаточно.
-        Mod+TouchpadScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
+        Mod+TouchpadScrollDown cooldown-ms=200 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+TouchpadScrollUp cooldown-ms=200 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
 

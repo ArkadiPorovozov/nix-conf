@@ -531,7 +531,9 @@ rm ~/.local/state/noctalia/settings.toml
 без зависимости от `sh` в PATH Niri). Если перелистывание не срабатывает,
 причина видна в логе `/tmp/win98-wheel.log` (там же ошибки `niri`/`jq`/`ydotool`
 и результат проверки зажатого `Super`); вручную можно проверить командой
-`win98-wheel-flip down` и посмотреть `niri validate`.
+`win98-wheel-flip down` и посмотреть `niri validate`. Запуски скрипта
+сериализуются `flock` (один `ydotool`-вызов ~80 мс, `cooldown-ms=200`),
+чтобы быстрые прокрутки не перепутали виртуальный `Super` и `Mod` не залипал.
 
 Внутри терминала foot:
 
