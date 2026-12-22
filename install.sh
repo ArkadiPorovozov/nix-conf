@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.17"
+INSTALLER_BUILD="2026-12-22.18"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -134,9 +134,12 @@ is_complete_installer() {
 # Сетевые таймауты Nix. Без них загрузка с зеркала, которое просто не отвечает,
 # висит бесконечно и выглядит как зависший установщик.
 NIX_CONF="experimental-features = nix-command flakes
-connect-timeout = 20
-stalled-download-timeout = 60
+connect-timeout = 30
+stalled-download-timeout = 300
 download-attempts = 3"
+# Сколько секунд тишины (нет новых строк лога и нет приёма по сети) считать
+# зависшей загрузкой пакета. По умолчанию 5 минут на пакет.
+DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-300}"
 
 # Слабые машины и VM с малым объёмом RAM: локальные сборки (Noctalia, dicons)
 # по умолчанию запускаются во все ядра и могут уйти в OOM/своп. Ограничиваем
@@ -791,13 +794,39 @@ REBUILD_LOG="$(mktemp)"
 # Параллельно раз в 5 секунд обновляем строку со скачанным объёмом.
 rebuild_system() {
   local rx0 start watcher rc
+  sudo -v 2>/dev/null || true
   : >"$REBUILD_LOG"
   rx0="$(net_rx)"
   start="$SECONDS"
   (
+    last_size=0
+    last_rx="$rx0"
+    last_chg="$start"
+    warned=0
     while :; do
       sleep 5
+      now="$SECONDS"
+      size="$(wc -c <"$REBUILD_LOG" 2>/dev/null || printf '0')"
+      rx="$(net_rx)"
+      if [ "$size" -gt "$last_size" ] || [ "$rx" -gt "$last_rx" ]; then
+        last_size="$size"
+        last_rx="$rx"
+        last_chg="$now"
+      fi
       print_progress "Building system" "$REBUILD_LOG" "$rx0" "$start"
+      # Зависшая загрузка: 5 минут без новых строк лога и без трафика.
+      if [ $((now - last_chg)) -ge "$DOWNLOAD_TIMEOUT" ] && [ "$warned" -eq 0 ]; then
+        lastline="$(tr '\r' '\n' <"$REBUILD_LOG" 2>/dev/null \
+          | grep -E '(downloading|copying path|fetching|unpacking)' \
+          | tail -n 1 | cut -c1-80 || true)"
+        if [ -n "$lastline" ]; then
+          clear_line_hard
+          say ALERT "No download progress for ${DOWNLOAD_TIMEOUT}s: $lastline" "TIMEOUT"
+          sudo -n pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
+          pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
+          warned=1
+        fi
+      fi
     done
   ) &
   watcher=$!

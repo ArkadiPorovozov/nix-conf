@@ -61,8 +61,8 @@
     max-free = 10737418240;
     # Сетевые таймауты демона: зависшая загрузка с зеркала не висит вечно,
     # а обрывается и повторяется.
-    connect-timeout = 20;
-    stalled-download-timeout = 60;
+    connect-timeout = 30;
+    stalled-download-timeout = 300;
     download-attempts = 3;
   };
 
