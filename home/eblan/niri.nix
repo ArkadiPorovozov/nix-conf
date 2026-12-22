@@ -73,7 +73,7 @@ in
     // установщик и функция rebuild запускают pixel-icons сами). Если тема уже
     // собрана, не запускаем Node.js и обход всех тем на каждый вход.
     spawn-sh-at-startup "test -f $HOME/.local/share/icons/Pixel/index.theme || pixel-icons >/dev/null 2>&1"
-    // Noctalia (бар, лаунчер, обои) и dicons (иконки ~/Desktop) запускаются
+    // Noctalia (бар, лаунчер, обои) и Caja desktop (иконки ~/Desktop) запускаются
     // как systemd user services из home/eblan/default.nix — с автоперезапуском
     // при падении и логами в journal.
     // Анимированные обои (Perlin noise + mpvpaper) отключены. Генератор
@@ -121,7 +121,7 @@ in
 
         Mod+Return { spawn "foot"; }
         // Проводник, как Win+E в Windows.
-        Mod+E { spawn "pcmanfm"; }
+        Mod+E { spawn "caja"; }
         Mod+Q repeat=false { close-window; }
         Alt+F4 repeat=false { close-window; }
 

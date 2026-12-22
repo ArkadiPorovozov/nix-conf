@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.11"
+INSTALLER_BUILD="2026-12-22.12"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -138,7 +138,7 @@ connect-timeout = 20
 stalled-download-timeout = 60
 download-attempts = 3"
 
-# Слабые машины и VM с малым объёмом RAM: локальные сборки (Noctalia, dicons)
+# Слабые машины и VM с малым объёмом RAM: локальные сборки (Noctalia, Caja)
 # по умолчанию запускаются во все ядра и могут уйти в OOM/своп. Ограничиваем
 # параллелизм, чтобы сборка просто шла дольше, а не падала.
 MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
@@ -921,7 +921,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   fi
 fi
 
-# Noctalia и dicons теперь systemd user services (home/eblan/default.nix):
+# Noctalia и caja-desktop теперь systemd user services (home/eblan/default.nix):
 # они сами перезапускаются при падении и пишут логи в journal. После switch
 # в живой сессии перезапускаем их, чтобы применилась новая сборка/конфиг.
 # Пакеты обёрнуты makeWrapper (bin/foo -> .foo-wrapped), поэтому pgrep/pkill
@@ -955,22 +955,31 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     setsid noctalia >/dev/null 2>&1 < /dev/null &
   fi
 
+  # Old dicons service/process from previous builds: stop it so it does not
+  # draw icons on top of Caja.
   if command -v systemctl >/dev/null 2>&1 \
      && systemctl --user cat dicons.service >/dev/null 2>&1; then
-    say INFO "Restarting dicons (systemd)" "RESTART"
     systemctl --user stop dicons.service >/dev/null 2>&1 || true
-    pkill -x dicons 2>/dev/null || true
-    pkill -f '/bin/dicons' 2>/dev/null || true
+    systemctl --user disable dicons.service >/dev/null 2>&1 || true
+  fi
+  pkill -x dicons 2>/dev/null || true
+  pkill -f '/bin/dicons' 2>/dev/null || true
+
+  if command -v systemctl >/dev/null 2>&1 \
+     && systemctl --user cat caja-desktop.service >/dev/null 2>&1; then
+    say INFO "Restarting Caja desktop (systemd)" "RESTART"
+    systemctl --user stop caja-desktop.service >/dev/null 2>&1 || true
+    pkill -f '/bin/caja --desktop' 2>/dev/null || true
     for _ in 1 2 3 4 5; do
-      pgrep -f '/bin/dicons' >/dev/null 2>&1 || break
+      pgrep -f '/bin/caja --desktop' >/dev/null 2>&1 || break
       sleep 1
     done
-    systemctl --user reset-failed dicons.service >/dev/null 2>&1 || true
-    systemctl --user start dicons.service >/dev/null 2>&1 || true
-  elif command -v dicons >/dev/null 2>&1 \
-       && ! { pgrep -x dicons >/dev/null 2>&1 || pgrep -f '/bin/dicons' >/dev/null 2>&1; }; then
-    say INFO "Starting dicons" "START"
-    setsid dicons >/dev/null 2>&1 < /dev/null &
+    systemctl --user reset-failed caja-desktop.service >/dev/null 2>&1 || true
+    systemctl --user start caja-desktop.service >/dev/null 2>&1 || true
+  elif command -v caja >/dev/null 2>&1 \
+       && ! pgrep -f '/bin/caja --desktop' >/dev/null 2>&1; then
+    say INFO "Starting Caja desktop" "START"
+    setsid caja --desktop >/dev/null 2>&1 < /dev/null &
   fi
 fi
 
