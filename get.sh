@@ -3,18 +3,12 @@
 #   curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | bash
 #   curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | EXTRAS=1 bash
 #
-# get.sh itself almost never changes, so the jsDelivr cache does not matter.
-# It downloads the current install.sh from mirrors, validates syntax (bash -n)
-# and the end marker (# WIN98_INSTALLER_EOF), and only then runs it.
+# Downloads the current install.sh from fast mirrors, validates syntax and the
+# end marker, then runs it. No cache purge / API calls: startup is instant.
 set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
-
-# install.sh changes often and jsDelivr caches branches - purge the cache
-# (may be throttled; raw/githack will be used then).
-curl -fsS --connect-timeout 8 --max-time 15 \
-  "https://purge.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" >/dev/null 2>&1 || true
 
 f="$(mktemp)"
 for u in \
@@ -23,8 +17,7 @@ for u in \
   "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" \
   "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
 do
-  if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-       --connect-timeout 15 --max-time 120 "$u" -o "$f" 2>/dev/null \
+  if curl -fsSL --retry 2 --retry-delay 1 --connect-timeout 5 --max-time 40 "$u" -o "$f" 2>/dev/null \
      && bash -n "$f" \
      && [ "$(tail -n 1 "$f")" = "# WIN98_INSTALLER_EOF" ]
   then
