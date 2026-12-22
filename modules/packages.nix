@@ -28,6 +28,17 @@ let
       platforms = lib.platforms.linux;
     };
   };
+
+  # Список пакетов, которые установщик временно/навсегда пропускает после
+  # многократных ошибок загрузки/сборки (генерируется install.sh).
+  skippedPkgs = import ../hosts/nixos/skip-packages.nix;
+  keepPkg =
+    p:
+    let
+      n = p.name or "";
+      pn = p.pname or "";
+    in
+    !(builtins.any (s: s == n || s == pn) skippedPkgs);
 in
 {
   # Единый Win98-патч foot: тонкий красный крестик close и центрированный
@@ -51,7 +62,7 @@ in
     })
   ];
 
-  environment.systemPackages = with pkgs; [
+  environment.systemPackages = lib.filter keepPkg (with pkgs; [
     git
     curl
     wget
@@ -82,7 +93,7 @@ in
     lua5_4
     jdk          # javac + java
     python3
-  ];
+  ]);
 
   # Throne: прокси-клиент, TUN-режим через setcap (модуль NixOS).
   programs.throne = {

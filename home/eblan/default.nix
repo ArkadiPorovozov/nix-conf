@@ -101,6 +101,16 @@ let
   # gtk-layer-shell, слой BOTTOM с прозрачным фоном поверх обоев Noctalia.
   desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
 
+  # Пакеты, пропущенные установщиком после 10 ошибок (генерируется install.sh).
+  skippedPkgs = import ../../hosts/nixos/skip-packages.nix;
+  keepPkg =
+    p:
+    let
+      n = p.name or "";
+      pn = p.pname or "";
+    in
+    !(builtins.any (s: s == n || s == pn) skippedPkgs);
+
   # Firefox userChrome.css тоже собирается из стандарта (цвета/высота
   # заголовка), чтобы окно Firefox было таким же, как GTK-окна.
   firefoxUserChrome = pkgs.writeText "win98-userChrome.css" (
@@ -334,7 +344,7 @@ in
 
   programs.home-manager.enable = true;
 
-  home.packages = with pkgs; [
+  home.packages = lib.filter keepPkg (with pkgs; [
     git
     starship
     fastfetch
@@ -366,7 +376,7 @@ in
     pcmanfm
     mousepad
     imv
-  ];
+  ]);
 
   home.sessionVariables = {
     EDITOR = "nano";
@@ -900,6 +910,10 @@ in
 
   # Стандартные папки пользователя, в первую очередь ~/Desktop.
   xdg.userDirs.enable = true;
+  # Не делать .bak при обновлении этих файлов: иначе старый .bak от прошлого
+  # переключения блокирует активацию home-manager ("would be clobbered").
+  xdg.configFile."user-dirs.dirs".force = true;
+  xdg.configFile."user-dirs.conf".force = true;
 
   # Общий с Windows NTFS-том (D:) установщик монтирует в /mnt/d.
   # Ярлык в PCManFM/GTK-диалогах; если раздела нет — просто нерабочий пункт.

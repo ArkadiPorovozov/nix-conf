@@ -9,6 +9,16 @@ let
   # slsteam-moon + Lumen + плагина. Скрипт запускается уже после первого
   # старта Steam и ставит стек в домашний каталог пользователя.
   luatoolsMoon = pkgs.callPackage ../pkgs/luatools-moon.nix { };
+
+  # Пакеты, пропущенные установщиком после 10 ошибок (генерируется install.sh).
+  skippedPkgs = import ../hosts/nixos/skip-packages.nix;
+  keepPkg =
+    p:
+    let
+      n = p.name or "";
+      pn = p.pname or "";
+    in
+    !(builtins.any (s: s == n || s == pn) skippedPkgs);
 in
 {
   # Маркер для базовых модулей: 32-битные библиотеки (Mesa/ALSA) нужны только
@@ -18,11 +28,11 @@ in
   # Steam сам включает 32-битную графику и steam-hardware.
   programs.steam.enable = true;
 
-  environment.systemPackages = with pkgs; [
+  environment.systemPackages = pkgs.lib.filter keepPkg (with pkgs; [
     discord
     pineconemc
     luatoolsMoon
-  ];
+  ]);
 
   # VSCord (Discord Rich Presence для VSCodium). Через sharedModules,
   # чтобы не трогать основной home-конфиг.
