@@ -97,6 +97,10 @@ let
     exec ${pkgs.bash}/bin/bash ${./shell-fallback.sh} "$@"
   '';
 
+  # Рабочий стол с иконками ~/Desktop (Geronymos/desktop-icons): GTK3 +
+  # gtk-layer-shell, слой BOTTOM с прозрачным фоном поверх обоев Noctalia.
+  desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
+
   # Firefox userChrome.css тоже собирается из стандарта (цвета/высота
   # заголовка), чтобы окно Firefox было таким же, как GTK-окна.
   firefoxUserChrome = pkgs.writeText "win98-userChrome.css" (
@@ -349,11 +353,13 @@ in
     # чтобы тема Pixel могла наследовать Adwaita и ни одна иконка
     # не пропадала, даже если её нет в пиксельной теме
     adwaita-icon-theme
+    # Аутентичные иконки Windows 98 (папки, «Мой компьютер», корзина, файлы).
+    chicago95
     pixelIcons
     perlinWallpaper
     infoCmd
     shellFallback
-    caja
+    desktopIcons
     brightnessctl
     playerctl
     # Файловый менеджер в стиле Проводника 98 и просмотрщики для рабочего стола.
@@ -599,7 +605,8 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      name = "Pixel";
+      name = "Chicago95";
+      package = pkgs.chicago95;
     };
     font = {
       name = std.font;
@@ -626,29 +633,6 @@ in
 
   # dconf нужен, чтобы gsettings (в т.ч. тема иконок для Noctalia) обновились.
   dconf.enable = true;
-
-  # Caja desktop: как в Windows — двойной клик, значки «Домой/Компьютер/Корзина»,
-  # крупные иконки, сортировка папок сверху, шрифт Monocraft.
-  dconf.settings = {
-    "org/mate/caja/desktop" = {
-      home-icon-visible = true;
-      computer-icon-visible = true;
-      trash-icon-visible = true;
-      volumes-visible = true;
-      network-icon-visible = false;
-      font = "Monocraft 10";
-      text-ellipsis-limit = 3;
-    };
-    "org/mate/caja/preferences" = {
-      click-policy = "double";
-      sort-directories-first = true;
-      default-folder-viewer = "icon-view";
-      show-image-thumbnails = "local-only";
-    };
-    "org/mate/caja/icon-view" = {
-      default-zoom-level = "larger";
-    };
-  };
 
   # Noctalia: тёмная тема, квадратные углы, панель снизу как в Win98.
   # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia
@@ -754,7 +738,7 @@ in
     # Кнопки окон: только иконки, название всплывает при наводке.
     # Закреплённые ярлыки — в нижнем таскбаре (Win98), отдельный док не нужен.
     [widget.taskbar]
-    pinned = ["caja-browser", "firefox", "codium", "foot", "spotify"]
+    pinned = ["pcmanfm", "firefox", "codium", "foot", "spotify"]
     show_window_title = false
     item_spacing = 14
     # 1.0 — без дробного масштабирования: иконки не мылятся, тема уже
@@ -918,14 +902,14 @@ in
   xdg.userDirs.enable = true;
 
   # Общий с Windows NTFS-том (D:) установщик монтирует в /mnt/d.
-  # Ярлык в Caja/GTK-диалогах; если раздела нет — просто нерабочий пункт.
+  # Ярлык в PCManFM/GTK-диалогах; если раздела нет — просто нерабочий пункт.
   xdg.configFile."gtk-3.0/bookmarks".text = ''
     file:///mnt/d D:
   '';
 
-  # Noctalia и Caja desktop — systemd user services, а не spawn-at-startup:
+  # Noctalia и dicons — systemd user services, а не spawn-at-startup:
   # при падении systemd перезапускает их через 2 секунды, а логи пишутся
-  # в journal (journalctl --user -u noctalia / -u caja-desktop).
+  # в journal (journalctl --user -u noctalia / -u dicons).
   systemd.user.services.noctalia = {
     Unit = {
       Description = "Noctalia Wayland desktop shell";
@@ -945,21 +929,20 @@ in
     Install.WantedBy = [ "niri.service" ];
   };
 
-  # Caja 1.28 умеет нативный Wayland-рабочий стол через gtk-layer-shell
-  # (слой BOTTOM, пространство имён "desktop") — иконки ~/Desktop с
-  # контекстным меню, переименованием, корзиной и перетаскиванием.
-  systemd.user.services.caja-desktop = {
+  # dicons — прозрачный слой BOTTOM поверх обоев Noctalia: иконки ~/Desktop
+  # (без серого фона и без XWayland-окна). Файловик — PCManFM.
+  systemd.user.services.dicons = {
     Unit = {
-      Description = "Caja desktop icons and files (~/Desktop)";
+      Description = "Desktop icons for ~/Desktop (dicons)";
       PartOf = [ "graphical-session.target" ];
       After = [ "graphical-session.target" ];
       Requisite = [ "graphical-session.target" ];
       StartLimitIntervalSec = 0;
     };
     Service = {
-      # На случай, если старый dicons ещё жив в текущей сессии.
-      ExecStartPre = "-${pkgs.procps}/bin/pkill -x dicons";
-      ExecStart = "${pkgs.caja}/bin/caja --desktop";
+      # На случай, если старый Caja desktop ещё жив в текущей сессии.
+      ExecStartPre = "-${pkgs.procps}/bin/pkill -f '/bin/caja --desktop'";
+      ExecStart = "${desktopIcons}/bin/dicons";
       Restart = "on-failure";
       RestartSec = 2;
     };
@@ -969,7 +952,7 @@ in
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {
-      "inode/directory" = "caja-folder-handler.desktop";
+      "inode/directory" = "pcmanfm.desktop";
       "text/plain" = "mousepad.desktop";
       "image/png" = "imv.desktop";
       "image/jpeg" = "imv.desktop";

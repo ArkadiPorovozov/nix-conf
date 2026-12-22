@@ -19,11 +19,11 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, foot, bash, starship, gtk, Caja (рабочий стол) |
-| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/caja-desktop — systemd user services) |
+| `home/eblan/default.nix` | home-manager: git, foot, bash, starship, gtk, PCManFM, dicons (рабочий стол) |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons — systemd user services) |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
-| `pkgs/dicons.nix` | старый рабочий стол dicons (больше не используется) |
+| `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
 ## 1. Подготовка репозитория
@@ -87,7 +87,7 @@ BitLocker — отключи или разблокируй его перед у�
 Общий том D: установщик находит сам: берёт самый большой NTFS-раздел
 ≥ 150 ГиБ (C: на 100 ГБ не подходит) и генерирует `hosts/nixos/data.nix` с
 монтированием в `/mnt/d` (ntfs3, `uid`/`gid` пользователя eblan, `umask=022`,
-`noatime`, `nofail` — если том грязный, загрузка не встанет). В Caja есть
+`noatime`, `nofail` — если том грязный, загрузка не встанет). В PCManFM есть
 закладка `D:`. Управление:
 
 ```bash
@@ -234,7 +234,7 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 
 На слабых машинах и VM с RAM меньше 4 ГиБ установщик сам ограничивает
 параллелизм сборки (`max-jobs = 1`, 1–2 потока), чтобы локальные пакеты
-(Noctalia, Caja) не ушли в OOM.
+(Noctalia, dicons) не ушли в OOM.
 
 ### Обновление без ребута
 
@@ -279,13 +279,12 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,
   кнопки окон, часы/трей; кнопки «Пуск» нет, лаунчер открывается по `Mod + D`).
-* Рабочий стол с иконками и файлами — **Caja** (`caja --desktop`, нативный
-  Wayland через gtk-layer-shell, слой BOTTOM): содержимое `~/Desktop`, ярлыки
-  `.desktop`, корзина, «Домой»/«Компьютер», съёмные диски, контекстное меню,
-  переименование и перетаскивание. Сервис `caja-desktop`.
+* Рабочий стол с иконками и файлами: содержимое `~/Desktop` рисует `dicons`
+  (GTK3 + gtk-layer-shell, слой BOTTOM, прозрачный фон поверх обоев Noctalia,
+  без серой заливки). Файловый менеджер — **PCManFM**.
 * Общий с Windows том D: смонтирован в `/mnt/d` (если найден при установке).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — foot,
-  `Mod + E` — проводник Caja.
+  `Mod + E` — проводник PCManFM.
 
 Тема: Win98 на тёмно-сером (`themes/win98-dark`) — окна почти чёрные, без
 сплошной белой рамки, внутри отступ и пунктир белых точек; кнопки/поля серые
@@ -308,10 +307,11 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 `cef_noframe`) приведены к тем же цветам.
 Fullscreen-окна (видео в Firefox, игры) — исключение: Niri отключает
 clip-to-geometry, клиенты убирают заголовок сами. Меняешь стандарт в одном
-файле — подтягивается везде. Иконки —
-наша утилита `pixel-icons`: собирает полную пиксельную тему `Pixel` из всех
-установленных тем (hicolor, Papirus, Adwaita, Chicago95), PNG и SVG, кладёт
-в `~/.local/share/icons/Pixel`. Для каждого имени берётся источник самого
+файле — подтягивается везде. Иконки — аутентичная тема Windows 98 `Chicago95`
+(`pkgs.chicago95`) в `gtk.iconTheme` (PCManFM, рабочий стол, GTK-приложения).
+Утилита `pixel-icons` по-прежнему умеет собирать пиксельную тему `Pixel` из
+всех установленных тем (hicolor, Papirus, Adwaita, Chicago95), PNG и SVG,
+кладёт в `~/.local/share/icons/Pixel`. Для каждого имени берётся источник самого
 высокого разрешения (иконка 16×16 из hicolor больше не перебивает 256×256 из
 Papirus), SVG рендерится в 256 px, а в сетку пикселей цвета усредняются (а не
 берутся «самым непрозрачным» пикселем), поэтому нет цветной ряби. Блоки
@@ -330,7 +330,7 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 Панель Noctalia снизу, толщиной 48 px,
 радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — только по `Mod + D`
 (центр управления — `Mod + S`). В нижнем таскбаре закреплены ярлыки
-(`caja`, Firefox, VSCodium, foot, Spotify): порядок меняется
+(`pcmanfm`, Firefox, VSCodium, foot, Spotify): порядок меняется
 перетаскиванием и сохраняется. Отдельного дока слева нет.
 
 Терминал — **foot** (Wayland-нативный, без OpenGL/GPU, один поток рендера):
@@ -341,19 +341,21 @@ Chicago95, шрифт Monocraft без сглаживания. Обои — сп
 фон. `Ctrl+Shift+T` переключает тёмную и классическую светлую палитру Win98.
 Настройки — в `home/eblan/default.nix` (`programs.foot.settings`).
 
-Рабочий стол с иконками и файлами — **Caja** (`pkgs.caja` 1.28, файловый
-менеджер MATE): запускается как `caja --desktop` и на Wayland использует
-gtk-layer-shell (слой BOTTOM, пространство имён `desktop`) — над обоями
-Noctalia и под окнами, раскладке Niri не мешает. Показывает содержимое
-`~/Desktop`, ярлыки `.desktop`, корзину, «Домой»/«Компьютер», съёмные диски;
-есть контекстное меню (создать, переименовать, удалить, свойства), миниатюры,
-drag-and-drop и открытие по двойному клику. Настройки внешнего вида — в
-`dconf.settings` (`org/mate/caja/desktop`, `.../preferences`, `.../icon-view`)
-в `home/eblan/default.nix`; сам сервис — `systemd.user.services.caja-desktop`.
-GVfs для корзины/сети/дисков включён в `modules/desktop.nix`.
+Рабочий стол с иконками и файлами — **dicons** (`pkgs/dicons.nix`,
+[Geronymos/desktop-icons](https://github.com/Geronymos/desktop-icons)):
+GTK3 + gtk-layer-shell, слой BOTTOM с прозрачным фоном — над обоями Noctalia
+и под окнами, раскладке Niri не мешает, серого фона нет. Показывает файлы,
+папки и ярлыки `.desktop` из `~/Desktop` (XDG user dir), сам обновляет список,
+запуск двойным кликом, drag-and-drop с рабочего стола и на него. Файловый
+менеджер — **PCManFM** (`Mod + E`, `inode/directory`, ярлык в таскбаре).
+Иконки — аутентичная тема Windows 98 **Chicago95** (`pkgs.chicago95`,
+она же даёт курсоры): папки, «Мой компьютер», корзина, файлы и GTK-приложения
+выглядят как в Win98; тема `Pixel` (`pixel-icons`) остаётся утилитой
+пикселизации, но в `gtk.iconTheme` выбрана `Chicago95`. GVfs для
+корзины/сети/дисков включён в `modules/desktop.nix`.
 
-Noctalia и `caja-desktop` запускаются как **systemd user services**
-(`noctalia.service`, `caja-desktop.service`), а не через `spawn-at-startup`.
+Noctalia и `dicons` запускаются как **systemd user services**
+(`noctalia.service`, `dicons.service`), а не через `spawn-at-startup`.
 Если графическая оболочка упадёт, systemd перезапустит её через 2 секунды.
 Если Noctalia упала/не стартовала (не при штатном stop/restart), её
 `ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
@@ -364,9 +366,9 @@ Noctalia и `caja-desktop` запускаются как **systemd user services
 падения:
 
 ```bash
-systemctl --user status noctalia caja-desktop
+systemctl --user status noctalia dicons
 journalctl --user -u noctalia -b
-journalctl --user -u caja-desktop -b
+journalctl --user -u dicons -b
 systemctl --user restart noctalia   # перезапустить вручную
 ```
 
@@ -387,7 +389,7 @@ CEF-полоса заголовка `Spotify Premium` (её рисует сам 
 `Mod+Shift+колесо` — ширина окна ±5%.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
-`programs.throne`), OpenCode (AI-агент в терминале), foot, Caja, mousepad, imv,
+`programs.throne`), OpenCode (AI-агент в терминале), foot, PCManFM, mousepad, imv,
 nodejs/npm, lua 5.4, JDK, python3.
 
 Тема VSCodium теперь своя: `Win98 X` — это палитра расширения Xscriptor `X`,
@@ -507,7 +509,7 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + F` | развернуть колонку |
 | `Mod + Shift + F` | fullscreen |
 | `Mod + D` | лаунчер Noctalia |
-| `Mod + E` | проводник Caja |
+| `Mod + E` | проводник PCManFM |
 | `Mod + S` | control center |
 | `Mod + Shift + C` | история буфера обмена |
 | `Mod + Esc` | заблокировать |

@@ -15,7 +15,7 @@
   # X11-приложения через xwayland-satellite (niri >= 25.08 сам его поднимает)
   environment.systemPackages = [ pkgs.xwayland-satellite ];
 
-  # GVfs: корзина, сеть, съёмные диски и метаданные в Caja/GTK.
+  # GVfs: корзина, сеть, съёмные диски и метаданные в PCManFM/GTK.
   services.gvfs.enable = true;
 
   security.rtkit.enable = true;
