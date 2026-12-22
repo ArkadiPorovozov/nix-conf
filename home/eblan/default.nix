@@ -410,15 +410,15 @@ in
       main = {
         font = "${std.font}:size=${toString std.fontSize}";
         dpi-aware = "no";
-        pad = "8x8";
+        pad = "10x10";
         initial-color-theme = "dark";
         # Выделение сразу копирует в системный буфер (как в Windows).
         selection-target = "clipboard";
         resize-delay-ms = "50";
         # Один поток рендера: меньше памяти и нагрузки на слабом CPU.
         workers = "1";
-        # Не осветлять жирный текст — сохраняем палитру Win98Dark.
-        bold-text-in-bright = "no";
+        # Жирный текст берёт яркие цвета из палитры — контрастнее на тёмном фоне.
+        bold-text-in-bright = "palette-based";
       };
 
       scrollback = {
@@ -449,34 +449,35 @@ in
         osc52 = "enabled";
       };
 
-      # Win98Dark: только чёрный / серый / белый / красный (без синего).
+      # Тёмная палитра Win98/DOS: фон как у окон (#101010), но ANSI-цвета
+      # живые — иначе промпт, ls, git и ошибки выглядят серо-белой кашей.
       colors-dark = {
         alpha = "1.0";
-        background = "000000";
-        foreground = "ffffff";
-        cursor = "000000 ffffff";
-        selection-foreground = "000000";
-        selection-background = "ffffff";
-        regular0 = "000000";
-        regular1 = "aa0000";
-        regular2 = "c0c0c0";
-        regular3 = "ffffff";
-        regular4 = "c0c0c0";
-        regular5 = "aa0000";
-        regular6 = "c0c0c0";
-        regular7 = "ffffff";
-        bright0 = "555555";
-        bright1 = "ff5555";
-        bright2 = "ffffff";
-        bright3 = "ffffff";
-        bright4 = "ffffff";
-        bright5 = "ff5555";
-        bright6 = "ffffff";
+        background = "101010";
+        foreground = "f0f0f0";
+        cursor = "101010 ffffff";
+        selection-foreground = "101010";
+        selection-background = "ffd75f";
+        regular0 = "2a2a2a";
+        regular1 = "d64545";
+        regular2 = "4fae5a";
+        regular3 = "d6a52e";
+        regular4 = "4f8fd6";
+        regular5 = "b06ad6";
+        regular6 = "3fb0b0";
+        regular7 = "c8c8c8";
+        bright0 = "6e6e6e";
+        bright1 = "ff6b6b";
+        bright2 = "7ee787";
+        bright3 = "ffd75f";
+        bright4 = "7ab8ff";
+        bright5 = "e39ff6";
+        bright6 = "6be5e5";
         bright7 = "ffffff";
-        scrollback-indicator = "000000 c0c0c0";
+        scrollback-indicator = "101010 ffd75f";
         search-box-no-match = "ffffff aa0000";
-        search-box-match = "000000 ffffff";
-        urls = "c0c0c0";
+        search-box-match = "101010 ffd75f";
+        urls = "ffd75f";
         flash = "242424";
         flash-alpha = "0.5";
       };

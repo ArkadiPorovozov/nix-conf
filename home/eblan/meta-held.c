@@ -1,10 +1,9 @@
-// Проверяет, зажат ли физически Super (Left/Right Meta) на самом деле.
+// Проверяет, какие именно физические клавиши Super зажаты (Left/Right Meta).
 // Читает состояние клавиш через EVIOCGKEY у /dev/input/event* — это нужно,
-// чтобы Mod+колесо не оставляло виртуально зажатый Super, если пользователь
-// отпустил Win раньше, чем приложение получило наши клавиши.
-// Виртуальная клавиатура ydotool (uinput) пропускается: иначе она сама
-// показывала бы Super зажатым после того, как мы его виртуально нажали.
-// Печатает "1" (зажат) или "0" (не зажат). Пользователь должен быть в
+// чтобы Mod+колесо виртуально отпускало и возвращало ровно ту клавишу Super,
+// которая зажата у пользователя (левый 125 или правый 134), и не оставляло
+// залипший Super. Виртуальная клавиатура ydotool (uinput) пропускается.
+// Печатает: "left", "right", "both" или "none". Пользователь должен быть в
 // группе input (у eblan она уже есть).
 #include <errno.h>
 #include <fcntl.h>
@@ -45,7 +44,8 @@ static int is_ydotool_device(int fd)
 
 int main(void)
 {
-    int held = 0;
+    int left = 0;
+    int right = 0;
     glob_t g;
 
     if (glob("/dev/input/event*", 0, NULL, &g) == 0) {
@@ -63,16 +63,23 @@ int main(void)
             memset(keys, 0, sizeof(keys));
 
             if (ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0) {
-                if (test_bit(keys, KEY_LEFTMETA) ||
-                    test_bit(keys, KEY_RIGHTMETA)) {
-                    held = 1;
-                }
+                if (test_bit(keys, KEY_LEFTMETA))
+                    left = 1;
+                if (test_bit(keys, KEY_RIGHTMETA))
+                    right = 1;
             }
             close(fd);
         }
         globfree(&g);
     }
 
-    printf("%d\n", held);
+    if (left && right)
+        puts("both");
+    else if (left)
+        puts("left");
+    else if (right)
+        puts("right");
+    else
+        puts("none");
     return 0;
 }

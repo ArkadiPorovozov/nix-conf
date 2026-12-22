@@ -10,12 +10,13 @@
 #
 # Клавиши шлются через ydotool (uinput), т.к. в Niri 26.04 нет
 # zwp_virtual_keyboard. Пока пользователь держит Mod (Super), приложение
-# получало бы лишний модификатор Super+Ctrl+PageDown. Поэтому, если
-# win98-meta-held подтверждает, что Super физически зажат, виртуально
-# отпускаем левый Super (125), шлём клавиши и возвращаем Super обратно.
-# Возврат — только после повторной проверки, плюс страховочная проверка
-# через 50 мс: если пользователь отпустил Win сразу после прокрутки,
-# виртуальный Super снимается и не «залипает».
+# получало бы лишний модификатор Super+Ctrl+PageDown. Поэтому виртуально
+# отпускаем оба Super (125 левый и 134 правый), шлём клавиши и возвращаем
+# ровно тот, который всё ещё физически зажат (win98-meta-held различает
+# left/right/both/none). Возврат — только после повторной проверки, плюс
+# страховочная проверка через 40 мс: если пользователь отпустил Win сразу
+# после прокрутки, виртуальный Super снимается и не «залипает» (иначе
+# обычные цифры начинали бы переключать рабочие столы как Mod+цифра).
 #
 # Аргумент: "down" (колесо/свайп вниз, следующая вкладка) или "up".
 #
@@ -113,7 +114,8 @@ fi
 app_lc="$(printf '%s' "$app_id" | tr '[:upper:]' '[:lower:]')"
 
 # Коды клавиш Linux (linux/input-event-codes.h).
-META=125
+META_L=125
+META_R=134
 CTRL=29
 ALT=56
 PAGEUP=104
@@ -151,35 +153,59 @@ send_key() {
   ydotool key -d 25 "$@" >>"$log" 2>&1 || log_line "ydotool key failed rc=$?"
 }
 
-held="$(win98-meta-held 2>>"$log")" || held="0"
+held="$(win98-meta-held 2>>"$log")" || held="none"
+case "$held" in
+  left|right|both|none) ;;
+  *) log_line "unexpected meta-held output: $held"; held="none" ;;
+esac
 log_line "meta-held=$held"
 
-# Виртуально отпускаем Super ВСЕГДА: если он не зажат — release безвреден,
-# а если win98-meta-held не смог прочитать /dev/input (held=0 при реально
-# зажатом Win), приложение всё равно получит чистый Ctrl+PageDown без
-# лишнего Super-модификатора.
-send_key "${META}:0"
+# Виртуально отпускаем ОБА Super ВСЕГДА: release безвреден, если клавиша не
+# зажата, но снимает модификатор в Niri, даже если пользователь держит
+# правый Win (134), и заодно чистит возможный залипший Super от прошлого раза.
+send_key "${META_L}:0" "${META_R}:0"
 sleep 0.02
 send_key "${core[@]}"
 
-if [ "$held" = "1" ]; then
+restore_meta() {
+  case "$1" in
+    left) send_key "${META_L}:1" ;;
+    right) send_key "${META_R}:1" ;;
+    both) send_key "${META_L}:1" "${META_R}:1" ;;
+  esac
+}
+
+release_meta() {
+  case "$1" in
+    left) send_key "${META_L}:0" ;;
+    right) send_key "${META_R}:0" ;;
+    both) send_key "${META_L}:0" "${META_R}:0" ;;
+  esac
+}
+
+if [ "$held" != "none" ]; then
   # Возвращаем Super, только если он всё ещё физически зажат.
   sleep 0.02
-  held2="$(win98-meta-held 2>>"$log")" || held2="0"
+  held2="$(win98-meta-held 2>>"$log")" || held2="none"
   log_line "meta-held after keys=$held2"
-  if [ "$held2" = "1" ]; then
-    send_key "${META}:1"
-    # Страховка от гонки: пользователь мог отпустить Win между проверками
-    # или сразу после прокрутки — тогда снимаем виртуально зажатый Super.
-    sleep 0.04
-    held3="$(win98-meta-held 2>>"$log")" || held3="0"
-    if [ "$held3" != "1" ]; then
-      log_line "meta released by user, releasing virtual Super"
-      send_key "${META}:0"
-    fi
-  fi
-elif [ "$held" != "0" ] && [ "$held" != "1" ]; then
-  log_line "unexpected meta-held output: $held"
+  case "$held2" in
+    left|right|both)
+      restore_meta "$held2"
+      # Страховка от гонки: пользователь мог отпустить Win между проверками
+      # или сразу после прокрутки — тогда снимаем виртуально зажатый Super.
+      sleep 0.04
+      held3="$(win98-meta-held 2>>"$log")" || held3="none"
+      if [ "$held3" = "none" ]; then
+        log_line "meta released by user, releasing virtual Super"
+        release_meta "$held2"
+      elif [ "$held3" != "$held2" ]; then
+        log_line "meta changed ($held2 -> $held3), syncing virtual Super"
+        release_meta "$held2"
+        restore_meta "$held3"
+      fi
+      ;;
+    *) : ;; # Super отпущен, пока шли клавиши — ничего не жмём
+  esac
 fi
 log_line "done"
 exit 0
