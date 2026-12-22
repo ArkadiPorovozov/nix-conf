@@ -340,9 +340,10 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
 static void show_error(GtkWidget *parent, const gchar *primary,
     const gchar *secondary)
 {
+    (void) parent;
     GtkWidget *d = gtk_message_dialog_new(
-        GTK_WINDOW(gtk_widget_get_toplevel(parent)),
-        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        NULL,
+        GTK_DIALOG_MODAL,
         GTK_MESSAGE_ERROR, GTK_BUTTONS_OK, "%s", primary);
     if (secondary)
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", secondary);
@@ -353,9 +354,10 @@ static void show_error(GtkWidget *parent, const gchar *primary,
 static gchar *prompt_text(GtkWidget *parent, const gchar *title,
     const gchar *label, const gchar *initial)
 {
+    (void) parent;
     GtkWidget *dialog = gtk_dialog_new_with_buttons(title,
-        GTK_WINDOW(gtk_widget_get_toplevel(parent)),
-        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        NULL,
+        GTK_DIALOG_MODAL,
         "_Cancel", GTK_RESPONSE_CANCEL,
         "_OK", GTK_RESPONSE_OK, NULL);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
@@ -381,9 +383,10 @@ static gchar *prompt_text(GtkWidget *parent, const gchar *title,
 
 static gboolean confirm_dialog(GtkWidget *parent, const gchar *text)
 {
+    (void) parent;
     GtkWidget *d = gtk_message_dialog_new(
-        GTK_WINDOW(gtk_widget_get_toplevel(parent)),
-        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        NULL,
+        GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO, "%s", text);
     gint r = gtk_dialog_run(GTK_DIALOG(d));
     gtk_widget_destroy(d);
@@ -689,8 +692,8 @@ static void properties_cb(GtkWidget *item, gpointer data)
             is_dir ? "Folder" : "File", size_str,
             ctype ? ctype : "?");
         GtkWidget *d = gtk_message_dialog_new(
-            GTK_WINDOW(gtk_widget_get_toplevel(icon_view)),
-            GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+            NULL,
+            GTK_DIALOG_MODAL,
             GTK_MESSAGE_INFO, GTK_BUTTONS_OK, "Properties");
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", text);
         gtk_dialog_run(GTK_DIALOG(d));
