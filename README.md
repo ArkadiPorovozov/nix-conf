@@ -107,6 +107,12 @@ DATA_DEVICE=/dev/nvme0n1p4 DATA_MOUNT=/mnt/d \
 bash -c '
 set -u
 f="$(mktemp)"
+# jsDelivr кэширует файлы ветки надолго: сбрасываем кэш, иначе можно скачать
+# старый install.sh. Ошибка purge не критична — сработают другие зеркала.
+curl -fsS --max-time 15 \
+  https://purge.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  >/dev/null 2>&1 || true
+sleep 1
 for u in \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
@@ -138,6 +144,10 @@ LuaTools для Steam, VSCord) ставятся тем же способом с 
 EXTRAS=1 bash -c '
 set -u
 f="$(mktemp)"
+curl -fsS --max-time 15 \
+  https://purge.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  >/dev/null 2>&1 || true
+sleep 1
 for u in \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
@@ -159,9 +169,11 @@ exit 1
 `EXTRAS=0 bash ~/nixos-config/install.sh`.
 
 `raw.githubusercontent.com` из РФ часто отдаёт HTML-заглушку, поэтому основной
-URL — jsDelivr. Установщик при старте сам проверяет последний коммит ветки,
-скачивает `install.sh` этой ревизии и перезапускает установщик уже новой
-версией; дальше ставится ровно проверенная ревизия. Если обновление не нужно
+URL — jsDelivr; чтобы он не отдавал закэшированный старый скрипт, команда
+сначала сбрасывает кэш через `purge.jsdelivr.net`. Установщик при старте сам
+проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
+перезапускает установщик уже новой версией; дальше ставится ровно проверенная
+ревизия. Если обновление не нужно
 и надо поставить текущую копию скрипта без проверки, добавь флаг
 `--no-update` (или `NO_UPDATE=1`):
 

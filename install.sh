@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.3"
+INSTALLER_BUILD="2026-12-22.4"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -330,11 +330,18 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
   else
     # API и atom недоступны. Тогда проверяем свежесть по raw-источникам:
     # они без CDN-кэша, в отличие от jsdelivr @main, который может сутками
-    # отдавать старый install.sh.
+    # отдавать старый install.sh. jsDelivr пробуем только после сброса кэша.
     tmp_self="$(mktemp)"
     got=0
+    if command -v curl >/dev/null 2>&1; then
+      curl -fsS --connect-timeout 8 --max-time 15 \
+        "https://purge.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" \
+        >/dev/null 2>&1 || true
+    fi
     for url in \
       "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" \
+      "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/install.sh" \
+      "https://raw.githack.com/$REPO/$BRANCH/install.sh" \
       "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
     do
       if curl -fsSL --retry 2 --retry-all-errors --retry-delay 1 \
@@ -345,13 +352,15 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
         break
       fi
     done
-    if [ "$got" -eq 1 ] && [ -f "$0" ] && ! cmp -s "$tmp_self" "$0"; then
+    if [ "$got" -eq 1 ] && { [ ! -f "$0" ] || ! cmp -s "$tmp_self" "$0"; }; then
       say ALERT "Fresh installer found" "RESTART"
       export INSTALLER_REV="branch-head"
       export SKIP_SELF_UPDATE=1
       exec bash "$tmp_self" "$@"
     elif [ "$got" -eq 1 ]; then
       say INFO "Installer is up to date" "CONFIRMED"
+    else
+      say WARN "Installer update check unavailable" "CONTINUE"
     fi
     rm -f "$tmp_self"
   fi
@@ -404,14 +413,17 @@ if [ -z "$SRC" ]; then
   for url in \
     "https://codeload.github.com/$REPO/tar.gz/$SRC_REF" \
     "https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
-    "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
+    "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
+    "https://gh-proxy.com/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
   do
     say INFO "Downloading $SRC_LABEL: $url"
     rm -rf "$SRC"
     mkdir -p "$SRC"
+    # Зеркала (ghproxy) бывают очень медленными: порог скорости ниже,
+    # иначе curl рвёт загрузку на 1 КБ/с.
     if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
          --connect-timeout 15 --max-time 1800 \
-         --speed-time 30 --speed-limit 1024 "$url" -o "$archive" \
+         --speed-time 60 --speed-limit 128 "$url" -o "$archive" \
        && tar -xz -f "$archive" -C "$SRC" --strip-components=1 2>/dev/null; then
       fetched=1
       break
