@@ -114,8 +114,9 @@ curl -fsS --max-time 15 \
   >/dev/null 2>&1 || true
 sleep 1
 for u in \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
@@ -149,8 +150,9 @@ curl -fsS --max-time 15 \
   >/dev/null 2>&1 || true
 sleep 1
 for u in \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
@@ -168,10 +170,10 @@ exit 1
 `rebuild` остаются на профиле с extras. Чтобы убрать их, запусти один раз
 `EXTRAS=0 bash ~/nixos-config/install.sh`.
 
-`raw.githubusercontent.com` из РФ часто отдаёт HTML-заглушку, поэтому основной
-URL — jsDelivr; чтобы он не отдавал закэшированный старый скрипт, команда
-сначала сбрасывает кэш через `purge.jsdelivr.net`. Установщик при старте сам
-проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
+`raw.githack.com` и `raw.githubusercontent.com` отдают свежий файл без
+долгого кэша, поэтому они первые в списке зеркал (раньше первым был jsDelivr,
+но он кэширует ветку и после purge может отдавать старый `install.sh`).
+Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
 перезапускает установщик уже новой версией; дальше ставится ровно проверенная
 ревизия. Если обновление не нужно
 и надо поставить текущую копию скрипта без проверки, добавь флаг
