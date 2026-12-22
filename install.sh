@@ -20,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-22.4"
+INSTALLER_BUILD="2026-12-22.5"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -833,8 +833,10 @@ if [ "$EXTRAS" = 1 ]; then
 else
   rm -f "$EXTRAS_STATE"
 fi
+mkdir -p "$(dirname "$REV_STATE")"
+# Версия установщика — её показывает `/info` (win98-info).
+printf '%s\n' "$INSTALLER_BUILD" >"$HOME/.config/nixos-config/build"
 if [ -n "${REMOTE_REV:-}" ]; then
-  mkdir -p "$(dirname "$REV_STATE")"
   printf '%s\n' "$REMOTE_REV" >"$REV_STATE"
 fi
 

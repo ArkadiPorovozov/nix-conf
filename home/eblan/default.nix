@@ -64,6 +64,25 @@ let
     exec ${pkgs.nodejs}/bin/node ${./perlin-wallpaper.js} "$@"
   '';
 
+  # `/info` — сводка о системе, железе и установленной версии конфига.
+  infoCmd = pkgs.writeShellScriptBin "win98-info" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        coreutils
+        gnugrep
+        gawk
+        gnused
+        procps
+        pciutils
+        jq
+        niri
+        systemd
+        util-linux
+      ])
+    }:$PATH"
+    exec ${pkgs.bash}/bin/bash ${./win98-info.sh} "$@"
+  '';
+
   # Готовый рабочий стол с иконками ~/Desktop (Geronymos/desktop-icons).
   desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
 
@@ -321,6 +340,7 @@ in
     adwaita-icon-theme
     pixelIcons
     perlinWallpaper
+    infoCmd
     desktopIcons
     brightnessctl
     playerctl
@@ -374,6 +394,8 @@ in
       }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
       relogin() { loginctl terminate-user "$USER"; }
+      # Сводка о системе и версии установленного конфига (см. win98-info).
+      function /info { win98-info "$@"; }
     '';
   };
 

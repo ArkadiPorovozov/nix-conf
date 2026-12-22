@@ -234,6 +234,13 @@ bash ~/nixos-config/install.sh
 rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
 ```
 
+Сводка о системе, железе и установленной версии конфига (коммит, билд
+установщика, поколение NixOS, профиль, ydotoold и лог `Mod+колеса`):
+
+```bash
+/info            # = win98-info
+```
+
 `switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`),
 поэтому сессия Niri и терминал остаются живы. `rebuild` сам запускает
 `pixel-icons` в фоне (лог `~/.cache/pixel-icons.log`), так что после
