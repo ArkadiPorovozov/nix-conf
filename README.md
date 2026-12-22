@@ -101,7 +101,17 @@ DATA_DEVICE=/dev/nvme0n1p4 DATA_MOUNT=/mnt/d \
 
 ## 3. Установка конфига одной командой
 
-После первого входа в установленную систему:
+После первого входа в установленную систему — одной строкой:
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | bash
+```
+
+`get.sh` — крошечный загрузчик (сам кэш jsDelivr ему не мешает): качает
+актуальный `install.sh` с зеркал (raw, githack, jsdelivr, ghproxy), проверяет
+`bash -n` и маркер конца `# WIN98_INSTALLER_EOF`, затем запускает его.
+
+Если хочется без загрузчика — та же установка одним блоком:
 
 ```bash
 bash -c '
@@ -140,6 +150,12 @@ exit 1
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
 LuaTools для Steam, VSCord) ставятся тем же способом с `EXTRAS=1` перед
 `bash -c '...'`:
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | EXTRAS=1 bash
+```
+
+или без загрузчика:
 
 ```bash
 EXTRAS=1 bash -c '
