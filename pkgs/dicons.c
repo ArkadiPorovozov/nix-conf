@@ -834,74 +834,158 @@ static void properties_cb(GtkWidget *item, gpointer data)
     g_object_unref(file);
 }
 
-/* --- menus ---------------------------------------------------------------- */
+/* --- in-window context menu (GtkOverlay, no popup grab issues) ------------ */
 
-static GtkWidget *menu_add(GtkWidget *menu, const gchar *label, GCallback cb,
-    gpointer data)
+typedef struct {
+    GCallback cb;
+    gpointer data;
+} MenuAction;
+
+static void menu_clear_box(GtkWidget *box)
 {
-    GtkWidget *item = gtk_menu_item_new_with_label(label);
-    if (cb)
-        g_signal_connect(item, "activate", cb, data);
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
-    return item;
+    GList *children = gtk_container_get_children(GTK_CONTAINER(box));
+    for (GList *l = children; l; l = l->next)
+        gtk_widget_destroy(GTK_WIDGET(l->data));
+    g_list_free(children);
 }
 
-static void menu_add_sep(GtkWidget *menu)
+static void hide_desktop_menu(GtkWidget *icon_view)
 {
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    GtkWidget *box = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-box"));
+    if (box)
+        gtk_widget_hide(box);
 }
 
-static void show_menu(GtkWidget *menu, GdkEventButton *event)
+static void menu_action_proxy(GtkButton *button, gpointer user_data)
 {
-    g_signal_connect(menu, "deactivate", G_CALLBACK(gtk_widget_destroy), NULL);
-    gtk_widget_show_all(menu);
-    gtk_menu_popup_at_pointer(GTK_MENU(menu), (GdkEvent *) event);
-}
-
-static void show_background_menu(GtkWidget *icon_view, GdkEventButton *event)
-{
-    GtkWidget *menu = gtk_menu_new();
-
-    GtkWidget *create_item = gtk_menu_item_new_with_label("Create");
-    GtkWidget *create_menu = gtk_menu_new();
-    gtk_menu_item_set_submenu(GTK_MENU_ITEM(create_item), create_menu);
-    menu_add(create_menu, "Folder", G_CALLBACK(new_folder_cb), icon_view);
-    menu_add_sep(create_menu);
-    for (guint i = 0; i < G_N_ELEMENTS(create_specs); i++) {
-        GtkWidget *it = menu_add(create_menu, create_specs[i].label,
-            G_CALLBACK(new_typed_file_cb), (gpointer) &create_specs[i]);
-        g_object_set_data(G_OBJECT(it), "icon_view", icon_view);
+    MenuAction *action = (MenuAction *) user_data;
+    GtkWidget *icon_view = GTK_WIDGET(g_object_get_data(G_OBJECT(button), "icon_view"));
+    if (icon_view)
+        hide_desktop_menu(icon_view);
+    if (action && action->cb) {
+        void (*fn)(GtkWidget *, gpointer) = (void (*)(GtkWidget *, gpointer)) action->cb;
+        fn(GTK_WIDGET(button), action->data);
     }
-    gtk_menu_shell_append(GTK_MENU_SHELL(menu), create_item);
-
-    menu_add_sep(menu);
-    menu_add(menu, "Paste", G_CALLBACK(paste_cb), icon_view);
-    menu_add_sep(menu);
-    menu_add(menu, "Open Terminal Here", G_CALLBACK(terminal_here_cb), icon_view);
-    menu_add(menu, "Open in File Manager", G_CALLBACK(open_fm_cb), icon_view);
-    show_menu(menu, event);
 }
 
-static void show_item_menu(GtkWidget *icon_view, GdkEventButton *event)
+static void menu_page_button_cb(GtkButton *button, gpointer user_data)
 {
-    GtkWidget *menu = gtk_menu_new();
-    menu_add(menu, "Open", G_CALLBACK(open_cb), icon_view);
-    menu_add_sep(menu);
-    menu_add(menu, "Copy", G_CALLBACK(copy_cb), icon_view);
-    menu_add(menu, "Cut", G_CALLBACK(cut_cb), icon_view);
-    menu_add_sep(menu);
-    menu_add(menu, "Rename...", G_CALLBACK(rename_cb), icon_view);
-    menu_add(menu, "Move to Trash", G_CALLBACK(trash_cb), icon_view);
-    menu_add(menu, "Delete", G_CALLBACK(delete_cb), icon_view);
-    menu_add_sep(menu);
-    menu_add(menu, "Properties", G_CALLBACK(properties_cb), icon_view);
-    show_menu(menu, event);
+    const gchar *page = (const gchar *) g_object_get_data(G_OBJECT(button), "page");
+    GtkWidget *stack = GTK_WIDGET(user_data);
+    if (page && stack)
+        gtk_stack_set_visible_child_name(GTK_STACK(stack), page);
+}
+
+static void menu_button_add(GtkWidget *box, const gchar *label, GCallback cb,
+    gpointer data, GtkWidget *icon_view)
+{
+    GtkWidget *button = gtk_model_button_new();
+    g_object_set(button, "text", label, NULL);
+    g_object_set_data(G_OBJECT(button), "icon_view", icon_view);
+    if (cb) {
+        MenuAction *action = g_new0(MenuAction, 1);
+        action->cb = cb;
+        action->data = data;
+        g_object_set_data_full(G_OBJECT(button), "menu-action", action, g_free);
+        g_signal_connect(button, "clicked", G_CALLBACK(menu_action_proxy), action);
+    }
+    gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+}
+
+static void menu_page_button_add(GtkWidget *box, const gchar *label,
+    const gchar *page, GtkWidget *stack)
+{
+    GtkWidget *button = gtk_model_button_new();
+    g_object_set(button, "text", label, NULL);
+    g_object_set_data(G_OBJECT(button), "page", (gpointer) page);
+    g_signal_connect(button, "clicked", G_CALLBACK(menu_page_button_cb), stack);
+    gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+}
+
+static void menu_sep_add(GtkWidget *box)
+{
+    gtk_box_pack_start(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
+        FALSE, FALSE, 0);
+}
+
+static void menu_fill_common(GtkWidget *box, GtkWidget *icon_view)
+{
+    GtkWidget *stack = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-stack"));
+    menu_page_button_add(box, "Create", "create", stack);
+    menu_sep_add(box);
+    menu_button_add(box, "Paste", G_CALLBACK(paste_cb), icon_view, icon_view);
+    menu_sep_add(box);
+    menu_button_add(box, "Open Terminal Here", G_CALLBACK(terminal_here_cb), icon_view, icon_view);
+    menu_button_add(box, "Open in File Manager", G_CALLBACK(open_fm_cb), icon_view, icon_view);
+}
+
+static void menu_fill_create(GtkWidget *box, GtkWidget *icon_view)
+{
+    GtkWidget *stack = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-stack"));
+    menu_page_button_add(box, "< Back", "main", stack);
+    menu_sep_add(box);
+    menu_button_add(box, "Folder", G_CALLBACK(new_folder_cb), icon_view, icon_view);
+    for (guint i = 0; i < G_N_ELEMENTS(create_specs); i++) {
+        GtkWidget *button = gtk_model_button_new();
+        g_object_set(button, "text", create_specs[i].label, NULL);
+        g_object_set_data(G_OBJECT(button), "icon_view", icon_view);
+        MenuAction *action = g_new0(MenuAction, 1);
+        action->cb = G_CALLBACK(new_typed_file_cb);
+        action->data = (gpointer) &create_specs[i];
+        g_object_set_data_full(G_OBJECT(button), "menu-action", action, g_free);
+        g_signal_connect(button, "clicked", G_CALLBACK(menu_action_proxy), action);
+        gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+    }
+}
+
+static void menu_fill_item(GtkWidget *box, GtkWidget *icon_view)
+{
+    menu_button_add(box, "Open", G_CALLBACK(open_cb), icon_view, icon_view);
+    menu_sep_add(box);
+    menu_button_add(box, "Copy", G_CALLBACK(copy_cb), icon_view, icon_view);
+    menu_button_add(box, "Cut", G_CALLBACK(cut_cb), icon_view, icon_view);
+    menu_sep_add(box);
+    menu_button_add(box, "Rename...", G_CALLBACK(rename_cb), icon_view, icon_view);
+    menu_button_add(box, "Move to Trash", G_CALLBACK(trash_cb), icon_view, icon_view);
+    menu_button_add(box, "Delete", G_CALLBACK(delete_cb), icon_view, icon_view);
+    menu_sep_add(box);
+    menu_button_add(box, "Properties", G_CALLBACK(properties_cb), icon_view, icon_view);
+}
+
+static void show_desktop_menu(GtkWidget *icon_view, gboolean item,
+    gint x, gint y)
+{
+    GtkWidget *menu_box = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-box"));
+    GtkWidget *stack = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-stack"));
+    GtkWidget *main_box = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-main"));
+    GtkWidget *create_box = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "menu-create"));
+    if (!menu_box || !stack || !main_box || !create_box)
+        return;
+
+    menu_clear_box(main_box);
+    menu_clear_box(create_box);
+    if (item) {
+        menu_fill_item(main_box, icon_view);
+    } else {
+        menu_fill_common(main_box, icon_view);
+        menu_fill_create(create_box, icon_view);
+    }
+    gtk_stack_set_visible_child_name(GTK_STACK(stack), "main");
+    gtk_widget_set_margin_start(menu_box, x);
+    gtk_widget_set_margin_top(menu_box, y);
+    gtk_widget_show_all(menu_box);
 }
 
 static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *event,
     gpointer user_data)
 {
     (void) user_data;
+    GtkWidget *menu_box = GTK_WIDGET(g_object_get_data(G_OBJECT(widget), "menu-box"));
+    if (menu_box && gtk_widget_get_visible(menu_box)) {
+        gtk_widget_hide(menu_box);
+        if (event->button != 3)
+            return FALSE;
+    }
     if (event->type != GDK_BUTTON_PRESS || event->button != 3)
         return FALSE;
 
@@ -917,15 +1001,14 @@ static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *eve
             gtk_icon_view_select_path(iv, path);
         }
         gtk_icon_view_set_cursor(iv, path, NULL, FALSE);
-        show_item_menu(widget, event);
         gtk_tree_path_free(path);
+        show_desktop_menu(widget, TRUE, (gint) event->x, (gint) event->y);
     } else {
         gtk_icon_view_unselect_all(iv);
-        show_background_menu(widget, event);
+        show_desktop_menu(widget, FALSE, (gint) event->x, (gint) event->y);
     }
     return TRUE;
 }
-
 /* --- window --------------------------------------------------------------- */
 
 static GtkListStore *create_desktop_list(void)
@@ -986,9 +1069,31 @@ static GtkWidget *window_new(GtkApplication *app, GtkListStore *model)
     g_signal_connect(icon_view, "button-press-event",
         G_CALLBACK(icon_view_button_press_cb), NULL);
 
-    gtk_container_add(GTK_CONTAINER(window), icon_view);
+    GtkWidget *overlay = gtk_overlay_new();
+    GtkWidget *menu_box = gtk_event_box_new();
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(menu_box), TRUE);
+    GtkWidget *menu_inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_container_add(GTK_CONTAINER(menu_box), menu_inner);
+    GtkWidget *menu_stack = gtk_stack_new();
+    GtkWidget *menu_main = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *menu_create = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_set_name(menu_box, "win98-desktop-menu");
+    gtk_widget_set_halign(menu_box, GTK_ALIGN_START);
+    gtk_widget_set_valign(menu_box, GTK_ALIGN_START);
+    gtk_stack_add_named(GTK_STACK(menu_stack), menu_main, "main");
+    gtk_stack_add_named(GTK_STACK(menu_stack), menu_create, "create");
+    gtk_box_pack_start(GTK_BOX(menu_inner), menu_stack, FALSE, FALSE, 0);
+    g_object_set_data(G_OBJECT(icon_view), "menu-box", menu_box);
+    g_object_set_data(G_OBJECT(icon_view), "menu-stack", menu_stack);
+    g_object_set_data(G_OBJECT(icon_view), "menu-main", menu_main);
+    g_object_set_data(G_OBJECT(icon_view), "menu-create", menu_create);
+
+    gtk_container_add(GTK_CONTAINER(overlay), icon_view);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), menu_box);
+    gtk_container_add(GTK_CONTAINER(window), overlay);
     gtk_widget_grab_focus(icon_view);
     gtk_widget_show_all(window);
+    gtk_widget_hide(menu_box);
     return window;
 }
 
