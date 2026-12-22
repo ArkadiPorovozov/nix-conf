@@ -74,6 +74,8 @@ in
     brightnessctl
     playerctl
     mpvpaper
+    # Аудит Wi-Fi (aircrack-ng, airmon-ng, airodump-ng, aircrack-ng, aireplay-ng).
+    aircrack-ng
 
     # --- рантаймы -----------------------------------------------------------
     nodejs       # node + npm + npx
