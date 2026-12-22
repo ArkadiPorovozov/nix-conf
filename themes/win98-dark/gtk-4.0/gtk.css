@@ -217,7 +217,7 @@ columnview > listview > row:selected,
 listview > row:selected,
 row:selected {
   background-color: @fg;
-  color: @bdark;
+  color: @red;
 }
 
 scrollbar {
