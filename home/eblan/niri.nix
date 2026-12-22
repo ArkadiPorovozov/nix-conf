@@ -36,7 +36,9 @@ let
   # Mod+колесо/тачпад: перелистывание вкладок Niri или вкладок/страниц
   # приложения (Ctrl+PageUp/Down, Spotify — Alt+Left/Right) через ydotool.
   # Сокет ydotoold доступен группе input (см. modules/packages.nix), ошибки
-  # и ход работы пишутся в ${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log.
+  # и ход работы пишутся в /tmp/win98-wheel.log. Бинд вызывает скрипт через
+  # spawn (не spawn-sh) — так рекомендует документация Niri для колеса и не
+  # нужен sh в PATH Niri.
   wheelFlip = pkgs.writeShellScriptBin "win98-wheel-flip" ''
     export PATH="${
       lib.makeBinPath (
@@ -54,6 +56,10 @@ let
   '';
 in
 {
+  # win98-wheel-flip в PATH: можно проверить вручную из терминала
+  # (`win98-wheel-flip down`), не вытаскивая путь из config.kdl.
+  home.packages = [ wheelFlip ];
+
   xdg.configFile."niri/config.kdl".text = ''
     // Конфиг Niri. Полная документация:
     // https://niri-wm.github.io/niri/Configuration:-Introduction
@@ -275,15 +281,15 @@ in
         // по кругу), а если окно одно — Ctrl+PageDown/Up в приложении
         // (вкладки Firefox/VSCodium и т.п.; в Spotify — Alt+Right/Left).
         // Столы — Mod+U/I, Mod+1..9, Mod+Tab.
-        Mod+WheelScrollDown cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip down"; }
-        Mod+WheelScrollUp cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip up"; }
+        Mod+WheelScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+WheelScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
 
         // На ноутбуке libinput отдаёт прокрутку тачпада отдельными событиями
         // (TouchpadScroll), поэтому одних WheelScroll недостаточно.
-        Mod+TouchpadScrollDown cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip down"; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { spawn-sh "${wheelFlip}/bin/win98-wheel-flip up"; }
+        Mod+TouchpadScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+TouchpadScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
 

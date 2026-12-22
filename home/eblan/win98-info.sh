@@ -127,6 +127,13 @@ if [ -f "$kdl" ]; then
   else
     row "Mod+колесо:" "НЕТ в config.kdl — конфиг старый"
   fi
+  if have niri; then
+    if niri validate >/dev/null 2>&1; then
+      row "Конфиг Niri:" "валиден (niri validate)"
+    else
+      row "Конфиг Niri:" "ОШИБКА (niri validate — niri взял старый конфиг)"
+    fi
+  fi
 else
   row "Mod+колесо:" "config.kdl не найден"
 fi
@@ -143,7 +150,10 @@ if have systemctl; then
   row "ydotoold:" "${yst:-неизвестно} · $sock_info"
 fi
 
-wlog="${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log"
+wlog="/tmp/win98-wheel.log"
+if [ ! -f "$wlog" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -f "$XDG_RUNTIME_DIR/win98-wheel.log" ]; then
+  wlog="$XDG_RUNTIME_DIR/win98-wheel.log"
+fi
 if [ -f "$wlog" ]; then
   wlast="$(tail -n 1 "$wlog" 2>/dev/null | cut -c1-80)"
   row "Лог колеса:" "$(stat -c %s "$wlog" 2>/dev/null || printf '?') Б · $wlog"

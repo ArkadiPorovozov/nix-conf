@@ -19,8 +19,9 @@
 #
 # Аргумент: "down" (колесо/свайп вниз, следующая вкладка) или "up".
 #
-# Все шаги пишутся в лог ${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log — по нему
-# видно, дошло ли событие до скрипта, что вернул niri/jq/ydotool.
+# Все шаги пишутся в лог /tmp/win98-wheel.log — по нему видно, дошло ли
+# событие до скрипта, что вернул niri/jq/ydotool. Путь фиксированный, чтобы
+# не зависеть от XDG_RUNTIME_DIR в окружении Niri.
 
 set -u
 
@@ -31,7 +32,7 @@ case "$dir" in
 esac
 
 # --- лог (не даём ему расти бесконечно) -------------------------------------
-log="${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log"
+log="${WIN98_WHEEL_LOG:-/tmp/win98-wheel.log}"
 log_max=65536
 log_size=0
 if [ -f "$log" ]; then
