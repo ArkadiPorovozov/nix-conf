@@ -1,11 +1,11 @@
 
 # Установка/обновление этого конфига на уже установленной NixOS.
-# Запускать обычным пользователем. Использование:
-#   bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
-# или:
+# Запускать обычным пользователем. Надёжнее скачивать в файл с проверкой
+# целостности (см. README, раздел 3), а не запускать из curl-пайпа:
+# обрыв соединения посреди install.sh даёт «unexpected EOF» на середине.
 #   nix run github:ArkadiPorovozov/nix-conf#install
 # Необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord):
-#   EXTRAS=1 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
+#   EXTRAS=1 (та же команда)
 # Таймаут автоматического relogin в конце (секунд, 0 — выключить):
 #   AUTO_RELOGIN_TIMEOUT=20 (по умолчанию 20 в графической сессии)
 # Установщик сам проверяет последний коммит ветки и перезапускается свежим.
@@ -17,7 +17,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-18.6"
+INSTALLER_BUILD="2026-12-18.7"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -117,6 +117,16 @@ say() {
   printf '\n'
 }
 die() { clear_line_hard; printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
+
+# Признак целого install.sh: последняя строка файла. Нужен, чтобы обрыв
+# загрузки не запускал обрезанный скрипт (иначе bash падает с unexpected EOF
+# или, хуже, выполняет половину установки).
+INSTALLER_EOF_MARK="# WIN98_INSTALLER_EOF"
+is_complete_installer() {
+  [ -s "$1" ] \
+    && head -n1 "$1" | grep -q '^#!/usr/bin/env bash' \
+    && tail -n1 "$1" | grep -qx "$INSTALLER_EOF_MARK"
+}
 
 # Сетевые таймауты Nix. Без них загрузка с зеркала, которое просто не отвечает,
 # висит бесконечно и выглядит как зависший установщик.
@@ -281,9 +291,10 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
       "https://raw.githack.com/$REPO/$REMOTE_REV/install.sh" \
       "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$REMOTE_REV/install.sh"
     do
-      if curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 \
+      if curl -fsSL --retry 2 --retry-all-errors --retry-delay 1 \
+           --connect-timeout 15 --max-time 60 \
            --speed-time 20 --speed-limit 512 "$url" -o "$tmp_self" 2>/dev/null \
-         && head -n1 "$tmp_self" | grep -q '^#!/usr/bin/env bash'; then
+         && is_complete_installer "$tmp_self"; then
         got=1
         break
       fi
@@ -313,9 +324,10 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
       "https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh" \
       "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
     do
-      if curl -fsSL --retry 1 --connect-timeout 15 --max-time 60 \
+      if curl -fsSL --retry 2 --retry-all-errors --retry-delay 1 \
+           --connect-timeout 15 --max-time 60 \
            --speed-time 20 --speed-limit 512 "$url" -o "$tmp_self" 2>/dev/null \
-         && head -n1 "$tmp_self" | grep -q '^#!/usr/bin/env bash'; then
+         && is_complete_installer "$tmp_self"; then
         got=1
         break
       fi
@@ -356,21 +368,28 @@ if [ -z "$SRC" ]; then
   SRC_TEMP=1
   say INFO "Source: $REPO@$BRANCH" "REMOTE"
   # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
-  # файла, поэтому пробуем несколько путей к одному и тому же архиву.
+  # файла, а соединение рвётся (curl 56). Поэтому качаем в файл с ретраями
+  # (retry-all-errors ловит и reset), распаковываем только после успешной
+  # загрузки и пробуем несколько зеркал.
   fetched=0
+  archive="$(mktemp)"
   for url in \
     "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
     "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
     "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
   do
     say INFO "Downloading $REPO@$BRANCH: $url"
-    if curl -fsSL --retry 2 --connect-timeout 15 --max-time 1800 \
-         --speed-time 30 --speed-limit 1024 "$url" \
-         | tar -xz -C "$SRC" --strip-components=1 2>/dev/null; then
+    rm -rf "$SRC"
+    mkdir -p "$SRC"
+    if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
+         --connect-timeout 15 --max-time 1800 \
+         --speed-time 30 --speed-limit 1024 "$url" -o "$archive" \
+       && tar -xz -f "$archive" -C "$SRC" --strip-components=1 2>/dev/null; then
       fetched=1
       break
     fi
   done
+  rm -f "$archive"
   [ "$fetched" -eq 1 ] || die "Archive unavailable. Check network or run: git clone https://github.com/$REPO \"\$DEST\""
 fi
 
@@ -1012,3 +1031,5 @@ if [ -t 0 ] && [ -t 1 ]; then
 else
   say INFO "Relogin or reboot may be required after kernel, bootloader, or session variable changes" "OPTIONAL"
 fi
+
+# WIN98_INSTALLER_EOF

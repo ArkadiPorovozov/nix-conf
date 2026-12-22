@@ -104,14 +104,54 @@ DATA_DEVICE=/dev/nvme0n1p4 DATA_MOUNT=/mnt/d \
 После первого входа в установленную систему:
 
 ```bash
-bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
+bash -c '
+set -u
+f="$(mktemp)"
+for u in \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
+do
+  if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
+       --connect-timeout 15 --max-time 120 "$u" -o "$f" \
+     && bash -n "$f" \
+     && [ "$(tail -n 1 "$f")" = "# WIN98_INSTALLER_EOF" ]
+  then exec bash "$f"; fi
+done
+echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
+exit 1
+'
 ```
 
+Не запускай старой командой `bash <(curl ...)`: при обрыве соединения
+(`curl: (56) Recv failure: Connection reset by peer`) bash получает обрезанный
+скрипт, печатает `unexpected EOF while looking for matching` и успевает
+выполнить только часть установщика. Команда выше качает скрипт в файл с
+ретраями по трём зеркалам, проверяет синтаксис (`bash -n`) и маркер конца
+`# WIN98_INSTALLER_EOF` и только потом запускает.
+
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
-LuaTools для Steam, VSCord) ставятся отдельным профилем:
+LuaTools для Steam, VSCord) ставятся тем же способом с `EXTRAS=1` перед
+`bash -c '...'`:
 
 ```bash
-EXTRAS=1 bash <(curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh)
+EXTRAS=1 bash -c '
+set -u
+f="$(mktemp)"
+for u in \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
+  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
+do
+  if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
+       --connect-timeout 15 --max-time 120 "$u" -o "$f" \
+     && bash -n "$f" \
+     && [ "$(tail -n 1 "$f")" = "# WIN98_INSTALLER_EOF" ]
+  then exec bash "$f"; fi
+done
+echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
+exit 1
+'
 ```
 
 Выбор запоминается: повторный запуск установщика без `EXTRAS` и команда
