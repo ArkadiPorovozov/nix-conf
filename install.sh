@@ -8,7 +8,10 @@
 #   EXTRAS=1 (та же команда)
 # Таймаут автоматического relogin в конце (секунд, 0 — выключить):
 #   AUTO_RELOGIN_TIMEOUT=20 (по умолчанию 20 в графической сессии)
-# Установщик сам проверяет последний коммит ветки и перезапускается свежим.
+# Флаг --no-update (или NO_UPDATE=1) — установить текущую копию скрипта
+# без проверки и самообновления до последней ревизии ветки.
+# Обычный запуск сначала проверяет актуальную ревизию, скачивает её и
+# перезапускает установщик уже новой версией — установка идёт с неё же.
 set -euo pipefail
 
 
@@ -17,7 +20,7 @@ BRANCH="${BRANCH:-main}"
 
 # Метка версии установщика — чтобы по логу было видно, что запустился
 # свежий скрипт, а не закэшированная копия с CDN.
-INSTALLER_BUILD="2026-12-18.7"
+INSTALLER_BUILD="2026-12-22.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -234,16 +237,23 @@ run_step() {
   return 0
 }
 
-say INFO "Installing configuration (build $INSTALLER_BUILD)" "STARTED"
-
 [ "$(id -u)" -ne 0 ] || die "Run as a regular user, not via sudo."
 
+# Флаг --no-update (или NO_UPDATE=1): не проверять ветку и не обновлять
+# установщик, а поставить текущую копию как есть.
+NO_UPDATE="${NO_UPDATE:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --no-update|--no-check|--current) NO_UPDATE=1 ;;
+  esac
+done
+
 # --- проверка версии и самообновление ----------------------------------------
-# Установщик узнаёт последний коммит ветки (GitHub API, при 403 — atom-лента,
-# без API-лимитов). Если скрипт устарел, он перезапускает сам себя свежей
-# версией. После успешной установки ревизия сохраняется в
-# ~/.config/nixos-config/revision, чтобы в следующий раз показать,
-# есть ли новая версия конфигурации.
+# Сначала узнаём последний коммит ветки (GitHub API, при 403 — atom-лента,
+# без API-лимитов). Если скрипт устарел, скачиваем install.sh этой ревизии и
+# перезапускаем его: дальше всё делает уже новая версия. После успешной
+# установки ревизия сохраняется в ~/.config/nixos-config/revision, чтобы в
+# следующий раз показать, есть ли новая версия конфигурации.
 INSTALLER_REV="${INSTALLER_REV:-}"
 REMOTE_REV="${REMOTE_REV:-}"
 REV_STATE="$HOME/.config/nixos-config/revision"
@@ -278,6 +288,9 @@ latest_rev() {
   return 1
 }
 
+if [ "$NO_UPDATE" = 1 ]; then
+  say INFO "Update check skipped (--no-update), using build $INSTALLER_BUILD" "CURRENT"
+else
 if [ -z "$REMOTE_REV" ] && command -v curl >/dev/null 2>&1; then
   REMOTE_REV="$(latest_rev 2>/dev/null || true)"
 fi
@@ -343,20 +356,26 @@ if [ -z "$INSTALLER_REV" ] && command -v curl >/dev/null 2>&1; then
     rm -f "$tmp_self"
   fi
 fi
+fi
 
 # Сообщаем, есть ли новая версия конфигурации относительно установленной.
-INSTALLED_REV="$(head -n1 "$REV_STATE" 2>/dev/null || true)"
-if [ -n "$REMOTE_REV" ]; then
-  if [ "$INSTALLED_REV" = "$REMOTE_REV" ]; then
-    say INFO "Config version ${REMOTE_REV:0:7} is up to date" "CONFIRMED"
-  elif [ -n "$INSTALLED_REV" ]; then
-    say ALERT "New config version ${REMOTE_REV:0:7} available (installed ${INSTALLED_REV:0:7})" "UPDATE"
+if [ "$NO_UPDATE" != 1 ]; then
+  INSTALLED_REV="$(head -n1 "$REV_STATE" 2>/dev/null || true)"
+  if [ -n "$REMOTE_REV" ]; then
+    if [ "$INSTALLED_REV" = "$REMOTE_REV" ]; then
+      say INFO "Config version ${REMOTE_REV:0:7} is up to date" "CONFIRMED"
+    elif [ -n "$INSTALLED_REV" ]; then
+      say ALERT "New config version ${REMOTE_REV:0:7} available (installed ${INSTALLED_REV:0:7})" "UPDATE"
+    else
+      say ALERT "New config version ${REMOTE_REV:0:7} available" "AVAILABLE"
+    fi
   else
-    say ALERT "New config version ${REMOTE_REV:0:7} available" "AVAILABLE"
+    say WARN "Version check unavailable" "CONTINUE"
   fi
-else
-  say WARN "Version check unavailable" "CONTINUE"
 fi
+
+# Баннер печатает уже актуальная версия скрипта: самообновление прошло выше.
+say INFO "Installing configuration (build $INSTALLER_BUILD)" "STARTED"
 
 # Если запускаем из nix run — SRC уже задан. Во всех остальных случаях
 # ВСЕГДА качаем свежий архив: локальная копия в ~/nixos-config легко
@@ -366,7 +385,16 @@ if [ -z "$SRC" ]; then
   command -v tar >/dev/null || die "tar not found"
   SRC="$(mktemp -d)"
   SRC_TEMP=1
-  say INFO "Source: $REPO@$BRANCH" "REMOTE"
+  # Если проверка версии уже определила актуальную ревизию, качаем именно
+  # её, а не плавающую верхушку ветки: проверенная версия = установленная.
+  if [ -n "${REMOTE_REV:-}" ]; then
+    SRC_REF="$REMOTE_REV"
+    SRC_LABEL="$REPO@${REMOTE_REV:0:7}"
+  else
+    SRC_REF="refs/heads/$BRANCH"
+    SRC_LABEL="$REPO@$BRANCH"
+  fi
+  say INFO "Source: $SRC_LABEL" "REMOTE"
   # raw.githubusercontent.com в РФ периодически отдаёт HTML-заглушку вместо
   # файла, а соединение рвётся (curl 56). Поэтому качаем в файл с ретраями
   # (retry-all-errors ловит и reset), распаковываем только после успешной
@@ -374,11 +402,11 @@ if [ -z "$SRC" ]; then
   fetched=0
   archive="$(mktemp)"
   for url in \
-    "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" \
-    "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
-    "https://ghproxy.net/https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz"
+    "https://codeload.github.com/$REPO/tar.gz/$SRC_REF" \
+    "https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
+    "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
   do
-    say INFO "Downloading $REPO@$BRANCH: $url"
+    say INFO "Downloading $SRC_LABEL: $url"
     rm -rf "$SRC"
     mkdir -p "$SRC"
     if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
