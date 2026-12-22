@@ -14,21 +14,65 @@
 # win98-meta-held подтверждает, что Super физически зажат, виртуально
 # отпускаем левый Super (125), шлём клавиши и возвращаем Super обратно.
 # Возврат — только после повторной проверки, плюс страховочная проверка
-# через 30 мс: если пользователь отпустил Win сразу после прокрутки,
+# через 50 мс: если пользователь отпустил Win сразу после прокрутки,
 # виртуальный Super снимается и не «залипает».
 #
 # Аргумент: "down" (колесо/свайп вниз, следующая вкладка) или "up".
+#
+# Все шаги пишутся в лог ${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log — по нему
+# видно, дошло ли событие до скрипта, что вернул niri/jq/ydotool.
 
 set -u
 
 dir="${1:-down}"
+case "$dir" in
+  up|down) ;;
+  *) dir="down" ;;
+esac
 
-json="$(niri msg --json windows 2>/dev/null)" || exit 0
-[ -n "$json" ] || exit 0
+# --- лог (не даём ему расти бесконечно) -------------------------------------
+log="${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log"
+log_max=65536
+log_size=0
+if [ -f "$log" ]; then
+  log_size="$(wc -c <"$log" 2>/dev/null)" || log_size=0
+fi
+if [ "${log_size:-0}" -gt "$log_max" ]; then
+  : >"$log" 2>/dev/null || true
+fi
+
+log_line() {
+  printf '%s [%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || printf '?')" "$$" "$*" >>"$log" 2>/dev/null || true
+}
+
+log_line "start dir=$dir uid=$(id -u 2>/dev/null || printf '?') groups=$(id -nG 2>/dev/null || printf '?')"
+log_line "NIRI_SOCKET=${NIRI_SOCKET:-<unset>} YDOTOOL_SOCKET=${YDOTOOL_SOCKET:-<unset>}"
+sock="${YDOTOOL_SOCKET:-/run/ydotoold/socket}"
+if [ -S "$sock" ]; then
+  log_line "ydotool socket ok: $(ls -ld "$sock" 2>&1)"
+else
+  log_line "ydotool socket missing: $sock"
+fi
+
+# --- окна Niri --------------------------------------------------------------
+json="$(niri msg --json windows 2>>"$log")" || {
+  log_line "niri msg --json windows failed"
+  exit 0
+}
+[ -n "$json" ] || {
+  log_line "niri msg --json windows returned empty output"
+  exit 0
+}
 
 # Без сфокусированного окна (оверлей, локскрин) ничего не делаем.
-focused_id="$(printf '%s' "$json" | jq -r '[ .[] | select(.is_focused) ][0].id // empty' 2>/dev/null)" || exit 0
-[ -n "$focused_id" ] || exit 0
+focused_id="$(printf '%s' "$json" | jq -r '[ .[] | select(.is_focused) ][0].id // empty' 2>>"$log")" || focused_id=""
+if [ -z "$focused_id" ]; then
+  log_line "no focused window"
+  exit 0
+fi
+
+app_id="$(printf '%s' "$json" | jq -r '[ .[] | select(.is_focused) ][0].app_id // ""' 2>>"$log")" || app_id=""
+log_line "focused_id=$focused_id app_id=${app_id:-<none>}"
 
 # 1. Окна Niri в текущей колонке (вкладки Niri) — по кругу.
 target="$(printf '%s' "$json" | jq -r --arg dir "$dir" '
@@ -56,15 +100,15 @@ target="$(printf '%s' "$json" | jq -r --arg dir "$dir" '
             end
         end
     end
-' 2>/dev/null)" || target=""
+' 2>>"$log")" || target=""
 
 if [ -n "$target" ] && [ "$target" != "null" ]; then
-  niri msg action focus-window --id "$target" >/dev/null 2>&1
+  log_line "focus-window id=$target"
+  niri msg action focus-window --id "$target" >>"$log" 2>&1 || log_line "focus-window action failed"
   exit 0
 fi
 
 # 2. Вкладки/страницы внутри приложения.
-app_id="$(printf '%s' "$json" | jq -r '[ .[] | select(.is_focused) ][0].app_id // ""' 2>/dev/null)" || app_id=""
 app_lc="$(printf '%s' "$app_id" | tr '[:upper:]' '[:lower:]')"
 
 # Коды клавиш Linux (linux/input-event-codes.h).
@@ -76,46 +120,65 @@ PAGEDOWN=109
 LEFT=105
 RIGHT=106
 
+if [ "$dir" = "up" ]; then
+  app_dir="up"
+else
+  app_dir="down"
+fi
 case "$app_lc" in
   *spotify*)
-    if [ "$dir" = "up" ]; then
-      core="$ALT:1 $LEFT:1 $LEFT:0 $ALT:0"
+    if [ "$app_dir" = "up" ]; then
+      core=("${ALT}:1" "${LEFT}:1" "${LEFT}:0" "${ALT}:0")
     else
-      core="$ALT:1 $RIGHT:1 $RIGHT:0 $ALT:0"
+      core=("${ALT}:1" "${RIGHT}:1" "${RIGHT}:0" "${ALT}:0")
     fi
     ;;
   *)
-    if [ "$dir" = "up" ]; then
-      core="$CTRL:1 $PAGEUP:1 $PAGEUP:0 $CTRL:0"
+    if [ "$app_dir" = "up" ]; then
+      core=("${CTRL}:1" "${PAGEUP}:1" "${PAGEUP}:0" "${CTRL}:0")
     else
-      core="$CTRL:1 $PAGEDOWN:1 $PAGEDOWN:0 $CTRL:0"
+      core=("${CTRL}:1" "${PAGEDOWN}:1" "${PAGEDOWN}:0" "${CTRL}:0")
     fi
     ;;
 esac
 
+# Один вызов ydotool с -d 25: daemon выдержит 25 мс между событиями,
+# чтобы модификатор и клавиша гарантированно пришли приложению разными
+# кадрами (а не склеились в один).
 send_key() {
-  # shellcheck disable=SC2086
-  ydotool key $1 >/dev/null 2>&1 || true
+  log_line "ydotool key $*"
+  ydotool key -d 25 "$@" >>"$log" 2>&1 || log_line "ydotool key failed rc=$?"
 }
 
-held="$(win98-meta-held 2>/dev/null)" || held=0
+held="$(win98-meta-held 2>>"$log")" || held="0"
+log_line "meta-held=$held"
+
+# Виртуально отпускаем Super ВСЕГДА: если он не зажат — release безвреден,
+# а если win98-meta-held не смог прочитать /dev/input (held=0 при реально
+# зажатом Win), приложение всё равно получит чистый Ctrl+PageDown без
+# лишнего Super-модификатора.
+send_key "${META}:0"
+sleep 0.02
+send_key "${core[@]}"
 
 if [ "$held" = "1" ]; then
-  # Виртуально отпускаем Super, шлём клавиши и возвращаем Super, только
-  # если он всё ещё физически зажат.
-  send_key "$META:0 $core"
-  held2="$(win98-meta-held 2>/dev/null)" || held2=0
+  # Возвращаем Super, только если он всё ещё физически зажат.
+  sleep 0.02
+  held2="$(win98-meta-held 2>>"$log")" || held2="0"
+  log_line "meta-held after keys=$held2"
   if [ "$held2" = "1" ]; then
-    send_key "$META:1"
+    send_key "${META}:1"
     # Страховка от гонки: пользователь мог отпустить Win между проверками
     # или сразу после прокрутки — тогда снимаем виртуально зажатый Super.
-    sleep 0.03
-    held3="$(win98-meta-held 2>/dev/null)" || held3=0
+    sleep 0.04
+    held3="$(win98-meta-held 2>>"$log")" || held3="0"
     if [ "$held3" != "1" ]; then
-      send_key "$META:0"
+      log_line "meta released by user, releasing virtual Super"
+      send_key "${META}:0"
     fi
   fi
-else
-  send_key "$core"
+elif [ "$held" != "0" ] && [ "$held" != "1" ]; then
+  log_line "unexpected meta-held output: $held"
 fi
+log_line "done"
 exit 0

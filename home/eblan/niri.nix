@@ -35,6 +35,8 @@ let
 
   # Mod+колесо/тачпад: перелистывание вкладок Niri или вкладок/страниц
   # приложения (Ctrl+PageUp/Down, Spotify — Alt+Left/Right) через ydotool.
+  # Сокет ydotoold доступен группе input (см. modules/packages.nix), ошибки
+  # и ход работы пишутся в ${XDG_RUNTIME_DIR:-/tmp}/win98-wheel.log.
   wheelFlip = pkgs.writeShellScriptBin "win98-wheel-flip" ''
     export PATH="${
       lib.makeBinPath (

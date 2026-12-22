@@ -111,7 +111,6 @@
       "video"
       "audio"
       "input"
-      "ydotool"
     ];
   };
 
