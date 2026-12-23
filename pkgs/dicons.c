@@ -49,6 +49,28 @@ static GHashTable *g_positions = NULL;
 static gboolean positions_loaded = FALSE;
 
 typedef struct {
+    gint kind;      /* 'm' move, 'b' backup (copy/create), 'p' position, 't' trash */
+    gchar *src;
+    gchar *dest;
+    gchar *backup;
+    gboolean backed;
+    gchar *base;
+    gint x1;
+    gint y1;
+    gint x2;
+    gint y2;
+} UndoOp;
+
+typedef struct {
+    GPtrArray *ops;
+} UndoAction;
+
+static GPtrArray *g_undo_stack = NULL;
+static GPtrArray *g_redo_stack = NULL;
+static GPtrArray *g_canvases = NULL;
+static guint g_undo_seq = 0;
+
+typedef struct {
     gint x;
     gint y;
 } Pos;
@@ -123,6 +145,11 @@ static void copy_or_cut(GtkWidget *widget, gboolean cut);
 static void paste_from_clipboard(GtkWidget *widget);
 static void trash_selected(GtkWidget *widget);
 static void delete_selected(GtkWidget *widget);
+static gboolean canvas_undo(GtkWidget *widget);
+static gboolean canvas_redo(GtkWidget *widget);
+static gboolean copy_recursive(GFile *src, GFile *dest, GError **error);
+static gboolean move_path_abs(const gchar *src, const gchar *dest);
+static void delete_recursive(GFile *file);
 
 static const gchar *desktop_dir(void)
 {
@@ -313,6 +340,11 @@ static void canvas_free(gpointer data)
         g_file_monitor_cancel(c->monitor);
         g_object_unref(c->monitor);
         c->monitor = NULL;
+    }
+    if (g_canvases && c->widget) {
+        guint idx = 0;
+        if (g_ptr_array_find(g_canvases, c->widget, &idx))
+            g_ptr_array_remove_index(g_canvases, idx);
     }
     if (c->items)
         g_ptr_array_free(c->items, TRUE);
@@ -687,6 +719,414 @@ static void file_changed_cb(GFileMonitor *monitor, GFile *file,
     default:
         break;
     }
+}
+
+/* --- undo / redo ---------------------------------------------------------- */
+
+static void undo_op_free(gpointer data)
+{
+    UndoOp *op = data;
+    if (!op)
+        return;
+    g_free(op->src);
+    g_free(op->dest);
+    g_free(op->backup);
+    g_free(op->base);
+    g_free(op);
+}
+
+static void undo_action_free(gpointer data)
+{
+    UndoAction *a = data;
+    if (!a)
+        return;
+    if (a->ops)
+        g_ptr_array_free(a->ops, TRUE);
+    g_free(a);
+}
+
+static void undo_stacks_init(void)
+{
+    if (!g_undo_stack)
+        g_undo_stack = g_ptr_array_new_with_free_func(undo_action_free);
+    if (!g_redo_stack)
+        g_redo_stack = g_ptr_array_new_with_free_func(undo_action_free);
+    if (!g_canvases)
+        g_canvases = g_ptr_array_new();
+}
+
+static UndoAction *undo_action_new(void)
+{
+    UndoAction *a = g_new0(UndoAction, 1);
+    a->ops = g_ptr_array_new_with_free_func(undo_op_free);
+    return a;
+}
+
+static UndoOp *undo_action_add(UndoAction *a, gint kind)
+{
+    UndoOp *op = g_new0(UndoOp, 1);
+    op->kind = kind;
+    g_ptr_array_add(a->ops, op);
+    return op;
+}
+
+static void undo_push(UndoAction *a)
+{
+    undo_stacks_init();
+    if (!a || a->ops->len == 0) {
+        if (a)
+            undo_action_free(a);
+        return;
+    }
+    g_ptr_array_set_size(g_redo_stack, 0);
+    g_ptr_array_add(g_undo_stack, a);
+    while (g_undo_stack->len > 64)
+        g_ptr_array_remove_index(g_undo_stack, 0);
+}
+
+static gboolean move_path_abs(const gchar *src, const gchar *dest)
+{
+    if (!src || !dest)
+        return FALSE;
+    gchar *parent = g_path_get_dirname(dest);
+    g_mkdir_with_parents(parent, 0755);
+    g_free(parent);
+    GFile *s = g_file_new_for_path(src);
+    GFile *d = g_file_new_for_path(dest);
+    GError *err = NULL;
+    gboolean ok = g_file_move(s, d, G_FILE_COPY_NOFOLLOW_SYMLINKS,
+        NULL, NULL, NULL, &err);
+    if (!ok) {
+        if (err) {
+            g_error_free(err);
+            err = NULL;
+        }
+        /* fallback for cross-filesystem moves (including directories) */
+        ok = copy_recursive(s, d, &err);
+        if (err) {
+            g_error_free(err);
+            err = NULL;
+        }
+        if (ok)
+            delete_recursive(s);
+    }
+    g_object_unref(s);
+    g_object_unref(d);
+    return ok;
+}
+
+static gboolean copy_recursive(GFile *src, GFile *dest, GError **error)
+{
+    GError *err = NULL;
+    GFileInfo *fi = g_file_query_info(src, "standard::type",
+        G_FILE_QUERY_INFO_NONE, NULL, &err);
+    if (!fi) {
+        if (error && !*error)
+            *error = err;
+        else if (err)
+            g_error_free(err);
+        return FALSE;
+    }
+    gboolean is_dir = g_file_info_get_file_type(fi) == G_FILE_TYPE_DIRECTORY;
+    g_object_unref(fi);
+    if (!is_dir) {
+        gboolean ok = g_file_copy(src, dest, G_FILE_COPY_NONE,
+            NULL, NULL, NULL, &err);
+        if (!ok) {
+            if (error && !*error)
+                *error = err;
+            else if (err)
+                g_error_free(err);
+        }
+        return ok;
+    }
+    if (!g_file_make_directory(dest, NULL, &err)) {
+        if (error && !*error)
+            *error = err;
+        else if (err)
+            g_error_free(err);
+        return FALSE;
+    }
+    GFileEnumerator *en = g_file_enumerate_children(src,
+        "standard::name,standard::type", G_FILE_QUERY_INFO_NONE, NULL, &err);
+    if (!en) {
+        if (error && !*error)
+            *error = err;
+        else if (err)
+            g_error_free(err);
+        return FALSE;
+    }
+    gboolean ok = TRUE;
+    GFileInfo *info = NULL;
+    while (ok && (info = g_file_enumerator_next_file(en, NULL, &err))) {
+        const gchar *name = g_file_info_get_name(info);
+        GFile *csrc = g_file_get_child(src, name);
+        GFile *cdest = g_file_get_child(dest, name);
+        ok = copy_recursive(csrc, cdest, &err);
+        g_object_unref(csrc);
+        g_object_unref(cdest);
+        g_object_unref(info);
+        info = NULL;
+    }
+    if (!info && err)
+        ok = FALSE;
+    g_object_unref(en);
+    if (!ok) {
+        if (error && !*error)
+            *error = err;
+        else if (err)
+            g_error_free(err);
+    }
+    return ok;
+}
+
+static void delete_recursive(GFile *file)
+{
+    GFileInfo *fi = g_file_query_info(file, "standard::type",
+        G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    gboolean is_dir = fi && g_file_info_get_file_type(fi) == G_FILE_TYPE_DIRECTORY;
+    if (fi)
+        g_object_unref(fi);
+    if (is_dir) {
+        GFileEnumerator *en = g_file_enumerate_children(file, "standard::name",
+            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        if (en) {
+            GFileInfo *info;
+            while ((info = g_file_enumerator_next_file(en, NULL, NULL))) {
+                GFile *ch = g_file_get_child(file, g_file_info_get_name(info));
+                delete_recursive(ch);
+                g_object_unref(ch);
+                g_object_unref(info);
+            }
+            g_object_unref(en);
+        }
+    }
+    g_file_delete(file, NULL, NULL);
+}
+
+static gboolean trash_one_file(GFile *file, gchar **orig_path_out,
+    gchar **trash_path_out, gchar **info_path_out)
+{
+    gchar *orig = g_file_get_path(file);
+    if (!orig)
+        return FALSE;
+    gchar *base = g_file_get_basename(file);
+    gchar *files_dir = g_build_filename(g_get_user_data_dir(),
+        "Trash", "files", NULL);
+    gchar *info_dir = g_build_filename(g_get_user_data_dir(),
+        "Trash", "info", NULL);
+    g_mkdir_with_parents(files_dir, 0700);
+    g_mkdir_with_parents(info_dir, 0700);
+    gchar *tpath = NULL;
+    gchar *ipath = NULL;
+    for (gint i = 1; i < 10000; i++) {
+        gchar *cand = i == 1 ? g_strdup(base)
+                             : g_strdup_printf("%s.%d", base, i);
+        gchar *tp = g_build_filename(files_dir, cand, NULL);
+        gchar *ip = g_build_filename(info_dir, cand, NULL);
+        gchar *ipf = g_strconcat(ip, ".trashinfo", NULL);
+        if (!g_file_test(tp, G_FILE_TEST_EXISTS)
+            && !g_file_test(ipf, G_FILE_TEST_EXISTS)) {
+            tpath = tp;
+            ipath = ipf;
+            g_free(cand);
+            g_free(ip);
+            break;
+        }
+        g_free(cand);
+        g_free(tp);
+        g_free(ip);
+        g_free(ipf);
+    }
+    g_free(base);
+    g_free(files_dir);
+    g_free(info_dir);
+    if (!tpath || !ipath) {
+        g_free(tpath);
+        g_free(ipath);
+        g_free(orig);
+        return FALSE;
+    }
+    gchar *uri = g_uri_escape_string(orig, "/", TRUE);
+    GDateTime *now = g_date_time_new_now_local();
+    gchar *date = g_date_time_format(now, "%Y-%m-%dT%H:%M:%S");
+    gchar *info = g_strdup_printf("[Trash Info]\nPath=%s\nDeletionDate=%s\n",
+        uri, date);
+    gboolean wrote = g_file_set_contents(ipath, info, -1, NULL);
+    g_free(info);
+    g_free(date);
+    g_date_time_unref(now);
+    g_free(uri);
+    if (!wrote || !move_path_abs(orig, tpath)) {
+        g_unlink(ipath);
+        g_free(tpath);
+        g_free(ipath);
+        g_free(orig);
+        return FALSE;
+    }
+    *orig_path_out = orig;
+    *trash_path_out = tpath;
+    *info_path_out = ipath;
+    return TRUE;
+}
+
+static void reload_all_canvases(void)
+{
+    if (!g_canvases)
+        return;
+    for (guint i = 0; i < g_canvases->len; i++) {
+        GtkWidget *canvas = g_ptr_array_index(g_canvases, i);
+        canvas_reload(canvas);
+    }
+}
+
+static gboolean undo_apply_op(UndoOp *op, gboolean undo)
+{
+    if (!op)
+        return FALSE;
+    if (op->kind == 'p') {
+        positions_set(op->base, undo ? op->x1 : op->x2,
+            undo ? op->y1 : op->y2);
+        return TRUE;
+    }
+    if (op->kind == 'm') {
+        gboolean ok;
+        if (undo) {
+            ok = move_path_abs(op->dest, op->src);
+            if (ok) {
+                gchar *sd = g_path_get_dirname(op->src);
+                gchar *dd = g_path_get_dirname(op->dest);
+                if (g_strcmp0(sd, dd) == 0) {
+                    gchar *sb = g_path_get_basename(op->src);
+                    gchar *db = g_path_get_basename(op->dest);
+                    if (g_strcmp0(sb, db) != 0)
+                        transfer_position(db, sb);
+                    g_free(sb);
+                    g_free(db);
+                }
+                g_free(sd);
+                g_free(dd);
+            }
+        } else {
+            ok = move_path_abs(op->src, op->dest);
+            if (ok) {
+                gchar *sd = g_path_get_dirname(op->src);
+                gchar *dd = g_path_get_dirname(op->dest);
+                if (g_strcmp0(sd, dd) == 0) {
+                    gchar *sb = g_path_get_basename(op->src);
+                    gchar *db = g_path_get_basename(op->dest);
+                    if (g_strcmp0(sb, db) != 0)
+                        transfer_position(sb, db);
+                    g_free(sb);
+                    g_free(db);
+                }
+                g_free(sd);
+                g_free(dd);
+            }
+        }
+        return ok;
+    }
+    if (op->kind == 'b') {
+        if (undo) {
+            if (op->backed)
+                return TRUE;
+            gchar *cache = g_build_filename(g_get_user_cache_dir(),
+                "dicons", "undo", NULL);
+            g_mkdir_with_parents(cache, 0700);
+            gchar *base = g_path_get_basename(op->dest);
+            gchar *bk = g_strdup_printf("%s/%u-%s", cache, g_undo_seq++, base);
+            gboolean ok = move_path_abs(op->dest, bk);
+            g_free(base);
+            g_free(cache);
+            if (ok) {
+                g_free(op->backup);
+                op->backup = bk;
+                op->backed = TRUE;
+            } else {
+                g_free(bk);
+            }
+            return ok;
+        }
+        if (!op->backed || !op->backup)
+            return FALSE;
+        gboolean ok = move_path_abs(op->backup, op->dest);
+        if (ok)
+            op->backed = FALSE;
+        return ok;
+    }
+    if (op->kind == 't') {
+        if (undo) {
+            if (!op->dest)
+                return FALSE;
+            gboolean ok = move_path_abs(op->dest, op->src);
+            if (ok && op->backup)
+                g_unlink(op->backup);
+            return ok;
+        }
+        if (!op->dest || !op->backup)
+            return FALSE;
+        gchar *parent = g_path_get_dirname(op->dest);
+        g_mkdir_with_parents(parent, 0700);
+        g_free(parent);
+        parent = g_path_get_dirname(op->backup);
+        g_mkdir_with_parents(parent, 0700);
+        g_free(parent);
+        gchar *uri = g_uri_escape_string(op->src, "/", TRUE);
+        GDateTime *now = g_date_time_new_now_local();
+        gchar *date = g_date_time_format(now, "%Y-%m-%dT%H:%M:%S");
+        gchar *info = g_strdup_printf("[Trash Info]\nPath=%s\nDeletionDate=%s\n",
+            uri, date);
+        g_file_set_contents(op->backup, info, -1, NULL);
+        g_free(info);
+        g_free(date);
+        g_date_time_unref(now);
+        g_free(uri);
+        return move_path_abs(op->src, op->dest);
+    }
+    return FALSE;
+}
+
+static gboolean undo_redo(gboolean undo)
+{
+    undo_stacks_init();
+    GPtrArray *from = undo ? g_undo_stack : g_redo_stack;
+    GPtrArray *to = undo ? g_redo_stack : g_undo_stack;
+    if (from->len == 0)
+        return FALSE;
+    UndoAction *a = g_ptr_array_steal_index(from, from->len - 1);
+    gboolean all_ok = TRUE;
+    if (undo) {
+        for (gint i = (gint) a->ops->len - 1; i >= 0; i--) {
+            UndoOp *op = g_ptr_array_index(a->ops, (guint) i);
+            if (!undo_apply_op(op, TRUE))
+                all_ok = FALSE;
+        }
+    } else {
+        for (guint i = 0; i < a->ops->len; i++) {
+            UndoOp *op = g_ptr_array_index(a->ops, i);
+            if (!undo_apply_op(op, FALSE))
+                all_ok = FALSE;
+        }
+    }
+    positions_save();
+    reload_all_canvases();
+    if (all_ok)
+        g_ptr_array_add(to, a);
+    else
+        undo_action_free(a);
+    return TRUE;
+}
+
+static gboolean canvas_undo(GtkWidget *widget)
+{
+    (void) widget;
+    return undo_redo(TRUE);
+}
+
+static gboolean canvas_redo(GtkWidget *widget)
+{
+    (void) widget;
+    return undo_redo(FALSE);
 }
 
 /* --- selection ------------------------------------------------------------ */
@@ -1090,6 +1530,7 @@ static gboolean canvas_button_release_cb(GtkWidget *widget,
         } else {
             gint cw = gtk_widget_get_allocated_width(widget);
             gint ch = gtk_widget_get_allocated_height(widget);
+            UndoAction *act = undo_action_new();
             for (guint i = 0; i < c->drag_start->len; i++) {
                 DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
                 DItem *it = ds->item;
@@ -1110,8 +1551,17 @@ static gboolean canvas_button_release_cb(GtkWidget *widget,
                 if (it->y < 0)
                     it->y = 0;
                 positions_set(it->basename, it->x, it->y);
+                if (it->x != ds->x || it->y != ds->y) {
+                    UndoOp *op = undo_action_add(act, 'p');
+                    op->base = g_strdup(it->basename);
+                    op->x1 = ds->x;
+                    op->y1 = ds->y;
+                    op->x2 = it->x;
+                    op->y2 = it->y;
+                }
             }
             positions_save();
+            undo_push(act);
             g_printerr("dicons: drop at %d,%d\n", x, y);
             g_array_set_size(c->drag_start, 0);
             gtk_widget_queue_draw(widget);
@@ -1174,6 +1624,17 @@ static gboolean canvas_key_press_cb(GtkWidget *widget, GdkEventKey *event,
             it->selected = TRUE;
         }
         gtk_widget_queue_draw(widget);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_z) {
+        if (shift)
+            canvas_redo(widget);
+        else
+            canvas_undo(widget);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_y) {
+        canvas_redo(widget);
         return TRUE;
     }
     if (event->keyval == GDK_KEY_Delete || event->keyval == GDK_KEY_KP_Delete) {
@@ -1298,8 +1759,8 @@ static void move_files_into_dir(GtkWidget *widget, GList *files,
         return;
 
     gboolean any = FALSE;
-    gboolean pos_changed = FALSE;
     gchar *error_msg = NULL;
+    UndoAction *act = undo_action_new();
 
     for (GList *l = files; l; l = l->next) {
         GFile *src = G_FILE(l->data);
@@ -1322,8 +1783,9 @@ static void move_files_into_dir(GtkWidget *widget, GList *files,
                 error_msg = g_strdup(err ? err->message : "Move failed");
         } else {
             any = TRUE;
-            if (positions_remove_file(src))
-                pos_changed = TRUE;
+            UndoOp *op = undo_action_add(act, 'm');
+            op->src = g_strdup(src_path);
+            op->dest = g_strdup(uniq);
         }
         if (err)
             g_error_free(err);
@@ -1334,10 +1796,12 @@ static void move_files_into_dir(GtkWidget *widget, GList *files,
         g_free(src_path);
     }
     g_free(dest_path_dir);
-    if (pos_changed)
-        positions_save();
-    if (any)
+    if (any) {
+        undo_push(act);
         canvas_reload(widget);
+    } else {
+        undo_action_free(act);
+    }
     if (error_msg) {
         show_error(widget, "Failed to move file", error_msg);
         g_free(error_msg);
@@ -1378,6 +1842,7 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     gint cw = gtk_widget_get_allocated_width(widget);
     gint ch = gtk_widget_get_allocated_height(widget);
     gint drop_index = 0;
+    UndoAction *act = undo_action_new();
 
     if (uris && dest_path_dir) {
         for (gchar **uri = uris; *uri; uri++) {
@@ -1402,17 +1867,22 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
                 if (!ok && !error_msg)
                     error_msg = g_strdup(err ? err->message : "Move failed");
             } else {
-                ok = g_file_copy(src, dest, G_FILE_COPY_NONE,
-                    NULL, NULL, NULL, &err);
+                ok = copy_recursive(src, dest, &err);
                 if (!ok && !error_msg)
                     error_msg = g_strdup(err ? err->message : "Copy failed");
             }
             if (ok) {
-                gchar *dbase = g_file_get_basename(dest);
-                if (into_dir) {
-                    if (action == GDK_ACTION_MOVE && positions_remove_file(src))
-                        pos_changed = TRUE;
+                if (action == GDK_ACTION_MOVE) {
+                    UndoOp *op = undo_action_add(act, 'm');
+                    op->src = g_strdup(src_path);
+                    op->dest = g_strdup(uniq);
                 } else {
+                    UndoOp *op = undo_action_add(act, 'b');
+                    op->src = g_strdup(src_path);
+                    op->dest = g_strdup(uniq);
+                }
+                gchar *dbase = g_file_get_basename(dest);
+                if (!into_dir) {
                     gint bx = x - ITEM_W / 2 + drop_index * 24;
                     gint by = y - 16 + drop_index * 24;
                     if (cw > ITEM_W) {
@@ -1449,6 +1919,7 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     g_free(dest_path_dir);
     if (pos_changed)
         positions_save();
+    undo_push(act);
     canvas_reload(widget);
     g_object_unref(dest_dir);
     gtk_drag_finish(context, TRUE, action == GDK_ACTION_MOVE, time);
@@ -1543,6 +2014,11 @@ static void finish_inline_rename(GtkWidget *canvas, gboolean commit)
                         if (err)
                             g_error_free(err);
                     } else {
+                        UndoAction *act = undo_action_new();
+                        UndoOp *op = undo_action_add(act, 'm');
+                        op->src = g_strdup(old_path);
+                        op->dest = g_strdup(new_path);
+                        undo_push(act);
                         transfer_position(old_name, new_name);
                         canvas_reload(canvas);
                         select_file_in_view(canvas, dest);
@@ -1730,22 +2206,33 @@ static void paste_from_clipboard(GtkWidget *widget)
     gint index = 0;
     gboolean pos_changed = FALSE;
     GFile *last_dest = NULL;
+    UndoAction *act = undo_action_new();
 
     for (gchar **uri = uris; *uri; uri++) {
         GFile *src = g_file_new_for_uri(*uri);
         gchar *base_name = g_file_get_basename(src);
         gchar *dest_path = unique_dest_path(base_name);
+        gchar *src_path = g_file_get_path(src);
         GFile *dest = g_file_new_for_path(dest_path);
         GError *err = NULL;
         gboolean ok;
         if (cut_mode)
             ok = g_file_move(src, dest, G_FILE_COPY_NONE, NULL, NULL, NULL, &err);
         else
-            ok = g_file_copy(src, dest, G_FILE_COPY_NONE, NULL, NULL, NULL, &err);
+            ok = copy_recursive(src, dest, &err);
         if (err) {
             show_error(widget, "Failed to paste file", err->message);
             g_error_free(err);
         } else if (ok) {
+            if (cut_mode) {
+                UndoOp *op = undo_action_add(act, 'm');
+                op->src = g_strdup(src_path);
+                op->dest = g_strdup(dest_path);
+            } else {
+                UndoOp *op = undo_action_add(act, 'b');
+                op->src = g_strdup(src_path);
+                op->dest = g_strdup(dest_path);
+            }
             if (have_pos) {
                 gint px = paste_x + index * 24;
                 gint py = paste_y + index * 24;
@@ -1760,6 +2247,7 @@ static void paste_from_clipboard(GtkWidget *widget)
                 g_object_unref(last_dest);
             last_dest = g_object_ref(dest);
         }
+        g_free(src_path);
         g_object_unref(dest);
         g_free(dest_path);
         g_free(base_name);
@@ -1773,6 +2261,7 @@ static void paste_from_clipboard(GtkWidget *widget)
     if (pos_changed)
         positions_save();
     canvas_reload(widget);
+    undo_push(act);
     if (last_dest) {
         select_file_in_view(widget, last_dest);
         g_object_unref(last_dest);
@@ -1805,8 +2294,12 @@ static void new_folder_cb(GtkWidget *item, gpointer data)
         show_error(canvas, "Failed to create folder", g_strerror(errno));
     } else {
         GFile *file = g_file_new_for_path(path);
+        UndoAction *act = undo_action_new();
+        UndoOp *op = undo_action_add(act, 'b');
+        op->dest = g_strdup(path);
         set_click_position(canvas, name);
         canvas_reload(canvas);
+        undo_push(act);
         select_file_in_view(canvas, file);
         g_object_unref(file);
     }
@@ -1878,8 +2371,12 @@ static void new_typed_file_cb(GtkWidget *item, gpointer data)
         show_error(canvas, "Failed to create file", err->message);
         g_error_free(err);
     } else {
+        UndoAction *act = undo_action_new();
+        UndoOp *op = undo_action_add(act, 'b');
+        op->dest = g_strdup(path);
         set_click_position(canvas, name);
         canvas_reload(canvas);
+        undo_push(act);
         select_file_in_view(canvas, file);
     }
     g_object_unref(file);
@@ -1944,15 +2441,21 @@ static void trash_selected(GtkWidget *canvas)
     GList *files = selected_files(canvas);
     if (!files)
         return;
+    UndoAction *act = undo_action_new();
     for (GList *l = files; l; l = l->next) {
-        GError *err = NULL;
-        if (!g_file_trash(G_FILE(l->data), NULL, &err)) {
-            show_error(canvas, "Failed to move to Trash", err ? err->message : NULL);
-            if (err)
-                g_error_free(err);
+        gchar *orig = NULL;
+        gchar *tpath = NULL;
+        gchar *ipath = NULL;
+        if (trash_one_file(G_FILE(l->data), &orig, &tpath, &ipath)) {
+            UndoOp *op = undo_action_add(act, 't');
+            op->src = orig;
+            op->dest = tpath;
+            op->backup = ipath;
+        } else {
+            show_error(canvas, "Failed to move to Trash", NULL);
         }
     }
-    positions_forget_files(files);
+    undo_push(act);
     g_list_free_full(files, g_object_unref);
     canvas_reload(canvas);
 }
@@ -1967,14 +2470,8 @@ static void delete_selected(GtkWidget *canvas)
     gboolean ok = confirm_dialog(canvas, msg);
     g_free(msg);
     if (ok) {
-        for (GList *l = files; l; l = l->next) {
-            GError *err = NULL;
-            if (!g_file_delete(G_FILE(l->data), NULL, &err)) {
-                show_error(canvas, "Failed to delete", err ? err->message : NULL);
-                if (err)
-                    g_error_free(err);
-            }
-        }
+        for (GList *l = files; l; l = l->next)
+            delete_recursive(G_FILE(l->data));
         positions_forget_files(files);
         canvas_reload(canvas);
     }
@@ -2108,10 +2605,27 @@ static void menu_sep_add(GtkWidget *box)
         FALSE, FALSE, 0);
 }
 
+static void undo_menu_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    (void) data;
+    undo_redo(TRUE);
+}
+
+static void redo_menu_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    (void) data;
+    undo_redo(FALSE);
+}
+
 static void menu_fill_common(GtkWidget *box, GtkWidget *canvas)
 {
     GtkWidget *stack = GTK_WIDGET(
         g_object_get_data(G_OBJECT(canvas), "menu-stack"));
+    menu_button_add(box, "Undo", G_CALLBACK(undo_menu_cb), canvas, canvas);
+    menu_button_add(box, "Redo", G_CALLBACK(redo_menu_cb), canvas, canvas);
+    menu_sep_add(box);
     menu_page_button_add(box, "Create", "create", stack);
     menu_sep_add(box);
     menu_button_add(box, "Paste", G_CALLBACK(paste_cb), canvas, canvas);
@@ -2217,6 +2731,8 @@ static GtkWidget *window_new(GtkApplication *app)
     c->drag_start = g_array_new(FALSE, FALSE, sizeof(DragStart));
     c->rub_init = g_array_new(FALSE, FALSE, sizeof(DItem *));
     g_object_set_data_full(G_OBJECT(canvas), "canvas", c, canvas_free);
+    undo_stacks_init();
+    g_ptr_array_add(g_canvases, canvas);
 
     gtk_drag_dest_set(canvas, 0, targets, G_N_ELEMENTS(targets),
         GDK_ACTION_COPY | GDK_ACTION_MOVE);

@@ -58,6 +58,58 @@ let
     exec ${pkgs.nodejs}/bin/node ${./pixel-icons.js} "$@"
   '';
 
+  # Тёмная схема GtkSourceView для Mousepad: серый фон, белые буквы.
+  mousepadScheme = ''
+    <?xml version="1.0" encoding="UTF-8"?>
+    <style-scheme id="win98-dark" name="Win98 Dark" version="1.0">
+      <author>Win98 config</author>
+      <description>Dark gray background with white text</description>
+      <style name="text" foreground="#ffffff" background="#242424"/>
+      <style name="selection" foreground="#aa0000" background="#ffffff"/>
+      <style name="cursor" foreground="#ffffff"/>
+      <style name="current-line" background="#2e2e2e"/>
+      <style name="line-numbers" foreground="#a0a0a0" background="#1a1a1a"/>
+      <style name="bracket-match" foreground="#ffffff" background="#3a3a3a" bold="true"/>
+      <style name="search-match" foreground="#ffffff" background="#555555"/>
+      <style name="def:comment" foreground="#a0a0a0" italic="true"/>
+      <style name="def:keyword" foreground="#ffffff" bold="true"/>
+      <style name="def:string" foreground="#ff5555"/>
+      <style name="def:number" foreground="#ff5555"/>
+      <style name="def:operator" foreground="#ffffff"/>
+      <style name="def:identifier" foreground="#ffffff"/>
+      <style name="def:type" foreground="#ffffff" bold="true"/>
+      <style name="def:function" foreground="#ffffff"/>
+      <style name="def:constant" foreground="#ff5555"/>
+      <style name="def:preprocessor" foreground="#ff5555"/>
+      <style name="def:builtin" foreground="#ffffff"/>
+      <style name="def:error" foreground="#aa0000"/>
+      <style name="def:warning" foreground="#ff5555"/>
+    </style-scheme>
+  '';
+
+  # Шаблоны PCManFM («Create New»): те же типы файлов, что в меню dicons.
+  pcmanfmTemplates = pkgs.runCommand "pcmanfm-templates" { } ''
+    mkdir -p "$out"
+    : > "$out/New Text.txt"
+    printf '%s\n' '{}' > "$out/New File.json"
+    printf '%s\n' '# New document' '' > "$out/New Document.md"
+    cat > "$out/New Page.html" <<'HTML'
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <title>New page</title>
+    </head>
+    <body>
+    </body>
+    </html>
+    HTML
+    printf '%s\n' '/* New stylesheet */' > "$out/New Stylesheet.css"
+    printf '%s\n' '#!/usr/bin/env bash' '' > "$out/New Script.sh"
+    chmod +x "$out/New Script.sh"
+    printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==' | base64 -d > "$out/New Image.png"
+  '';
+
   # Генератор анимированных обоев (Perlin noise -> mp4 для mpvpaper).
   perlinWallpaper = pkgs.writeShellScriptBin "perlin-wallpaper" ''
     export PATH="${lib.makeBinPath (with pkgs; [ nodejs ffmpeg ])}:$PATH"
@@ -615,7 +667,9 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      name = "Chicago95";
+      # Пиксельная тема Pixel собирается pixel-icons (из Chicago95/Papirus/Adwaita),
+      # Chicago95 остаётся запасным источником и фолбэком.
+      name = "Pixel";
       package = pkgs.chicago95;
     };
     font = {
@@ -643,6 +697,29 @@ in
 
   # dconf нужен, чтобы gsettings (в т.ч. тема иконок для Noctalia) обновились.
   dconf.enable = true;
+  dconf.settings = {
+    "org/gnome/desktop/interface" = {
+      icon-theme = "Pixel";
+    };
+    # Mousepad: тёмная схема GtkSourceView + пиксельный шрифт.
+    "org/xfce/mousepad/preferences/view" = {
+      color-scheme = "win98-dark";
+      use-default-monospace-font = false;
+      font-name = "${std.font} ${toString std.fontSize}";
+    };
+  };
+
+  # Схема GtkSourceView для Mousepad (GTK3/GTK4) и шаблоны для PCManFM.
+  xdg.dataFile."gtksourceview-4/styles/win98-dark.xml".text = mousepadScheme;
+  xdg.dataFile."gtksourceview-3.0/styles/win98-dark.xml".text = mousepadScheme;
+  xdg.dataFile."gtksourceview-5/styles/win98-dark.xml".text = mousepadScheme;
+  home.file."Templates/New Text.txt".source = "${pcmanfmTemplates}/New Text.txt";
+  home.file."Templates/New Image.png".source = "${pcmanfmTemplates}/New Image.png";
+  home.file."Templates/New Document.md".source = "${pcmanfmTemplates}/New Document.md";
+  home.file."Templates/New File.json".source = "${pcmanfmTemplates}/New File.json";
+  home.file."Templates/New Page.html".source = "${pcmanfmTemplates}/New Page.html";
+  home.file."Templates/New Stylesheet.css".source = "${pcmanfmTemplates}/New Stylesheet.css";
+  home.file."Templates/New Script.sh".source = "${pcmanfmTemplates}/New Script.sh";
 
   # Noctalia: тёмная тема, квадратные углы, панель снизу как в Win98.
   # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia

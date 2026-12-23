@@ -27,12 +27,12 @@ const SIZES = [16, 20, 22, 24, 28, 32, 48, 64];
 
 // Версия генерации. Меняется вместе с алгоритмом/масштабом:
 // при несовпадении с сохранённой темой она один раз пересобирается целиком.
-const VERSION = "8";
+const VERSION = "9";
 
 // Размер блока (экранных пикселей на один логический). 2×2 — оптимально:
 // блоки видно, но иконка не превращается в 5–8 квадратов и не «мылится»
 // при отрисовке. Больше — через PIXEL_SCALE.
-const PIXEL_SCALE = Math.max(1, Number(process.env.PIXEL_SCALE || 2));
+const PIXEL_SCALE = Math.max(1, Number(process.env.PIXEL_SCALE || 3));
 const SMALL_BLOCK = Math.max(2, PIXEL_SCALE);
 
 // Максимум цветов в одной иконке. Палитра строится под конкретную иконку
@@ -56,11 +56,11 @@ const BOUNDS_ALPHA = 24;
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const THEME_SCORE = {
-  hicolor: 100,
-  "Papirus-Dark": 85,
-  Papirus: 80,
-  Adwaita: 70,
-  Chicago95: 45,
+  Chicago95: 96,
+  "Papirus-Dark": 80,
+  Papirus: 75,
+  Adwaita: 60,
+  hicolor: 40,
 };
 
 const CONTEXT_TITLE = {
@@ -635,9 +635,9 @@ function pixelate(sq, size) {
 function themeRank(name) {
   if (Object.hasOwn(THEME_SCORE, name)) return THEME_SCORE[name];
   const low = name.toLowerCase();
-  if (low.includes("papirus")) return 78;
-  if (low.includes("adwaita")) return 68;
-  if (low.includes("chicago")) return 44;
+  if (low.includes("papirus")) return 74;
+  if (low.includes("adwaita")) return 58;
+  if (low.includes("chicago")) return 94;
   return 30;
 }
 
@@ -774,7 +774,7 @@ function writeThemeIndex(dir, contexts) {
     "[Icon Theme]",
     "Name=Pixel",
     "Comment=Pixelated icons",
-    "Inherits=Adwaita,hicolor",
+    "Inherits=Chicago95,Adwaita,hicolor",
     "",
     "Directories=" + dirs.join(","),
     "",

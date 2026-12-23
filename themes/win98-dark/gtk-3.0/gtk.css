@@ -17,6 +17,19 @@
 @define-color close_hover  {{closeHover}};
 @define-color close_fg     {{closeFg}};
 
+/* Стандартные имена цветов GTK: без них часть приложений (Mousepad,
+   GtkSourceView и т.п.) берёт белую базу из Adwaita. */
+@define-color theme_base_color @bg3;
+@define-color theme_text_color @fg;
+@define-color theme_bg_color @bg2;
+@define-color theme_fg_color @fg;
+@define-color theme_selected_bg_color @fg;
+@define-color theme_selected_fg_color @red;
+@define-color theme_unfocused_base_color @bg3;
+@define-color theme_unfocused_text_color @fg;
+@define-color theme_unfocused_bg_color @bg2;
+@define-color theme_unfocused_fg_color @fg;
+
 * {
   border-radius: 0;
 }
@@ -269,6 +282,38 @@ rubberband {
   background-color: alpha(@fg, 0.20);
   border: 1px solid @fg;
   border-radius: 0;
+}
+
+/* Текстовые редакторы (Mousepad и любые GtkTextView): серый фон,
+   белые буквы — чтобы не было белого экрана. */
+textview,
+textview.view,
+.sourceview {
+  background-color: @bg3;
+  color: @fg;
+  caret-color: @fg;
+}
+
+textview text,
+textview.view text,
+.sourceview text {
+  background-color: @bg3;
+  color: @fg;
+  caret-color: @fg;
+}
+
+textview border,
+textview > border,
+.sourceview border {
+  background-color: @bg2;
+  color: @dim;
+}
+
+textview text selection,
+textview text:selected,
+.sourceview text selection {
+  background-color: @fg;
+  color: @red;
 }
 
 treeview.view header button {
