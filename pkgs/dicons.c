@@ -90,6 +90,13 @@ typedef struct {
     gint drag_off_x;
     gint drag_off_y;
     GArray *drag_start;
+    gboolean rub_active;
+    gboolean rub_ctrl;
+    gint rub_x1;
+    gint rub_y1;
+    gint rub_x2;
+    gint rub_y2;
+    GArray *rub_init;
     gint menu_x;
     gint menu_y;
     gboolean have_menu_pos;
@@ -311,6 +318,8 @@ static void canvas_free(gpointer data)
         g_ptr_array_free(c->items, TRUE);
     if (c->drag_start)
         g_array_free(c->drag_start, TRUE);
+    if (c->rub_init)
+        g_array_free(c->rub_init, TRUE);
     g_free(c);
 }
 
@@ -625,7 +634,10 @@ static void canvas_reload(GtkWidget *widget)
     c->press_active = FALSE;
     c->dragging = FALSE;
     c->press_item = NULL;
+    c->rub_active = FALSE;
     g_array_set_size(c->drag_start, 0);
+    if (c->rub_init)
+        g_array_set_size(c->rub_init, 0);
     drag_cursor_set(widget, NULL);
 
     g_ptr_array_set_size(c->items, 0);
@@ -778,9 +790,32 @@ static void canvas_cancel_drag(GtkWidget *widget)
     c->press_active = FALSE;
     c->dragging = FALSE;
     c->press_item = NULL;
+    c->rub_active = FALSE;
     g_array_set_size(c->drag_start, 0);
+    if (c->rub_init)
+        g_array_set_size(c->rub_init, 0);
     drag_cursor_set(widget, NULL);
     gtk_widget_queue_draw(widget);
+}
+
+static void rubberband_update(DCanvas *c)
+{
+    gint rx1 = MIN(c->rub_x1, c->rub_x2);
+    gint ry1 = MIN(c->rub_y1, c->rub_y2);
+    gint rx2 = MAX(c->rub_x1, c->rub_x2);
+    gint ry2 = MAX(c->rub_y1, c->rub_y2);
+    for (guint i = 0; i < c->items->len; i++) {
+        DItem *it = g_ptr_array_index(c->items, i);
+        gboolean in = it->x < rx2 && it->x + it->w > rx1
+            && it->y < ry2 && it->y + it->h > ry1;
+        it->selected = in;
+    }
+    if (c->rub_ctrl && c->rub_init) {
+        for (guint i = 0; i < c->rub_init->len; i++) {
+            DItem *it = g_array_index(c->rub_init, DItem *, i);
+            it->selected = TRUE;
+        }
+    }
 }
 
 static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
@@ -841,6 +876,22 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
                 pango_cairo_show_layout(cr, it->layout);
             }
         }
+    }
+    if (c->rub_active) {
+        gint rx = MIN(c->rub_x1, c->rub_x2);
+        gint ry = MIN(c->rub_y1, c->rub_y2);
+        gint rw = ABS(c->rub_x2 - c->rub_x1);
+        gint rh = ABS(c->rub_y2 - c->rub_y1);
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.08);
+        cairo_rectangle(cr, rx + 0.5, ry + 0.5, rw, rh);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+        cairo_set_line_width(cr, 1.0);
+        const gdouble dashes[] = { 4.0, 4.0 };
+        cairo_set_dash(cr, dashes, 2, 0);
+        cairo_stroke(cr);
+        cairo_restore(cr);
     }
     return FALSE;
 }
@@ -913,6 +964,20 @@ static gboolean canvas_button_press_cb(GtkWidget *widget,
         } else {
             if (!ctrl)
                 canvas_unselect_all(c);
+            c->rub_active = TRUE;
+            c->rub_ctrl = ctrl;
+            c->rub_x1 = x;
+            c->rub_y1 = y;
+            c->rub_x2 = x;
+            c->rub_y2 = y;
+            g_array_set_size(c->rub_init, 0);
+            if (ctrl) {
+                for (guint i = 0; i < c->items->len; i++) {
+                    DItem *sel = g_ptr_array_index(c->items, i);
+                    if (sel->selected)
+                        g_array_append_val(c->rub_init, sel);
+                }
+            }
             gtk_widget_queue_draw(widget);
         }
         return TRUE;
@@ -949,6 +1014,13 @@ static gboolean canvas_motion_cb(GtkWidget *widget, GdkEventMotion *event,
     gint y = (gint) event->y;
     c->cur_x = x;
     c->cur_y = y;
+    if (c->rub_active) {
+        c->rub_x2 = x;
+        c->rub_y2 = y;
+        rubberband_update(c);
+        gtk_widget_queue_draw(widget);
+        return TRUE;
+    }
     if (!c->press_active)
         return FALSE;
     if (!c->dragging) {
@@ -978,7 +1050,15 @@ static gboolean canvas_button_release_cb(GtkWidget *widget,
     if (event->button != 1)
         return FALSE;
     DCanvas *c = canvas_data(widget);
-    if (!c || !c->press_active)
+    if (!c)
+        return FALSE;
+    if (c->rub_active) {
+        c->rub_active = FALSE;
+        g_array_set_size(c->rub_init, 0);
+        gtk_widget_queue_draw(widget);
+        return TRUE;
+    }
+    if (!c->press_active)
         return FALSE;
     gint x = (gint) event->x;
     gint y = (gint) event->y;
@@ -1068,7 +1148,7 @@ static gboolean canvas_key_press_cb(GtkWidget *widget, GdkEventKey *event,
     gboolean shift = (state & GDK_SHIFT_MASK) != 0;
 
     if (event->keyval == GDK_KEY_Escape) {
-        if (c->press_active)
+        if (c->press_active || c->rub_active)
             canvas_cancel_drag(widget);
         hide_desktop_menu(widget);
         return TRUE;
@@ -2135,6 +2215,7 @@ static GtkWidget *window_new(GtkApplication *app)
     c->widget = canvas;
     c->items = g_ptr_array_new_with_free_func(item_free);
     c->drag_start = g_array_new(FALSE, FALSE, sizeof(DragStart));
+    c->rub_init = g_array_new(FALSE, FALSE, sizeof(DItem *));
     g_object_set_data_full(G_OBJECT(canvas), "canvas", c, canvas_free);
 
     gtk_drag_dest_set(canvas, 0, targets, G_N_ELEMENTS(targets),
