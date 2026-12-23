@@ -41,6 +41,13 @@ static GtkIconTheme *theme;
 static gboolean cut_mode = FALSE;
 static gchar *desktop_dir_cached = NULL;
 
+typedef struct {
+    gboolean press_active;
+    gboolean dragging;
+    gint press_x;
+    gint press_y;
+} DesktopDrag;
+
 static gchar *unique_dest_in_dir(const gchar *dir, const gchar *name);
 static void show_error(GtkWidget *parent, const gchar *primary,
     const gchar *secondary);
@@ -399,7 +406,8 @@ static gboolean file_in_list(GList *files, GFile *file)
 }
 
 static gboolean drop_target_at(GtkIconView *iv, gint x, gint y,
-    GtkTreePath **path_out, gboolean *after_out, gboolean *direct_out)
+    GList *exclude, GtkTreePath **path_out, gboolean *after_out,
+    gboolean *direct_out)
 {
     gint bx = 0;
     gint by = 0;
@@ -420,6 +428,17 @@ static gboolean drop_target_at(GtkIconView *iv, gint x, gint y,
     gdouble best_dist = G_MAXDOUBLE;
 
     while (valid) {
+        if (exclude) {
+            GFile *row_file = NULL;
+            gtk_tree_model_get(model, &iter, COL_FILE, &row_file, -1);
+            gboolean skip = row_file && file_in_list(exclude, row_file);
+            if (row_file)
+                g_object_unref(row_file);
+            if (skip) {
+                valid = gtk_tree_model_iter_next(model, &iter);
+                continue;
+            }
+        }
         GtkTreePath *p = gtk_tree_model_get_path(model, &iter);
         GdkRectangle cell;
         if (gtk_icon_view_get_cell_rect(iv, p, NULL, &cell)) {
@@ -599,6 +618,115 @@ static void move_files_into_dir(GtkWidget *icon_view, GList *files, GFile *dest_
     }
 }
 
+static void perform_internal_drop(GtkWidget *widget, gint x, gint y)
+{
+    GtkIconView *iv = GTK_ICON_VIEW(widget);
+    GtkListStore *store = GTK_LIST_STORE(gtk_icon_view_get_model(iv));
+
+    GList *files = selected_files(widget);
+    GtkTreePath *target_path = NULL;
+    gboolean insert_after = FALSE;
+    gboolean direct_hit = FALSE;
+    gboolean has_target = drop_target_at(iv, x, y, files, &target_path,
+        &insert_after, &direct_hit);
+    GFile *target_file = NULL;
+    if (has_target) {
+        GtkTreeIter ti;
+        if (gtk_tree_model_get_iter(GTK_TREE_MODEL(store), &ti, target_path))
+            gtk_tree_model_get(GTK_TREE_MODEL(store), &ti, COL_FILE, &target_file, -1);
+    }
+    gboolean target_is_dir = FALSE;
+    if (target_file) {
+        GFileInfo *ti = g_file_query_info(target_file, "standard::type",
+            G_FILE_QUERY_INFO_NONE, NULL, NULL);
+        if (ti) {
+            target_is_dir = g_file_info_get_file_type(ti) == G_FILE_TYPE_DIRECTORY;
+            g_object_unref(ti);
+        }
+    }
+
+    gboolean target_selected = target_file && file_in_list(files, target_file);
+    if (files) {
+        if (direct_hit && target_is_dir && !target_selected) {
+            move_files_into_dir(widget, files, target_file);
+        } else if (!(direct_hit && target_is_dir)
+            && !(target_selected && has_target)) {
+            gint anchor_row = -1;
+            if (has_target && target_path)
+                anchor_row = gtk_tree_path_get_indices(target_path)[0];
+            reorder_rows(store, files, anchor_row, insert_after);
+            order_save(GTK_TREE_MODEL(store));
+            select_files_in_view(widget, files);
+        }
+    }
+    g_list_free_full(files, g_object_unref);
+    if (target_path)
+        gtk_tree_path_free(target_path);
+    if (target_file)
+        g_object_unref(target_file);
+}
+
+static void drag_cursor_restore(GtkWidget *widget)
+{
+    GdkWindow *win = gtk_widget_get_window(widget);
+    if (win)
+        gdk_window_set_cursor(win, NULL);
+}
+
+static gboolean icon_view_motion_cb(GtkWidget *widget, GdkEventMotion *event,
+    gpointer user_data)
+{
+    (void) user_data;
+    DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+    if (!drag || !drag->press_active)
+        return FALSE;
+    if (!(event->state & GDK_BUTTON1_MASK)) {
+        drag->press_active = FALSE;
+        drag->dragging = FALSE;
+        drag_cursor_restore(widget);
+        return FALSE;
+    }
+    if (!drag->dragging) {
+        gint dx = (gint) event->x - drag->press_x;
+        gint dy = (gint) event->y - drag->press_y;
+        if (dx * dx + dy * dy < 36)
+            return FALSE;
+        drag->dragging = TRUE;
+        GdkWindow *win = gtk_widget_get_window(widget);
+        if (win) {
+            GdkCursor *cursor = gdk_cursor_new_from_name(
+                gdk_window_get_display(win), "grabbing");
+            if (!cursor)
+                cursor = gdk_cursor_new_from_name(
+                    gdk_window_get_display(win), "move");
+            if (cursor) {
+                gdk_window_set_cursor(win, cursor);
+                g_object_unref(cursor);
+            }
+        }
+    }
+    return TRUE;
+}
+
+static gboolean icon_view_button_release_cb(GtkWidget *widget,
+    GdkEventButton *event, gpointer user_data)
+{
+    (void) user_data;
+    if (event->button != 1)
+        return FALSE;
+    DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+    if (!drag || !drag->press_active)
+        return FALSE;
+    gboolean was_dragging = drag->dragging;
+    drag->press_active = FALSE;
+    drag->dragging = FALSE;
+    drag_cursor_restore(widget);
+    if (!was_dragging)
+        return FALSE;
+    perform_internal_drop(widget, (gint) event->x, (gint) event->y);
+    return FALSE;
+}
+
 static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     gint y, GtkSelectionData *data, guint info, guint time, gpointer user_data)
 {
@@ -619,8 +747,8 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     GtkTreePath *target_path = NULL;
     gboolean insert_after = FALSE;
     gboolean direct_hit = FALSE;
-    gboolean has_target = drop_target_at(iv, x, y, &target_path, &insert_after,
-        &direct_hit);
+    gboolean has_target = drop_target_at(iv, x, y, NULL, &target_path,
+        &insert_after, &direct_hit);
     GFile *target_file = NULL;
     if (has_target) {
         GtkTreeIter ti;
@@ -638,22 +766,7 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     }
 
     if (internal) {
-        GList *files = selected_files(widget);
-        gboolean target_selected = target_file && file_in_list(files, target_file);
-        if (files) {
-            if (direct_hit && target_is_dir && !target_selected) {
-                move_files_into_dir(widget, files, target_file);
-            } else if (!(direct_hit && target_is_dir)
-                && !(target_selected && has_target)) {
-                gint anchor_row = -1;
-                if (has_target && target_path)
-                    anchor_row = gtk_tree_path_get_indices(target_path)[0];
-                reorder_rows(store, files, anchor_row, insert_after);
-                order_save(GTK_TREE_MODEL(store));
-                select_files_in_view(widget, files);
-            }
-        }
-        g_list_free_full(files, g_object_unref);
+        perform_internal_drop(widget, x, y);
         gtk_drag_finish(context, TRUE, FALSE, time);
     } else {
         GFile *dest_dir = (direct_hit && target_is_dir && target_file)
@@ -771,36 +884,6 @@ static void show_error(GtkWidget *parent, const gchar *primary,
     gtk_widget_destroy(d);
 }
 
-static gchar *prompt_text(GtkWidget *parent, const gchar *title,
-    const gchar *label, const gchar *initial)
-{
-    (void) parent;
-    GtkWidget *dialog = gtk_dialog_new_with_buttons(title,
-        NULL,
-        GTK_DIALOG_MODAL,
-        "_Cancel", GTK_RESPONSE_CANCEL,
-        "_OK", GTK_RESPONSE_OK, NULL);
-    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_OK);
-    GtkWidget *area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
-    GtkWidget *lbl = gtk_label_new(label);
-    GtkWidget *entry = gtk_entry_new();
-    gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
-    if (initial)
-        gtk_entry_set_text(GTK_ENTRY(entry), initial);
-    gtk_container_add(GTK_CONTAINER(area), lbl);
-    gtk_container_add(GTK_CONTAINER(area), entry);
-    gtk_widget_show_all(dialog);
-
-    gchar *result = NULL;
-    if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK) {
-        const gchar *txt = gtk_entry_get_text(GTK_ENTRY(entry));
-        if (txt && *txt)
-            result = g_strdup(txt);
-    }
-    gtk_widget_destroy(dialog);
-    return result;
-}
-
 static gboolean confirm_dialog(GtkWidget *parent, const gchar *text)
 {
     (void) parent;
@@ -893,17 +976,35 @@ static void select_file_in_view(GtkWidget *icon_view, GFile *file)
     gtk_tree_path_free(path);
 }
 
+static void set_desktop_edit_mode(GtkWidget *icon_view, gboolean editing)
+{
+    GtkWidget *top = gtk_widget_get_toplevel(icon_view);
+    if (!GTK_IS_WINDOW(top))
+        return;
+    GtkWindow *win = GTK_WINDOW(top);
+    if (editing) {
+        gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_TOP);
+        gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
+    } else {
+        gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_BOTTOM);
+        gtk_window_set_focus(win, NULL);
+    }
+}
+
 static void finish_inline_rename(GtkWidget *icon_view, gboolean commit)
 {
     GtkWidget *entry = GTK_WIDGET(g_object_get_data(G_OBJECT(icon_view), "rename-entry"));
     GFile *file = g_object_steal_data(G_OBJECT(icon_view), "renaming-file");
+    if (entry)
+        gtk_widget_hide(entry);
+    set_desktop_edit_mode(icon_view, FALSE);
     if (!entry || !file) {
         if (file)
             g_object_unref(file);
         return;
     }
     gchar *new_name = g_strdup(gtk_entry_get_text(GTK_ENTRY(entry)));
-    gtk_widget_hide(entry);
 
     if (commit && new_name) {
         g_strstrip(new_name);
@@ -968,6 +1069,10 @@ static gboolean rename_entry_key_press_cb(GtkWidget *widget, GdkEventKey *event,
         finish_inline_rename(GTK_WIDGET(user_data), FALSE);
         return TRUE;
     }
+    if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
+        finish_inline_rename(GTK_WIDGET(user_data), TRUE);
+        return TRUE;
+    }
     return FALSE;
 }
 
@@ -1016,33 +1121,14 @@ static gboolean start_inline_rename(GtkWidget *icon_view, GFile *file)
 
     g_object_set_data_full(G_OBJECT(icon_view), "renaming-file",
         g_object_ref(file), g_object_unref);
+    set_desktop_edit_mode(icon_view, TRUE);
     gtk_widget_show(entry);
+    GtkWidget *toplevel = gtk_widget_get_toplevel(icon_view);
+    if (GTK_IS_WINDOW(toplevel))
+        gtk_window_set_focus(GTK_WINDOW(toplevel), entry);
     gtk_widget_grab_focus(entry);
     gtk_editable_select_region(GTK_EDITABLE(entry), 0, sel_end);
     return TRUE;
-}
-
-typedef struct {
-    GtkWidget *icon_view;
-    GFile *file;
-} RenameLater;
-
-static gboolean rename_later_cb(gpointer data)
-{
-    RenameLater *rl = (RenameLater *) data;
-    start_inline_rename(rl->icon_view, rl->file);
-    g_object_unref(rl->icon_view);
-    g_object_unref(rl->file);
-    g_free(rl);
-    return G_SOURCE_REMOVE;
-}
-
-static void start_inline_rename_later(GtkWidget *icon_view, GFile *file)
-{
-    RenameLater *rl = g_new0(RenameLater, 1);
-    rl->icon_view = g_object_ref(icon_view);
-    rl->file = g_object_ref(file);
-    g_timeout_add(40, rename_later_cb, rl);
 }
 
 static void spawn_in_desktop(const gchar *bin, gboolean pass_dir, GtkWidget *parent)
@@ -1147,7 +1233,8 @@ static void new_folder_cb(GtkWidget *item, gpointer data)
     } else {
         GFile *file = g_file_new_for_path(path);
         reload_store(GTK_LIST_STORE(gtk_icon_view_get_model(GTK_ICON_VIEW(icon_view))));
-        start_inline_rename_later(icon_view, file);
+        order_save(gtk_icon_view_get_model(GTK_ICON_VIEW(icon_view)));
+        select_file_in_view(icon_view, file);
         g_object_unref(file);
     }
     g_free(path);
@@ -1218,7 +1305,8 @@ static void new_typed_file_cb(GtkWidget *item, gpointer data)
         g_error_free(err);
     } else {
         reload_store(GTK_LIST_STORE(gtk_icon_view_get_model(GTK_ICON_VIEW(icon_view))));
-        start_inline_rename_later(icon_view, file);
+        order_save(gtk_icon_view_get_model(GTK_ICON_VIEW(icon_view)));
+        select_file_in_view(icon_view, file);
     }
     g_object_unref(file);
     g_free(path);
@@ -1502,16 +1590,37 @@ static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *eve
     gpointer user_data)
 {
     (void) user_data;
+    if (g_object_get_data(G_OBJECT(widget), "renaming-file"))
+        finish_inline_rename(widget, TRUE);
     GtkWidget *menu_box = GTK_WIDGET(g_object_get_data(G_OBJECT(widget), "menu-box"));
-    if (menu_box && gtk_widget_get_visible(menu_box)) {
+    if (menu_box && gtk_widget_get_visible(menu_box))
         gtk_widget_hide(menu_box);
-        if (event->button != 3)
-            return FALSE;
-    }
-    if (event->type != GDK_BUTTON_PRESS || event->button != 3)
+    if (event->type != GDK_BUTTON_PRESS)
         return FALSE;
 
     GtkIconView *iv = GTK_ICON_VIEW(widget);
+    if (event->button == 1) {
+        DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+        if (drag) {
+            drag->press_active = FALSE;
+            drag->dragging = FALSE;
+            drag->press_x = (gint) event->x;
+            drag->press_y = (gint) event->y;
+            gint bx = 0;
+            gint by = 0;
+            gtk_icon_view_convert_widget_to_bin_window_coords(iv,
+                (gint) event->x, (gint) event->y, &bx, &by);
+            GtkTreePath *p = gtk_icon_view_get_path_at_pos(iv, bx, by);
+            if (p) {
+                drag->press_active = TRUE;
+                gtk_tree_path_free(p);
+            }
+        }
+        return FALSE;
+    }
+    if (event->button != 3)
+        return FALSE;
+
     gint bx = 0;
     gint by = 0;
     gtk_icon_view_convert_widget_to_bin_window_coords(iv,
@@ -1581,15 +1690,21 @@ static GtkWidget *window_new(GtkApplication *app, GtkListStore *model)
 
     gtk_drag_dest_set(icon_view, 0, targets, G_N_ELEMENTS(targets),
         GDK_ACTION_COPY | GDK_ACTION_MOVE);
-    gtk_icon_view_enable_model_drag_source(GTK_ICON_VIEW(icon_view),
-        GDK_BUTTON1_MASK, targets, G_N_ELEMENTS(targets),
-        GDK_ACTION_COPY | GDK_ACTION_MOVE);
+
+    DesktopDrag *drag_state = g_new0(DesktopDrag, 1);
+    g_object_set_data_full(G_OBJECT(icon_view), "drag-state", drag_state, g_free);
+    gtk_widget_add_events(icon_view,
+        GDK_POINTER_MOTION_MASK | GDK_BUTTON1_MOTION_MASK | GDK_BUTTON_RELEASE_MASK);
 
     g_signal_connect(icon_view, "item-activated", G_CALLBACK(activate_cb), model);
     g_signal_connect(icon_view, "drag-data-received", G_CALLBACK(drop_data_cb), model);
     g_signal_connect(icon_view, "drag-data-get", G_CALLBACK(drag_data_cb), model);
     g_signal_connect(icon_view, "drag-motion", G_CALLBACK(drag_motion_cb), NULL);
     g_signal_connect(icon_view, "drag-drop", G_CALLBACK(drag_drop_cb), NULL);
+    g_signal_connect(icon_view, "motion-notify-event",
+        G_CALLBACK(icon_view_motion_cb), NULL);
+    g_signal_connect(icon_view, "button-release-event",
+        G_CALLBACK(icon_view_button_release_cb), NULL);
     g_signal_connect(icon_view, "button-press-event",
         G_CALLBACK(icon_view_button_press_cb), NULL);
 
