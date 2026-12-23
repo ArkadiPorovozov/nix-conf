@@ -46,7 +46,20 @@ typedef struct {
     gboolean dragging;
     gint press_x;
     gint press_y;
+    gint cur_x;
+    gint cur_y;
+    GdkPixbuf *pixbuf;
 } DesktopDrag;
+
+static void drag_state_free(gpointer data)
+{
+    DesktopDrag *drag = data;
+    if (!drag)
+        return;
+    if (drag->pixbuf)
+        g_object_unref(drag->pixbuf);
+    g_free(drag);
+}
 
 static gchar *unique_dest_in_dir(const gchar *dir, const gchar *name);
 static void show_error(GtkWidget *parent, const gchar *primary,
@@ -405,68 +418,183 @@ static gboolean file_in_list(GList *files, GFile *file)
     return FALSE;
 }
 
+static gboolean row_is_excluded(GtkTreeModel *model, GtkTreeIter *iter,
+    GList *exclude)
+{
+    if (!exclude)
+        return FALSE;
+    GFile *row_file = NULL;
+    gtk_tree_model_get(model, iter, COL_FILE, &row_file, -1);
+    gboolean skip = row_file && file_in_list(exclude, row_file);
+    if (row_file)
+        g_object_unref(row_file);
+    return skip;
+}
+
+static gdouble point_rect_dist2(gint x, gint y, const GdkRectangle *r)
+{
+    gdouble dx = 0.0;
+    gdouble dy = 0.0;
+    if (x < r->x)
+        dx = r->x - x;
+    else if (x > r->x + r->width)
+        dx = x - (r->x + r->width);
+    if (y < r->y)
+        dy = r->y - y;
+    else if (y > r->y + r->height)
+        dy = y - (r->y + r->height);
+    return dx * dx + dy * dy;
+}
+
+/* GtkIconView has two windows: the widget window and the scrolled
+ * bin_window. GDK Wayland delivers pointer events on bin_window, while
+ * gtk_icon_view_get_cell_rect() reports widget coordinates. Everything in
+ * the drag/drop code below works in widget coordinates. */
+static void icon_view_bin_offset(GtkIconView *iv, gint *off_x, gint *off_y)
+{
+    gint bx = 0;
+    gint by = 0;
+    gtk_icon_view_convert_widget_to_bin_window_coords(iv, 0, 0, &bx, &by);
+    if (off_x)
+        *off_x = -bx;
+    if (off_y)
+        *off_y = -by;
+}
+
+static void event_widget_pos(GtkWidget *widget, GdkEvent *event,
+    gdouble ex, gdouble ey, gint *wx, gint *wy)
+{
+    if (event && event->any.window == gtk_widget_get_window(widget)) {
+        *wx = (gint) ex;
+        *wy = (gint) ey;
+        return;
+    }
+    gint off_x = 0;
+    gint off_y = 0;
+    icon_view_bin_offset(GTK_ICON_VIEW(widget), &off_x, &off_y);
+    *wx = (gint) ex + off_x;
+    *wy = (gint) ey + off_y;
+}
+
+static GtkTreePath *icon_path_at_widget_pos(GtkIconView *iv, gint wx, gint wy)
+{
+    gint bx = 0;
+    gint by = 0;
+    gtk_icon_view_convert_widget_to_bin_window_coords(iv, wx, wy, &bx, &by);
+    return gtk_icon_view_get_path_at_pos(iv, bx, by);
+}
+
+/* Dragging an icon onto another icon moves it to that icon's slot: when
+ * dragged rightwards it lands after the target, leftwards - before it.
+ * Multi-selection falls back to the horizontal half of the target cell. */
+static gboolean insert_after_for_drop(GtkIconView *iv, GList *files,
+    GtkTreePath *target_path, gint wx)
+{
+    GtkTreeModel *model = gtk_icon_view_get_model(iv);
+    if (!model || !target_path || gtk_tree_path_get_depth(target_path) < 1)
+        return FALSE;
+    gint anchor_row = gtk_tree_path_get_indices(target_path)[0];
+    gint moving_before = 0;
+    gint moving_after = 0;
+    gint moving_count = 0;
+    gint idx = 0;
+    GtkTreeIter iter;
+    gboolean valid = gtk_tree_model_get_iter_first(model, &iter);
+    while (valid) {
+        if (idx != anchor_row) {
+            GFile *file = NULL;
+            gtk_tree_model_get(model, &iter, COL_FILE, &file, -1);
+            if (file && files && file_in_list(files, file)) {
+                moving_count++;
+                if (idx < anchor_row)
+                    moving_before++;
+                else
+                    moving_after++;
+            }
+            if (file)
+                g_object_unref(file);
+        }
+        valid = gtk_tree_model_iter_next(model, &iter);
+        idx++;
+    }
+    if (moving_count == 1)
+        return moving_before > 0;
+    if (moving_count > 1 && moving_after == 0)
+        return TRUE;
+    if (moving_count > 1 && moving_before == 0)
+        return FALSE;
+    GdkRectangle cell;
+    if (gtk_icon_view_get_cell_rect(iv, target_path, NULL, &cell))
+        return wx > cell.x + cell.width / 2;
+    return FALSE;
+}
+
+/* x/y are widget coordinates. */
 static gboolean drop_target_at(GtkIconView *iv, gint x, gint y,
     GList *exclude, GtkTreePath **path_out, gboolean *after_out,
     gboolean *direct_out)
 {
-    gint bx = 0;
-    gint by = 0;
-    gtk_icon_view_convert_widget_to_bin_window_coords(iv, x, y, &bx, &by);
-    GtkTreePath *hit_path = gtk_icon_view_get_path_at_pos(iv, bx, by);
-    if (hit_path) {
-        *path_out = hit_path;
-        *after_out = FALSE;
-        *direct_out = TRUE;
-        return TRUE;
-    }
+    *path_out = NULL;
+    *after_out = FALSE;
+    *direct_out = FALSE;
 
     GtkTreeModel *model = gtk_icon_view_get_model(iv);
-    GtkTreeIter iter;
-    gboolean valid = gtk_tree_model_get_iter_first(model, &iter);
-    GtkTreePath *best_path = NULL;
-    gboolean best_after = FALSE;
-    gdouble best_dist = G_MAXDOUBLE;
+    if (!model)
+        return FALSE;
 
-    while (valid) {
-        if (exclude) {
-            GFile *row_file = NULL;
-            gtk_tree_model_get(model, &iter, COL_FILE, &row_file, -1);
-            gboolean skip = row_file && file_in_list(exclude, row_file);
-            if (row_file)
-                g_object_unref(row_file);
-            if (skip) {
-                valid = gtk_tree_model_iter_next(model, &iter);
-                continue;
-            }
+    GtkTreePath *hit_path = icon_path_at_widget_pos(iv, x, y);
+    GtkTreePath *target_path = NULL;
+    GdkRectangle target_cell = { 0, 0, 0, 0 };
+    gboolean direct = FALSE;
+
+    if (hit_path) {
+        GtkTreeIter hit_iter;
+        gboolean excluded = FALSE;
+        if (gtk_tree_model_get_iter(model, &hit_iter, hit_path))
+            excluded = row_is_excluded(model, &hit_iter, exclude);
+        if (!excluded && gtk_icon_view_get_cell_rect(iv, hit_path, NULL,
+                &target_cell)) {
+            target_path = hit_path;
+            hit_path = NULL;
+            direct = TRUE;
         }
-        GtkTreePath *p = gtk_tree_model_get_path(model, &iter);
-        GdkRectangle cell;
-        if (gtk_icon_view_get_cell_rect(iv, p, NULL, &cell)) {
-            gdouble cx = cell.x + cell.width / 2.0;
-            gdouble cy = cell.y + cell.height / 2.0;
-            gdouble dx = (gdouble) x - cx;
-            gdouble dy = (gdouble) y - cy;
-            gdouble dist = dx * dx + dy * dy;
-            if (dist < best_dist) {
-                if (best_path)
-                    gtk_tree_path_free(best_path);
-                best_path = p;
-                p = NULL;
-                best_dist = dist;
-                best_after = (y > cy) || (y >= cy - 8 && x > cx);
+        if (hit_path)
+            gtk_tree_path_free(hit_path);
+    }
+
+    if (!target_path) {
+        GtkTreeIter iter;
+        gboolean valid = gtk_tree_model_get_iter_first(model, &iter);
+        gdouble best_dist = G_MAXDOUBLE;
+        while (valid) {
+            if (!row_is_excluded(model, &iter, exclude)) {
+                GtkTreePath *p = gtk_tree_model_get_path(model, &iter);
+                GdkRectangle cell;
+                if (gtk_icon_view_get_cell_rect(iv, p, NULL, &cell)) {
+                    gdouble dist = point_rect_dist2(x, y, &cell);
+                    if (dist < best_dist) {
+                        if (target_path)
+                            gtk_tree_path_free(target_path);
+                        target_path = p;
+                        p = NULL;
+                        best_dist = dist;
+                        target_cell = cell;
+                    }
+                }
+                if (p)
+                    gtk_tree_path_free(p);
             }
+            valid = gtk_tree_model_iter_next(model, &iter);
         }
-        if (p)
-            gtk_tree_path_free(p);
-        valid = gtk_tree_model_iter_next(model, &iter);
     }
-    if (best_path) {
-        *path_out = best_path;
-        *after_out = best_after;
-        *direct_out = FALSE;
-        return TRUE;
-    }
-    return FALSE;
+
+    if (!target_path)
+        return FALSE;
+
+    *path_out = target_path;
+    *direct_out = direct;
+    *after_out = x > target_cell.x + target_cell.width / 2;
+    return TRUE;
 }
 
 typedef struct {
@@ -646,14 +774,24 @@ static void perform_internal_drop(GtkWidget *widget, gint x, gint y)
     }
 
     gboolean target_selected = target_file && file_in_list(files, target_file);
+    g_printerr("dicons: drop at %d,%d files=%u target=%s direct=%d dir=%d "
+        "selected=%d\n", x, y, g_list_length(files),
+        target_file ? "yes" : "no", direct_hit, target_is_dir, target_selected);
     if (files) {
         if (direct_hit && target_is_dir && !target_selected) {
+            gchar *tname = target_file ? g_file_get_basename(target_file) : NULL;
+            g_printerr("dicons: move into folder %s\n", tname ? tname : "?");
+            g_free(tname);
             move_files_into_dir(widget, files, target_file);
         } else if (!(direct_hit && target_is_dir)
             && !(target_selected && has_target)) {
             gint anchor_row = -1;
             if (has_target && target_path)
                 anchor_row = gtk_tree_path_get_indices(target_path)[0];
+            if (has_target && target_path)
+                insert_after = insert_after_for_drop(iv, files, target_path, x);
+            g_printerr("dicons: reorder anchor=%d after=%d\n",
+                anchor_row, insert_after);
             reorder_rows(store, files, anchor_row, insert_after);
             order_save(GTK_TREE_MODEL(store));
             select_files_in_view(widget, files);
@@ -666,11 +804,33 @@ static void perform_internal_drop(GtkWidget *widget, gint x, gint y)
         g_object_unref(target_file);
 }
 
-static void drag_cursor_restore(GtkWidget *widget)
+static void drag_cursor_set(GtkWidget *widget, const gchar *name)
 {
     GdkWindow *win = gtk_widget_get_window(widget);
-    if (win)
-        gdk_window_set_cursor(win, NULL);
+    if (!win)
+        return;
+    GdkCursor *cursor = name
+        ? gdk_cursor_new_from_name(gdk_window_get_display(win), name)
+        : NULL;
+    if (name && !cursor)
+        cursor = gdk_cursor_new_from_name(gdk_window_get_display(win), "move");
+    if (!name || cursor) {
+        gdk_window_set_cursor(win, cursor);
+        if (cursor)
+            g_object_unref(cursor);
+    }
+}
+
+static void drag_state_clear_visual(GtkWidget *widget, DesktopDrag *drag)
+{
+    drag->press_active = FALSE;
+    drag->dragging = FALSE;
+    drag_cursor_set(widget, NULL);
+    if (drag->pixbuf) {
+        g_object_unref(drag->pixbuf);
+        drag->pixbuf = NULL;
+    }
+    gtk_widget_queue_draw(widget);
 }
 
 static gboolean icon_view_motion_cb(GtkWidget *widget, GdkEventMotion *event,
@@ -680,31 +840,22 @@ static gboolean icon_view_motion_cb(GtkWidget *widget, GdkEventMotion *event,
     DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
     if (!drag || !drag->press_active)
         return FALSE;
-    if (!(event->state & GDK_BUTTON1_MASK)) {
-        drag->press_active = FALSE;
-        drag->dragging = FALSE;
-        drag_cursor_restore(widget);
-        return FALSE;
-    }
+    gint wx = 0;
+    gint wy = 0;
+    event_widget_pos(widget, (GdkEvent *) event, event->x, event->y,
+        &wx, &wy);
+    drag->cur_x = wx;
+    drag->cur_y = wy;
     if (!drag->dragging) {
-        gint dx = (gint) event->x - drag->press_x;
-        gint dy = (gint) event->y - drag->press_y;
-        if (dx * dx + dy * dy < 36)
+        gint dx = wx - drag->press_x;
+        gint dy = wy - drag->press_y;
+        if (dx * dx + dy * dy < 25)
             return FALSE;
         drag->dragging = TRUE;
-        GdkWindow *win = gtk_widget_get_window(widget);
-        if (win) {
-            GdkCursor *cursor = gdk_cursor_new_from_name(
-                gdk_window_get_display(win), "grabbing");
-            if (!cursor)
-                cursor = gdk_cursor_new_from_name(
-                    gdk_window_get_display(win), "move");
-            if (cursor) {
-                gdk_window_set_cursor(win, cursor);
-                g_object_unref(cursor);
-            }
-        }
+        drag_cursor_set(widget, "grabbing");
+        g_printerr("dicons: drag start at %d,%d\n", wx, wy);
     }
+    gtk_widget_queue_draw(widget);
     return TRUE;
 }
 
@@ -717,13 +868,113 @@ static gboolean icon_view_button_release_cb(GtkWidget *widget,
     DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
     if (!drag || !drag->press_active)
         return FALSE;
+    gint wx = 0;
+    gint wy = 0;
+    event_widget_pos(widget, (GdkEvent *) event, event->x, event->y,
+        &wx, &wy);
+    drag->cur_x = wx;
+    drag->cur_y = wy;
     gboolean was_dragging = drag->dragging;
-    drag->press_active = FALSE;
-    drag->dragging = FALSE;
-    drag_cursor_restore(widget);
+    drag_state_clear_visual(widget, drag);
     if (!was_dragging)
         return FALSE;
-    perform_internal_drop(widget, (gint) event->x, (gint) event->y);
+    perform_internal_drop(widget, wx, wy);
+    return FALSE;
+}
+
+static gboolean icon_view_grab_broken_cb(GtkWidget *widget,
+    GdkEventGrabBroken *event, gpointer user_data)
+{
+    (void) event;
+    (void) user_data;
+    DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+    if (drag && drag->press_active)
+        drag_state_clear_visual(widget, drag);
+    return FALSE;
+}
+
+static gboolean icon_view_key_press_cb(GtkWidget *widget, GdkEventKey *event,
+    gpointer user_data)
+{
+    (void) user_data;
+    DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+    if (event->keyval == GDK_KEY_Escape && drag && drag->press_active) {
+        drag_state_clear_visual(widget, drag);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean icon_view_draw_cb(GtkWidget *widget, cairo_t *cr,
+    gpointer user_data)
+{
+    (void) user_data;
+    DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
+    if (!drag || !drag->dragging)
+        return FALSE;
+    GtkIconView *iv = GTK_ICON_VIEW(widget);
+    GtkTreeModel *model = gtk_icon_view_get_model(iv);
+
+    if (model) {
+        GList *files = selected_files(widget);
+        GtkTreePath *target = NULL;
+        gboolean after = FALSE;
+        gboolean direct = FALSE;
+        if (drop_target_at(iv, drag->cur_x, drag->cur_y, files, &target,
+                &after, &direct) && target) {
+            GdkRectangle cell;
+            if (gtk_icon_view_get_cell_rect(iv, target, NULL, &cell)) {
+                gboolean is_dir = FALSE;
+                GFile *target_file = NULL;
+                GtkTreeIter iter;
+                if (gtk_tree_model_get_iter(model, &iter, target))
+                    gtk_tree_model_get(model, &iter, COL_FILE, &target_file, -1);
+                if (target_file) {
+                    GFileInfo *info = g_file_query_info(target_file,
+                        "standard::type", G_FILE_QUERY_INFO_NONE, NULL, NULL);
+                    if (info) {
+                        is_dir = g_file_info_get_file_type(info)
+                            == G_FILE_TYPE_DIRECTORY;
+                        g_object_unref(info);
+                    }
+                    g_object_unref(target_file);
+                }
+                cairo_save(cr);
+                if (direct && is_dir) {
+                    cairo_set_source_rgba(cr, 0.2, 0.2, 0.2, 0.20);
+                    cairo_rectangle(cr, cell.x + 1.0, cell.y + 1.0,
+                        cell.width - 2.0, cell.height - 2.0);
+                    cairo_fill_preserve(cr);
+                    cairo_set_source_rgba(cr, 0.67, 0.0, 0.0, 0.90);
+                    cairo_set_line_width(cr, 2.0);
+                    cairo_stroke(cr);
+                } else {
+                    gboolean ins_after = insert_after_for_drop(iv, files,
+                        target, drag->cur_x);
+                    gdouble lx = ins_after ? cell.x + cell.width - 1.0
+                                           : cell.x + 1.0;
+                    cairo_set_source_rgba(cr, 0.67, 0.0, 0.0, 0.90);
+                    cairo_set_line_width(cr, 2.0);
+                    cairo_move_to(cr, lx, cell.y);
+                    cairo_line_to(cr, lx, cell.y + cell.height);
+                    cairo_stroke(cr);
+                }
+                cairo_restore(cr);
+            }
+            gtk_tree_path_free(target);
+        }
+        g_list_free_full(files, g_object_unref);
+    }
+
+    if (drag->pixbuf) {
+        gint w = gdk_pixbuf_get_width(drag->pixbuf);
+        gint h = gdk_pixbuf_get_height(drag->pixbuf);
+        cairo_save(cr);
+        gdk_cairo_set_source_pixbuf(cr, drag->pixbuf,
+            drag->cur_x - w / 2.0, drag->cur_y - h / 2.0);
+        cairo_paint_with_alpha(cr, 0.75);
+        cairo_restore(cr);
+    }
     return FALSE;
 }
 
@@ -1599,20 +1850,25 @@ static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *eve
         return FALSE;
 
     GtkIconView *iv = GTK_ICON_VIEW(widget);
+    gint wx = 0;
+    gint wy = 0;
+    event_widget_pos(widget, (GdkEvent *) event, event->x, event->y, &wx, &wy);
     if (event->button == 1) {
         DesktopDrag *drag = g_object_get_data(G_OBJECT(widget), "drag-state");
         if (drag) {
-            drag->press_active = FALSE;
-            drag->dragging = FALSE;
-            drag->press_x = (gint) event->x;
-            drag->press_y = (gint) event->y;
-            gint bx = 0;
-            gint by = 0;
-            gtk_icon_view_convert_widget_to_bin_window_coords(iv,
-                (gint) event->x, (gint) event->y, &bx, &by);
-            GtkTreePath *p = gtk_icon_view_get_path_at_pos(iv, bx, by);
+            drag_state_clear_visual(widget, drag);
+            drag->press_x = wx;
+            drag->press_y = wy;
+            drag->cur_x = wx;
+            drag->cur_y = wy;
+            GtkTreePath *p = icon_path_at_widget_pos(iv, wx, wy);
             if (p) {
                 drag->press_active = TRUE;
+                GtkTreeModel *model = gtk_icon_view_get_model(iv);
+                GtkTreeIter iter;
+                if (model && gtk_tree_model_get_iter(model, &iter, p))
+                    gtk_tree_model_get(model, &iter, COL_PIXBUF,
+                        &drag->pixbuf, -1);
                 gtk_tree_path_free(p);
             }
         }
@@ -1621,11 +1877,7 @@ static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *eve
     if (event->button != 3)
         return FALSE;
 
-    gint bx = 0;
-    gint by = 0;
-    gtk_icon_view_convert_widget_to_bin_window_coords(iv,
-        (gint) event->x, (gint) event->y, &bx, &by);
-    GtkTreePath *path = gtk_icon_view_get_path_at_pos(iv, bx, by);
+    GtkTreePath *path = icon_path_at_widget_pos(iv, wx, wy);
     if (path) {
         if (!gtk_icon_view_path_is_selected(iv, path)) {
             gtk_icon_view_unselect_all(iv);
@@ -1633,10 +1885,10 @@ static gboolean icon_view_button_press_cb(GtkWidget *widget, GdkEventButton *eve
         }
         gtk_icon_view_set_cursor(iv, path, NULL, FALSE);
         gtk_tree_path_free(path);
-        show_desktop_menu(widget, TRUE, (gint) event->x, (gint) event->y);
+        show_desktop_menu(widget, TRUE, wx, wy);
     } else {
         gtk_icon_view_unselect_all(iv);
-        show_desktop_menu(widget, FALSE, (gint) event->x, (gint) event->y);
+        show_desktop_menu(widget, FALSE, wx, wy);
     }
     return TRUE;
 }
@@ -1692,7 +1944,8 @@ static GtkWidget *window_new(GtkApplication *app, GtkListStore *model)
         GDK_ACTION_COPY | GDK_ACTION_MOVE);
 
     DesktopDrag *drag_state = g_new0(DesktopDrag, 1);
-    g_object_set_data_full(G_OBJECT(icon_view), "drag-state", drag_state, g_free);
+    g_object_set_data_full(G_OBJECT(icon_view), "drag-state", drag_state,
+        drag_state_free);
     gtk_widget_add_events(icon_view,
         GDK_POINTER_MOTION_MASK | GDK_BUTTON1_MOTION_MASK | GDK_BUTTON_RELEASE_MASK);
 
@@ -1707,6 +1960,12 @@ static GtkWidget *window_new(GtkApplication *app, GtkListStore *model)
         G_CALLBACK(icon_view_button_release_cb), NULL);
     g_signal_connect(icon_view, "button-press-event",
         G_CALLBACK(icon_view_button_press_cb), NULL);
+    g_signal_connect(icon_view, "grab-broken-event",
+        G_CALLBACK(icon_view_grab_broken_cb), NULL);
+    g_signal_connect(icon_view, "key-press-event",
+        G_CALLBACK(icon_view_key_press_cb), NULL);
+    g_signal_connect_after(icon_view, "draw",
+        G_CALLBACK(icon_view_draw_cb), NULL);
 
     GtkWidget *overlay = gtk_overlay_new();
     GtkWidget *menu_box = gtk_event_box_new();
