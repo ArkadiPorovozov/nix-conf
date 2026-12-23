@@ -477,7 +477,7 @@ in
         echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali."
         echo "Pikselyu ikonki v fone (log: ~/.cache/pixel-icons.log)..."
         mkdir -p "$HOME/.cache"
-        nohup pixel-icons >"$HOME/.cache/pixel-icons.log" 2>&1 &
+        nohup sh -c 'pixel-icons >"$HOME/.cache/pixel-icons.log" 2>&1; systemctl --user restart dicons.service >/dev/null 2>&1 || true' >/dev/null 2>&1 &
       }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
       relogin() { loginctl terminate-user "$USER"; }

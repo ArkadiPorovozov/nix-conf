@@ -262,24 +262,27 @@ treeview.view:selected,
 row:selected,
 list row:selected,
 treeview.view:selected:focus {
-  background-color: @fg;
-  color: @red;
+  background-color: transparent;
+  color: @fg;
+  box-shadow: inset 0 0 0 1px @fg;
 }
 
-/* Выделение в иконочных видах (PCManFM и рабочий стол dicons): та же
-   Win98-подсветка (белый фон, красноватый текст), без синего. */
+/* Выделение в иконочных видах (PCManFM и рабочий стол dicons):
+   прозрачный фон, только белая рамка-контур (как у rubberband). */
 iconview.view:selected,
 iconview.view:selected:focus,
 iconview:selected,
 iconview:selected:focus {
-  background-color: @fg;
-  color: @red;
+  background-color: transparent;
+  color: @fg;
+  border: 1px solid @fg;
+  box-shadow: none;
 }
 
 /* Рамка выделения мышью (rubberband) в PCManFM и на рабочем столе. */
 .rubberband,
 rubberband {
-  background-color: alpha(@fg, 0.20);
+  background-color: transparent;
   border: 1px solid @fg;
   border-radius: 0;
 }

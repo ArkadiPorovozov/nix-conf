@@ -381,8 +381,14 @@ static PangoLayout *item_layout_new(GtkWidget *canvas, const gchar *text,
     PangoContext *ctx = gtk_widget_create_pango_context(canvas);
     PangoLayout *layout = pango_layout_new(ctx);
     g_object_unref(ctx);
-    PangoFontDescription *fd = pango_font_description_from_string("Monocraft");
-    pango_font_description_set_absolute_size(fd, 12 * PANGO_SCALE);
+    PangoFontDescription *fd = NULL;
+    gchar *font_name = NULL;
+    g_object_get(gtk_settings_get_default(), "gtk-font-name", &font_name, NULL);
+    if (font_name && *font_name)
+        fd = pango_font_description_from_string(font_name);
+    g_free(font_name);
+    if (!fd)
+        fd = pango_font_description_from_string("Monocraft 12");
     pango_layout_set_font_description(layout, fd);
     pango_font_description_free(fd);
     pango_layout_set_text(layout, text, -1);
@@ -980,6 +986,13 @@ static void reload_all_canvases(void)
     }
 }
 
+static void icon_theme_changed_cb(GtkIconTheme *icon_theme, gpointer user_data)
+{
+    (void) icon_theme;
+    (void) user_data;
+    reload_all_canvases();
+}
+
 static gboolean undo_apply_op(UndoOp *op, gboolean undo)
 {
     if (!op)
@@ -1276,12 +1289,6 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
 
     for (guint i = 0; i < c->items->len; i++) {
         DItem *it = g_ptr_array_index(c->items, i);
-        if (it->selected) {
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.92);
-            cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
-                it->w - 3.0, it->h - 3.0);
-            cairo_fill(cr);
-        }
         if (drop_dir == it) {
             cairo_set_source_rgba(cr, 1, 1, 1, 0.30);
             cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
@@ -1303,18 +1310,18 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
             pango_cairo_update_layout(cr, it->layout);
             gint tx = it->x + (it->w - (ITEM_W - 8)) / 2;
             gint ty = it->y + ITEM_TOP + ICON_SIZE + ITEM_GAP;
-            if (it->selected) {
-                cairo_set_source_rgb(cr, 0xaa / 255.0, 0.0, 0.0);
-                cairo_move_to(cr, tx, ty);
-                pango_cairo_show_layout(cr, it->layout);
-            } else {
-                cairo_set_source_rgba(cr, 0, 0, 0, 0.85);
-                cairo_move_to(cr, tx + 1, ty + 1);
-                pango_cairo_show_layout(cr, it->layout);
-                cairo_set_source_rgb(cr, 1, 1, 1);
-                cairo_move_to(cr, tx, ty);
-                pango_cairo_show_layout(cr, it->layout);
-            }
+            cairo_set_source_rgb(cr, 1, 1, 1);
+            cairo_move_to(cr, tx, ty);
+            pango_cairo_show_layout(cr, it->layout);
+        }
+        if (it->selected) {
+            cairo_save(cr);
+            cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
+            cairo_set_line_width(cr, 1.0);
+            cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
+                it->w - 3.0, it->h - 3.0);
+            cairo_stroke(cr);
+            cairo_restore(cr);
         }
     }
     if (c->rub_active) {
@@ -1323,13 +1330,9 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
         gint rw = ABS(c->rub_x2 - c->rub_x1);
         gint rh = ABS(c->rub_y2 - c->rub_y1);
         cairo_save(cr);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.08);
-        cairo_rectangle(cr, rx + 0.5, ry + 0.5, rw, rh);
-        cairo_fill_preserve(cr);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
         cairo_set_line_width(cr, 1.0);
-        const gdouble dashes[] = { 4.0, 4.0 };
-        cairo_set_dash(cr, dashes, 2, 0);
+        cairo_rectangle(cr, rx + 0.5, ry + 0.5, rw, rh);
         cairo_stroke(cr);
         cairo_restore(cr);
     }
@@ -2698,6 +2701,35 @@ static void show_desktop_menu(GtkWidget *canvas, gboolean item,
 
 /* --- window --------------------------------------------------------------- */
 
+static void desktop_blur(GtkWidget *canvas)
+{
+    if (!canvas)
+        return;
+    if (g_object_get_data(G_OBJECT(canvas), "renaming-file"))
+        finish_inline_rename(canvas, TRUE);
+    GtkWidget *menu_box = GTK_WIDGET(
+        g_object_get_data(G_OBJECT(canvas), "menu-box"));
+    if (menu_box && gtk_widget_get_visible(menu_box))
+        gtk_widget_hide(menu_box);
+}
+
+static gboolean window_focus_out_cb(GtkWidget *widget, GdkEventFocus *event,
+    gpointer user_data)
+{
+    (void) widget;
+    (void) event;
+    desktop_blur(GTK_WIDGET(user_data));
+    return FALSE;
+}
+
+static void window_active_changed_cb(GObject *object, GParamSpec *pspec,
+    gpointer user_data)
+{
+    (void) pspec;
+    if (!gtk_window_is_active(GTK_WINDOW(object)))
+        desktop_blur(GTK_WIDGET(user_data));
+}
+
 static GtkWidget *window_new(GtkApplication *app)
 {
     GtkWidget *window = gtk_application_window_new(app);
@@ -2798,6 +2830,10 @@ static GtkWidget *window_new(GtkApplication *app)
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), menu_box);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), rename_entry);
     gtk_container_add(GTK_CONTAINER(window), overlay);
+    g_signal_connect(window, "focus-out-event",
+        G_CALLBACK(window_focus_out_cb), canvas);
+    g_signal_connect(window, "notify::is-active",
+        G_CALLBACK(window_active_changed_cb), canvas);
     gtk_widget_show_all(window);
     gtk_widget_hide(menu_box);
     gtk_widget_hide(rename_entry);
@@ -2813,6 +2849,8 @@ static void activate(GtkApplication *app, gpointer user_data)
 
     positions_load();
     theme = gtk_icon_theme_get_default();
+    g_signal_connect(theme, "changed",
+        G_CALLBACK(icon_theme_changed_cb), NULL);
 
     for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
         GdkMonitor *monitor = gdk_display_get_monitor(display, i);
