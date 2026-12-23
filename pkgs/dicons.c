@@ -112,6 +112,10 @@ static void launch_default_or_app_for_file(GFile *desktop_file);
 static gboolean item_in_drag_start(DCanvas *c, DItem *it);
 static void show_desktop_menu(GtkWidget *canvas, gboolean item,
     gint x, gint y);
+static void copy_or_cut(GtkWidget *widget, gboolean cut);
+static void paste_from_clipboard(GtkWidget *widget);
+static void trash_selected(GtkWidget *widget);
+static void delete_selected(GtkWidget *widget);
 
 static const gchar *desktop_dir(void)
 {
@@ -939,12 +943,14 @@ static gboolean canvas_motion_cb(GtkWidget *widget, GdkEventMotion *event,
 {
     (void) user_data;
     DCanvas *c = canvas_data(widget);
-    if (!c || !c->press_active)
+    if (!c)
         return FALSE;
     gint x = (gint) event->x;
     gint y = (gint) event->y;
     c->cur_x = x;
     c->cur_y = y;
+    if (!c->press_active)
+        return FALSE;
     if (!c->dragging) {
         gint dx = x - c->press_x;
         gint dy = y - c->press_y;
@@ -1054,8 +1060,63 @@ static gboolean canvas_key_press_cb(GtkWidget *widget, GdkEventKey *event,
 {
     (void) user_data;
     DCanvas *c = canvas_data(widget);
-    if (event->keyval == GDK_KEY_Escape && c && c->press_active) {
-        canvas_cancel_drag(widget);
+    if (!c)
+        return FALSE;
+    guint key = gdk_keyval_to_lower(event->keyval);
+    guint state = event->state & gtk_accelerator_get_default_mod_mask();
+    gboolean ctrl = (state & GDK_CONTROL_MASK) != 0;
+    gboolean shift = (state & GDK_SHIFT_MASK) != 0;
+
+    if (event->keyval == GDK_KEY_Escape) {
+        if (c->press_active)
+            canvas_cancel_drag(widget);
+        hide_desktop_menu(widget);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_c) {
+        copy_or_cut(widget, FALSE);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_x) {
+        copy_or_cut(widget, TRUE);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_v) {
+        c->menu_x = c->cur_x;
+        c->menu_y = c->cur_y;
+        c->have_menu_pos = TRUE;
+        paste_from_clipboard(widget);
+        return TRUE;
+    }
+    if (ctrl && key == GDK_KEY_a) {
+        for (guint i = 0; i < c->items->len; i++) {
+            DItem *it = g_ptr_array_index(c->items, i);
+            it->selected = TRUE;
+        }
+        gtk_widget_queue_draw(widget);
+        return TRUE;
+    }
+    if (event->keyval == GDK_KEY_Delete || event->keyval == GDK_KEY_KP_Delete) {
+        if (shift)
+            delete_selected(widget);
+        else
+            trash_selected(widget);
+        return TRUE;
+    }
+    if (event->keyval == GDK_KEY_F2) {
+        GFile *file = first_selected_file(widget);
+        if (file) {
+            start_inline_rename(widget, file);
+            g_object_unref(file);
+        }
+        return TRUE;
+    }
+    if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
+        GFile *file = first_selected_file(widget);
+        if (file) {
+            launch_default_or_app_for_file(file);
+            g_object_unref(file);
+        }
         return TRUE;
     }
     return FALSE;
@@ -1360,7 +1421,7 @@ static void set_desktop_edit_mode(GtkWidget *canvas, gboolean editing)
         gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_TOP);
         gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_EXCLUSIVE);
     } else {
-        gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
+        gtk_layer_set_keyboard_mode(win, GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
         gtk_layer_set_layer(win, GTK_LAYER_SHELL_LAYER_BOTTOM);
         gtk_window_set_focus(win, NULL);
     }
@@ -1798,11 +1859,11 @@ static void rename_cb(GtkWidget *item, gpointer data)
     g_object_unref(file);
 }
 
-static void trash_cb(GtkWidget *item, gpointer data)
+static void trash_selected(GtkWidget *canvas)
 {
-    (void) item;
-    GtkWidget *canvas = GTK_WIDGET(data);
     GList *files = selected_files(canvas);
+    if (!files)
+        return;
     for (GList *l = files; l; l = l->next) {
         GError *err = NULL;
         if (!g_file_trash(G_FILE(l->data), NULL, &err)) {
@@ -1816,10 +1877,8 @@ static void trash_cb(GtkWidget *item, gpointer data)
     canvas_reload(canvas);
 }
 
-static void delete_cb(GtkWidget *item, gpointer data)
+static void delete_selected(GtkWidget *canvas)
 {
-    (void) item;
-    GtkWidget *canvas = GTK_WIDGET(data);
     GList *files = selected_files(canvas);
     if (!files)
         return;
@@ -1840,6 +1899,18 @@ static void delete_cb(GtkWidget *item, gpointer data)
         canvas_reload(canvas);
     }
     g_list_free_full(files, g_object_unref);
+}
+
+static void trash_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    trash_selected(GTK_WIDGET(data));
+}
+
+static void delete_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    delete_selected(GTK_WIDGET(data));
 }
 
 static void properties_cb(GtkWidget *item, gpointer data)
@@ -1900,6 +1971,7 @@ static void hide_desktop_menu(GtkWidget *canvas)
         g_object_get_data(G_OBJECT(canvas), "menu-box"));
     if (box)
         gtk_widget_hide(box);
+    gtk_widget_grab_focus(canvas);
 }
 
 static void menu_action_proxy(GtkButton *button, gpointer user_data)
@@ -2040,6 +2112,8 @@ static GtkWidget *window_new(GtkApplication *app)
     gtk_layer_init_for_window(GTK_WINDOW(window));
     gtk_layer_set_namespace(GTK_WINDOW(window), "desktop-icons");
     gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_BOTTOM);
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(window),
+        GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
     for (int anchor = 0; anchor < 4; anchor++)
         gtk_layer_set_anchor(GTK_WINDOW(window), anchor, 1);
     gtk_layer_set_margin(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_TOP, 20);
