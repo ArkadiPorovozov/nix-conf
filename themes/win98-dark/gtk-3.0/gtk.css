@@ -448,3 +448,12 @@ levelbar trough {
   min-height: 1px;
   margin: 2px 0;
 }
+
+/* Inline rename entry on desktop icons (no dialog window). */
+#win98-rename-entry {
+  min-height: 20px;
+  padding: 2px 4px;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
