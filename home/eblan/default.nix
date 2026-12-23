@@ -92,7 +92,7 @@ let
     mkdir -p "$out"
     : > "$out/New Text.txt"
     printf '%s\n' '{}' > "$out/New File.json"
-    printf '%s\n' '# New document' '' > "$out/New Document.md"
+    printf '%s\n' '# New document' "" > "$out/New Document.md"
     cat > "$out/New Page.html" <<'HTML'
     <!DOCTYPE html>
     <html>
@@ -105,7 +105,7 @@ let
     </html>
     HTML
     printf '%s\n' '/* New stylesheet */' > "$out/New Stylesheet.css"
-    printf '%s\n' '#!/usr/bin/env bash' '' > "$out/New Script.sh"
+    printf '%s\n' '#!/usr/bin/env bash' "" > "$out/New Script.sh"
     chmod +x "$out/New Script.sh"
     printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==' | base64 -d > "$out/New Image.png"
   '';
