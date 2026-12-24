@@ -2612,27 +2612,10 @@ static void menu_sep_add(GtkWidget *box)
         FALSE, FALSE, 0);
 }
 
-static void undo_menu_cb(GtkWidget *item, gpointer data)
-{
-    (void) item;
-    (void) data;
-    undo_redo(TRUE);
-}
-
-static void redo_menu_cb(GtkWidget *item, gpointer data)
-{
-    (void) item;
-    (void) data;
-    undo_redo(FALSE);
-}
-
 static void menu_fill_common(GtkWidget *box, GtkWidget *canvas)
 {
     GtkWidget *stack = GTK_WIDGET(
         g_object_get_data(G_OBJECT(canvas), "menu-stack"));
-    menu_button_add(box, "Undo", G_CALLBACK(undo_menu_cb), canvas, canvas);
-    menu_button_add(box, "Redo", G_CALLBACK(redo_menu_cb), canvas, canvas);
-    menu_sep_add(box);
     menu_page_button_add(box, "Create", "create", stack);
     menu_sep_add(box);
     menu_button_add(box, "Paste", G_CALLBACK(paste_cb), canvas, canvas);

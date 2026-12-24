@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-22.33"
+INSTALLER_BUILD="2026-12-22.34"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -789,14 +789,12 @@ fi
 
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 
-for PI in "$HOME/.nix-profile/bin/pixel-icons" \
-          "/etc/profiles/per-user/$(id -un)/bin/pixel-icons"; do
-  if [ -x "$PI" ]; then
-    say INFO "Building pixel icons" "STARTED"
-    run_step "Pixel icons" "$PI" || true
-    break
-  fi
-done
+rm -rf "$HOME/.local/share/icons/Pixel" \
+       "$HOME/.local/share/icons/Pixel.new" \
+       "$HOME/.local/share/icons/Pixel.old"
+if command -v gsettings >/dev/null 2>&1; then
+  gsettings set org.gnome.desktop.interface icon-theme "Chicago95" >/dev/null 2>&1 || true
+fi
 
 pkill -x mpvpaper 2>/dev/null || true
 

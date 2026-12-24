@@ -48,14 +48,24 @@ let
     cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
-  # Движок пикселизации иконок — Node.js (JS, без Python).
-  # Собирает полную пиксельную тему Pixel из ВСЕХ установленных тем
-  # (PNG декодирует сам, SVG — через rsvg), кладёт в ~/.local/share/icons.
-  pixelIcons = pkgs.writeShellScriptBin "pixel-icons" ''
-    export PATH="${
-      lib.makeBinPath (with pkgs; [ nodejs librsvg gtk3 glib imagemagick ])
-    }:$PATH"
-    exec ${pkgs.nodejs}/bin/node ${./pixel-icons.js} "$@"
+  # Иконки Windows 98 (Chicago95) без пересборки и пикселизации:
+  # оригинальный набор как есть, плюс фолбэк на Adwaita/hicolor для
+  # иконок, которых в Chicago95 нет.
+  win98Icons = pkgs.runCommand "win98-icons" {
+    nativeBuildInputs = [ pkgs.gtk3 ];
+  } ''
+    mkdir -p "$out/share/icons/Chicago95"
+    for entry in "${pkgs.chicago95}/share/icons/Chicago95"/*; do
+      base="$(basename "$entry")"
+      if [ "$base" = "index.theme" ] || [ "$base" = "icon-theme.cache" ]; then
+        continue
+      fi
+      ln -s "$entry" "$out/share/icons/Chicago95/$base"
+    done
+    cp "${pkgs.chicago95}/share/icons/Chicago95/index.theme" \
+      "$out/share/icons/Chicago95/index.theme"
+    printf "\nInherits=Adwaita,hicolor\n" >> "$out/share/icons/Chicago95/index.theme"
+    gtk-update-icon-cache -f -t "$out/share/icons/Chicago95" >/dev/null 2>&1 || true
   '';
 
   # Тёмная схема GtkSourceView для Mousepad: серый фон, белые буквы.
@@ -412,12 +422,10 @@ in
     pavucontrol
     polkit_gnome
     papirus-icon-theme
-    # чтобы тема Pixel могла наследовать Adwaita и ни одна иконка
-    # не пропадала, даже если её нет в пиксельной теме
+    # Фолбэк для иконок, которых нет в Chicago95.
     adwaita-icon-theme
     # Аутентичные иконки Windows 98 (папки, «Мой компьютер», корзина, файлы).
-    chicago95
-    pixelIcons
+    win98Icons
     perlinWallpaper
     infoCmd
     shellFallback
@@ -475,9 +483,7 @@ in
       rebuild() {
         sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)" || return
         echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali."
-        echo "Pikselyu ikonki v fone (log: ~/.cache/pixel-icons.log)..."
-        mkdir -p "$HOME/.cache"
-        nohup sh -c 'pixel-icons >"$HOME/.cache/pixel-icons.log" 2>&1; systemctl --user restart dicons.service >/dev/null 2>&1 || true' >/dev/null 2>&1 &
+        systemctl --user restart dicons.service >/dev/null 2>&1 || true
       }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
       relogin() { loginctl terminate-user "$USER"; }
@@ -667,10 +673,9 @@ in
       package = win98Dark;
     };
     iconTheme = {
-      # Пиксельная тема Pixel собирается pixel-icons (из Chicago95/Papirus/Adwaita),
-      # Chicago95 остаётся запасным источником и фолбэком.
-      name = "Pixel";
-      package = pkgs.chicago95;
+      # Просто иконки Windows 98: Chicago95 как есть (фолбэк Adwaita/hicolor).
+      name = "Chicago95";
+      package = win98Icons;
     };
     font = {
       name = std.font;
@@ -699,7 +704,7 @@ in
   dconf.enable = true;
   dconf.settings = {
     "org/gnome/desktop/interface" = {
-      icon-theme = "Pixel";
+      icon-theme = "Chicago95";
     };
     # Mousepad: тёмная схема GtkSourceView + пиксельный шрифт.
     "org/xfce/mousepad/preferences/view" = {

@@ -148,9 +148,9 @@ index 9012b60..f34fa26 100644
        return image;
      }
  
-+    // Pixel-art icons (the user's "Pixel" theme) must stay crisp. Resampling
-+    // them with the default Mitchell filter turns 3x3/4x4 blocks into mush, so
-+    // scale them point-by-point instead.
++    // Pixel-art Win98 icons (Chicago95) must stay crisp. Resampling them with
++    // the default Mitchell filter turns 1px edges into mush, so scale them
++    // point-by-point instead.
 +    std::vector<std::uint8_t> nearestResizeToRgba(
 +        const std::uint8_t* source, int sourceWidth, int sourceHeight, int targetWidth, int targetHeight
 +    ) {
@@ -209,7 +209,7 @@ index 9012b60..f34fa26 100644
      }
  
      const auto stylesheet = iconColorSchemeStylesheetFor(path, fileData);
-+    const bool nearestScale = path.find("/icons/Pixel/") != std::string::npos;
++    const bool nearestScale = path.find("/icons/Chicago95/") != std::string::npos;
      return loadImageBytes(
          std::move(fileData), path.ends_with(".svg") || path.ends_with(".SVG"), targetSize, centerSquareCrop,
 -        stylesheet != nullptr ? std::string_view(*stylesheet) : std::string_view()

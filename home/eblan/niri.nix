@@ -69,10 +69,6 @@ in
         off
     }
 
-    // Пикселизация иконок нужна только один раз (после установки/rebuild —
-    // установщик и функция rebuild запускают pixel-icons сами). Если тема уже
-    // собрана, не запускаем Node.js и обход всех тем на каждый вход.
-    spawn-sh-at-startup "test -f $HOME/.local/share/icons/Pixel/index.theme || pixel-icons >/dev/null 2>&1"
     // Noctalia (бар, лаунчер, обои) и dicons (иконки ~/Desktop) запускаются
     // как systemd user services из home/eblan/default.nix — с автоперезапуском
     // при падении и логами в journal.
