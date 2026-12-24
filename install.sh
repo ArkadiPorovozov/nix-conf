@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-22.35"
+INSTALLER_BUILD="2026-12-22.36"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -926,45 +926,19 @@ if [ "$EXTRAS" = 1 ]; then
   say INFO "Steam: launch once, then install LuaTools with luatools-moon-setup" "OPTIONAL"
 fi
 
+# Never auto-relogin/reboot: finishing the installer from a graphical terminal
+# must leave Niri and the terminal alive until the user explicitly chooses.
 if [ -t 0 ] && [ -t 1 ]; then
-  AUTO_RELOGIN_TIMEOUT="${AUTO_RELOGIN_TIMEOUT:-20}"
-  case "$AUTO_RELOGIN_TIMEOUT" in
-    ''|*[!0-9]*) AUTO_RELOGIN_TIMEOUT=20 ;;
-  esac
-  FINAL_DEFAULT=3
-  if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ] \
-     || [ "${XDG_SESSION_TYPE:-}" = "wayland" ] \
-     || [ "${XDG_SESSION_TYPE:-}" = "x11" ]; then
-    FINAL_DEFAULT=2
-  fi
-
   while :; do
     printf '\n'
-    if [ "$FINAL_DEFAULT" = 2 ] && [ "$AUTO_RELOGIN_TIMEOUT" -gt 0 ]; then
-      say INFO "Completion: 1 - reboot, 2 - relogin, 3 - do nothing (auto-relogin in ${AUTO_RELOGIN_TIMEOUT}s)" "SELECT"
-      printf '  Choice [1/2/3] (Enter = relogin): '
-    else
-      say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
-      printf '  Choice [1/2/3]: '
-    fi
+    say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
+    printf '  Choice [1/2/3] (Enter = do nothing): '
 
     action=""
-    timed_out=0
-    if [ "$FINAL_DEFAULT" = 2 ] && [ "$AUTO_RELOGIN_TIMEOUT" -gt 0 ]; then
-      if ! IFS= read -r -t "$AUTO_RELOGIN_TIMEOUT" action; then
-        timed_out=1
-      fi
-    elif ! IFS= read -r action; then
+    if ! IFS= read -r action; then
       action=3
     fi
-
-    if [ "$timed_out" -eq 1 ]; then
-      printf '\n'
-      say INFO "No choice in ${AUTO_RELOGIN_TIMEOUT}s - automatic relogin" "TIMEOUT"
-      action=2
-    else
-      action="${action:-$FINAL_DEFAULT}"
-    fi
+    action="${action:-3}"
 
     case "$action" in
       1|r|R|reboot|REBOOT)
