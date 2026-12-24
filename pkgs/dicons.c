@@ -1318,6 +1318,8 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
             cairo_save(cr);
             cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
             cairo_set_line_width(cr, 1.0);
+            const gdouble sdash[] = { 4.0, 4.0 };
+            cairo_set_dash(cr, sdash, 2, 0);
             cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
                 it->w - 3.0, it->h - 3.0);
             cairo_stroke(cr);
@@ -1332,6 +1334,8 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
         cairo_save(cr);
         cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
         cairo_set_line_width(cr, 1.0);
+        const gdouble rdash[] = { 4.0, 4.0 };
+        cairo_set_dash(cr, rdash, 2, 0);
         cairo_rectangle(cr, rx + 0.5, ry + 0.5, rw, rh);
         cairo_stroke(cr);
         cairo_restore(cr);

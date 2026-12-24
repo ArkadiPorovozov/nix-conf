@@ -27,7 +27,7 @@ const SIZES = [16, 20, 22, 24, 28, 32, 48, 64];
 
 // Версия генерации. Меняется вместе с алгоритмом/масштабом:
 // при несовпадении с сохранённой темой она один раз пересобирается целиком.
-const VERSION = "9";
+const VERSION = "10";
 
 // Размер блока (экранных пикселей на один логический). 2×2 — оптимально:
 // блоки видно, но иконка не превращается в 5–8 квадратов и не «мылится»
@@ -57,10 +57,10 @@ const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 const THEME_SCORE = {
   Chicago95: 96,
+  hicolor: 90,
   "Papirus-Dark": 80,
   Papirus: 75,
   Adwaita: 60,
-  hicolor: 40,
 };
 
 const CONTEXT_TITLE = {
@@ -675,6 +675,9 @@ function parseRel(parts) {
     if (/^\d+x\d+$/.test(p)) continue;
     ctx = p;
   }
+  // Chicago95 хранит MIME-иконки в каталоге "mimes", остальные темы — в
+  // "mimetypes"; сводим к одному контексту, иначе дубли не сравниваются.
+  if (ctx === "mimes" || ctx === "mime") ctx = "mimetypes";
   return ctx ? { ctx, name } : null;
 }
 
@@ -717,9 +720,11 @@ function collect(dirs) {
           // Иначе иконка 16×16 из hicolor (rank 100) побеждала 256×256 из
           // Papirus (rank 85) — и после пикселизации получалась каша.
           const resolution = ext === ".svg" ? 4096 : estimateSize(rel);
+          // Приоритет темы важнее разрешения: иначе SVG Papirus всегда
+          // перебивал бы аутентичные пиксельные PNG Chicago95.
           const score =
-            resolution * 1e6 +
-            rank * 1e3 +
+            rank * 1e7 +
+            resolution * 1e3 +
             (ext === ".png" ? 500 : 0) -
             rel.length;
           const prev = best.get(key);
