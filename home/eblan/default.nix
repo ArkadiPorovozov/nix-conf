@@ -40,12 +40,19 @@ let
     WIN98_GTK4_CSS
   '';
 
+  # Исходники Chicago95 тянем напрямую с codeload (как и nixpkgs-инпут),
+  # чтобы не зависеть от наличия pkgs.chicago95 в выбранной ветке nixpkgs.
+  chicago95Src = pkgs.fetchzip {
+    url = "https://codeload.github.com/grassmunk/Chicago95/tar.gz/refs/tags/v3.0.1";
+    hash = "sha256-EHcDIct2VeTsjbQWnKB2kwSFNb97dxuydAu+i/VquBA=";
+  };
+
   # Пиксельные курсоры из Chicago95 (в самом пакете они не ставятся).
   # В теге v3.0.1 папка называется с пробелами, поэтому берём по маске.
   # Имя Chicago95-Cursors, чтобы не пересекаться с иконками Chicago95.
   win98Cursors = pkgs.runCommand "chicago95-cursors" { } ''
     mkdir -p $out/share/icons
-    cp -r "${pkgs.chicago95.src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
+    cp -r "${chicago95Src}"/Cursors/*Hourglass* $out/share/icons/Chicago95-Cursors
   '';
 
   # Иконки Windows 98 (Chicago95) без пересборки и пикселизации:
@@ -54,16 +61,10 @@ let
   win98Icons = pkgs.runCommand "win98-icons" {
     nativeBuildInputs = [ pkgs.gtk3 ];
   } ''
-    mkdir -p "$out/share/icons/Chicago95"
-    for entry in "${pkgs.chicago95}/share/icons/Chicago95"/*; do
-      base="$(basename "$entry")"
-      if [ "$base" = "index.theme" ] || [ "$base" = "icon-theme.cache" ]; then
-        continue
-      fi
-      ln -s "$entry" "$out/share/icons/Chicago95/$base"
-    done
-    cp "${pkgs.chicago95}/share/icons/Chicago95/index.theme" \
-      "$out/share/icons/Chicago95/index.theme"
+    mkdir -p "$out/share/icons"
+    cp -r "${chicago95Src}/Icons/Chicago95" "$out/share/icons/Chicago95"
+    chmod -R u+w "$out/share/icons/Chicago95"
+    rm -f "$out/share/icons/Chicago95/icon-theme.cache"
     printf "\nInherits=Adwaita,hicolor\n" >> "$out/share/icons/Chicago95/index.theme"
     gtk-update-icon-cache -f -t "$out/share/icons/Chicago95" >/dev/null 2>&1 || true
   '';
