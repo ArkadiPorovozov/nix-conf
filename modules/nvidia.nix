@@ -11,7 +11,7 @@ in
   options.my.nvidia.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;
-    description = "Включить проприетарный драйвер NVIDIA (выключи на VM/не-NVIDIA железе).";
+    description = "Включить проприетарный драйвер NVIDIA (установщик сам выключает его на машинах без NVIDIA через hosts/nixos/local.nix).";
   };
 
   config = {

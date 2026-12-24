@@ -1,7 +1,9 @@
 # nixos-config
 
-NixOS 26.11 + Niri + [Noctalia](https://noctalia.dev) + NVIDIA, одной командой.
-Рассчитан на **уже установленную** NixOS. Загрузчик определяется автоматически:
+NixOS 26.11 + Niri + [Noctalia](https://noctalia.dev), одной командой.
+Рассчитан на **уже установленную** NixOS (в том числе на старые ноуты с 2 ГБ RAM
+вроде HP 625 — установщик сам включает low-memory профиль и выключает NVIDIA,
+если её нет). Загрузчик определяется автоматически:
 UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi` → GRUB.
 
 ## Что внутри
@@ -12,7 +14,8 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `hosts/nixos/default.nix` | хост: hostname, юзер, загрузчик, nix, локаль |
 | `hosts/nixos/boot.nix` | загрузчик; генерируется установщиком под машину (BIOS/UEFI, dual-boot) |
 | `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
-| `hosts/nixos/data.nix` | общий NTFS-раздел (D:) для dual-boot; генерируется установщиком |
+| `hosts/nixos/local.nix` | профиль машины (RAM/наличие NVIDIA); генерируется установщиком |
+| `modules/low-memory.nix` | профиль для 2–3 ГБ RAM: zram 100%, earlyoom, сборка в 1 поток |
 | `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
 | `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
@@ -50,22 +53,16 @@ URL уже проставлен под репозиторий `ArkadiPorovozov/n
 * hostname — **nixos** (не критично, поменяешь в конфиге);
 * Secure Boot **выключен** (иначе NVIDIA не заведётся).
 
-### Dual-boot с Windows: диск 60 / 100 / 600 ГБ
+### Dual-boot с Windows
 
-Пример раскладки: 60 ГБ — Linux, 100 ГБ — Windows (C:), 600 ГБ — общий
-NTFS-том (D:), плюс существующий Windows ESP (обычно 100–260 МиБ, vfat).
-**Не форматируй Windows, D: и ESP** — форматируется только раздел под Linux.
+Установщик не ищет и не монтирует NTFS-разделы (никакого автомонта D: больше
+нет). Если нужен доступ к диску Windows — добавь его в
+`/etc/nixos/hardware-configuration.nix` вручную.
 
-В ручном разбиении установщика NixOS:
-
-* раздел Linux 60 ГБ (ext4) → точка монтирования `/` (форматировать);
-* Windows ESP **не форматировать**, смонтировать в `/boot/efi` (рекомендуется)
-  или в `/boot` (если ESP достаточно большая);
-  при установке NixOS с ESP в `/boot/efi` выбирай загрузчик **GRUB**
-  (systemd-boot требует vfat именно в `/boot`);
-* D: 600 ГБ не трогать и в установщике не монтировать — конфиг сам подключит его
-  в `/mnt/d` (см. ниже). Если D: уже описан в
-  `/etc/nixos/hardware-configuration.nix`, установщик его не задублирует.
+**Не форматируй Windows и ESP** — форматируется только раздел под Linux.
+Windows ESP **не форматировать**, смонтировать в `/boot/efi` (рекомендуется)
+или в `/boot` (если ESP достаточно большая). Существующий
+`/etc/nixos/hardware-configuration.nix` установщик копирует как есть.
 
 Какой загрузчик выберет `install.sh`:
 
@@ -78,26 +75,6 @@ NTFS-том (D:), плюс существующий Windows ESP (обычно 10
   установщик предупредит и ограничит число поколений до 2 — но надёжнее
   перемонтировать ESP в `/boot/efi`.
 * **BIOS** → GRUB на диск с `useOSProber = true`.
-
-Windows: выключи «Быстрый запуск» (Fast Startup) и гибернацию, иначе NTFS
-D: останется в «грязном» состоянии и Linux не смонтирует его. Если D: под
-BitLocker — отключи или разблокируй его перед установкой (Linux без ключа том
-не прочитает).
-
-Общий том D: установщик находит сам: берёт самый большой NTFS-раздел
-≥ 150 ГиБ (C: на 100 ГБ не подходит) и генерирует `hosts/nixos/data.nix` с
-монтированием в `/mnt/d` (ntfs3, `uid`/`gid` пользователя eblan, `umask=022`,
-`noatime`, `nofail` — если том грязный, загрузка не встанет). В PCManFM есть
-закладка `D:`. Управление:
-
-```bash
-NO_DATA=1 bash ~/nixos-config/install.sh              # не монтировать D:
-DATA_DEVICE=/dev/nvme0n1p4 DATA_MOUNT=/mnt/d \
-  bash ~/nixos-config/install.sh                      # выбрать раздел вручную
-```
-
-Игры/большие файлы из Steam лучше ставить в библиотеку на `/mnt/d`, а не на
-60-гиговый корень.
 
 ## 3. Установка конфига одной командой
 
@@ -213,7 +190,8 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
    `~/.config/nixos-config/revision`);
 2. скачивает репозиторий в `~/nixos-config`;
 3. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
-4. генерирует `hosts/nixos/data.nix` для общего NTFS-тома (D:), если находит его;
+4. генерирует `hosts/nixos/local.nix`: low-memory профиль при RAM < 3 ГБ и
+   `my.nvidia.enable` по наличию NVIDIA GPU;
 5. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI и dual-boot;
 6. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
 
@@ -221,20 +199,18 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
 успешного `switch`). Если места критически не хватает, он останавливается и
 просит освободить место вручную, а не удаляет скачанный кэш.
 
-Первый билд долгий (NVIDIA, Niri, Noctalia). `switch` применяет конфиг сразу,
-без перезагрузки. В конце установщик спрашивает, что сделать дальше:
-`1` — reboot, `2` — relogin (выйти в экран входа), `3` — ничего не делать.
-В графической сессии, если ничего не выбрать, через **20 секунд** установщик
-сам делает relogin (чтобы оболочка поднялась с чистым окружением, даже если
-после switch успела упасть). Таймаут меняется переменной
-`AUTO_RELOGIN_TIMEOUT` (например `AUTO_RELOGIN_TIMEOUT=40`), `0` отключает
-авто-перезаход. В неинтерактивном запуске (не TTY) он просто завершается и
-ничего не трогает. Reboot нужен, если менял ядро/загрузчик, relogin — если
-менялись переменные сессии или GTK-тема.
+Первый билд долгий (Niri, Noctalia и локальные пакеты). `switch` применяет
+конфиг сразу, без перезагрузки. В конце установщик спрашивает, что сделать
+дальше: `1` — reboot, `2` — relogin (выйти в экран входа), `3` — ничего не
+делать (Enter = ничего). Авто-релогина и авто-перезагрузки нет — текущая
+графическая сессия и терминал остаются живы. В неинтерактивном запуске (не
+TTY) он просто завершается и ничего не трогает. Reboot нужен, если менял
+ядро/загрузчик, relogin — если менялись переменные сессии или GTK-тема.
 
-На слабых машинах и VM с RAM меньше 4 ГиБ установщик сам ограничивает
-параллелизм сборки (`max-jobs = 1`, 1–2 потока), чтобы локальные пакеты
-(Noctalia, dicons) не ушли в OOM.
+На слабых машинах установщик сам ограничивает параллелизм сборки:
+при RAM < 3 ГБ — `max-jobs = 1`, `cores = 1`, плюс временный zram-swap в
+live-окружении (если swap ещё не включён); при RAM < 4 ГБ — 1 job / 2 потока.
+После установки на 2–3 ГБ RAM включается `modules/low-memory.nix`.
 
 ### Обновление без ребута
 
@@ -281,7 +257,6 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 * Рабочий стол с иконками и файлами: содержимое `~/Desktop` рисует `dicons`
   (GTK3 + gtk-layer-shell, слой BOTTOM, прозрачный фон поверх обоев Noctalia,
   без серой заливки). Файловый менеджер — **PCManFM**.
-* Общий с Windows том D: смонтирован в `/mnt/d` (если найден при установке).
 * `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — xfce4-terminal,
   `Mod + E` — проводник PCManFM.
 
@@ -307,7 +282,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 Fullscreen-окна (видео в Firefox, игры) — исключение: Niri отключает
 clip-to-geometry, клиенты убирают заголовок сами. Меняешь стандарт в одном
 файле — подтягивается везде. Иконки — оригинальная тема Windows 98 `Chicago95`
-(`pkgs.chicago95`, пакет `win98-icons`) в `gtk.iconTheme` и dconf: PCManFM,
+(исходники Chicago95 v3.0.1 через `fetchzip`, пакет `win98-icons`) в `gtk.iconTheme` и dconf: PCManFM,
 рабочий стол и GTK-приложения показывают одни и те же иконки Win98 без
 пересборки и пикселизации. Для иконок, которых нет в Chicago95, включён
 фолбэк на Adwaita/hicolor. Курсоры Chicago95, шрифт Monocraft без сглаживания.
@@ -350,7 +325,7 @@ PCManFM»; ПКМ по иконке: «Открыть», «Копировать�
 ярлык в таскбаре). Выделение в PCManFM (список/иконки) и на рабочем столе —
 общий стиль Win98Dark: прозрачный фон и пунктирная белая рамка; у рабочего
 стола та же рамка и для выделения мышью. Иконки — оригинальная тема Windows 98
-**Chicago95** (`pkgs.chicago95`, она же даёт курсоры): папки, «Мой компьютер»,
+**Chicago95** (исходники v3.0.1, она же даёт курсоры): папки, «Мой компьютер»,
 корзина, файлы (включая `.txt`) и GTK-приложения выглядят одинаково в PCManFM
 и на рабочем столе. GVfs для корзины/сети/дисков включён в
 `modules/desktop.nix`.
@@ -403,20 +378,30 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 ### Оптимизация под слабое железо и VM
 
-* **zram swap** (`zramSwap`, zstd, 50% RAM) + `vm.swappiness = 180`,
-  `vm.page-cluster = 0` — сжатый swap в памяти вместо диска;
+* **low-memory профиль** (`modules/low-memory.nix`) включается автоматически
+  при RAM < 3 ГБ (HP 625, 2 ГБ): zram swap 100% RAM (zstd), `earlyoom` вместо
+  `systemd-oomd`, сборка Nix в 1 job / 1 поток, журналы 100/32 МиБ;
+* **zram swap** (`zramSwap`, zstd) + `vm.swappiness = 180`,
+  `vm.page-cluster = 0`, `watermark_boost_factor = 0` — сжатый swap в памяти
+  вместо диска; на обычных машинах 50% RAM, на low-memory — 100%;
+* **live zram-swap в установщике** на RAM < 3 ГБ, чтобы локальные пакеты
+  (Noctalia, dicons) не ушли в OOM до первого `switch`;
+* **NVIDIA автоматически выключается** на машинах без NVIDIA GPU (HP 625 —
+  Radeon HD 4200 на свободном Mesa/radeon), не тянется лишний драйвер;
 * **Niri без анимаций** (`animations { off }`) — мгновенные переключения без
   лишней нагрузки на CPU/GPU;
 * **Noctalia**: выключены анимации, тени, системный монитор (опрос CPU/RAM/
   сети/GPU/диска), визуализатор звука, опрос Lock-клавиш, анимации/блюр
   локскрина, запрос курсов валют и community-шаблонов;
+* **GTK**: отключены анимации и переходы (Win98 + меньше нагрузки);
 * **иконки**: оригинальный Chicago95 без генерации и пересборки темы;
 * **32-битные библиотеки** (`hardware.graphics.enable32Bit`,
   `pipewire.alsa.support32Bit`) включаются только в профиле с `EXTRAS=1`;
-* **Firefox**: ограничено число контент-процессов (4) и реже пишется сессия
-  на диск; **VSCodium**: выключены плавные прокрутка и анимация курсора;
-* урезаны журналы systemd (200 МиБ system / 64 МиБ runtime) и раз в сутки
-  чистится Nix store.
+* **Firefox**: на low-memory 1 контент-процесс, кэш 32 МиБ, реже запись
+  сессии; на обычных машинах 4 процесса; **VSCodium**: выключены плавные
+  прокрутка и анимация курсора;
+* урезаны журналы systemd (200/64 МиБ, на low-memory 100/32 МиБ) и раз в
+  сутки чистится Nix store.
 
 ### Необязательные приложения (extras)
 
@@ -458,26 +443,12 @@ systemctl status zapret
 journalctl -u zapret -f
 ```
 
-### Общий диск D: и dual-boot
+### Dual-boot и диски
 
-Установщик сам создаёт `hosts/nixos/data.nix` для самого большого NTFS-раздела
-≥ 150 ГиБ и монтирует его в `/mnt/d` (`ntfs3`, `nofail`). Требования к Windows:
-
-* «Быстрый запуск» (Fast Startup) и гибернация выключены — иначе NTFS грязный;
-* BitLocker на D: выключен (или том разблокирован);
-* после обновления конфига `data.nix` перегенерируется; ручные правки там не
-  сохранятся.
-
-Если хочешь примонтировать другой раздел или другое имя точки монтирования:
-
-```bash
-DATA_DEVICE=/dev/sdX DATA_MOUNT=/mnt/data bash ~/nixos-config/install.sh
-NO_DATA=1 bash ~/nixos-config/install.sh   # отключить автомонт
-```
-
-Учти: при `EXTRAS=1` Steam ставится в корень (60 ГБ хватит на клиент и
-несколько небольших игр); большие игры добавляй в Steam как отдельную
-библиотеку на `/mnt/d`.
+Автомонта NTFS и `data.nix` больше нет: установщик не трогает и не монтирует
+диски Windows. Если общий раздел всё же нужен, пропиши его вручную в
+`/etc/nixos/hardware-configuration.nix` (например `fileSystems."/mnt/data"` с
+`ntfs3` и `nofail`).
 
 ### Firefox
 

@@ -2,12 +2,16 @@
   config,
   pkgs,
   lib,
+  nixosConfig ? null,
   ...
 }:
 let
   # Единый стандарт окна (цвета, высота заголовка, шрифт). Из него собираются
   # GTK-тема, Firefox, xfce4-terminal и Niri — см. themes/win98-standard.nix.
   std = import ../../themes/win98-standard.nix;
+
+  # Профиль 2-3 ГБ RAM включается установщиком в hosts/nixos/local.nix.
+  lowMemory = nixosConfig != null && nixosConfig.my.lowMemory.enable;
 
   # Подстановка {{токенов}} в CSS-шаблоны.
   renderCss =
@@ -179,6 +183,8 @@ let
   win98StandardCss = ''
     * {
       border-radius: 0px !important;
+      animation: none !important;
+      transition: none !important;
     }
 
     window,
@@ -521,7 +527,7 @@ in
         <property name="misc-show-unsafe-paste-dialog" type="bool" value="false"/>
         <property name="misc-toolbar-default" type="bool" value="false"/>
         <property name="scrolling-bar" type="string" value="TERMINAL_SCROLLBAR_NONE"/>
-        <property name="scrolling-lines" type="uint" value="4000"/>
+        <property name="scrolling-lines" type="uint" value="${toString (if lowMemory then 2000 else 4000)}"/>
         <property name="title-initial" type="string" value="Terminal"/>
         <property name="title-mode" type="string" value="TERMINAL_TITLE_REPLACE"/>
       </channel>
@@ -557,6 +563,8 @@ in
     };
     gtk3.extraConfig = {
       gtk-application-prefer-dark-theme = 1;
+      # Win98: без анимаций — мгновенные меню/переключатели и меньше нагрузки.
+      gtk-enable-animations = 0;
       # Все три кнопки справа: свернуть, квадрат (развернуть), крестик.
       gtk-decoration-layout = ":minimize,maximize,close";
     };
@@ -850,8 +858,11 @@ in
         # Без QUIC/HTTP3: YouTube пойдёт по TCP 443, где zapret обходит DPI.
         "network.http.http3.enable" = false;
         # Слабое железо: меньше процессов контента и реже запись сессии на диск.
-        "dom.ipc.processCount" = 4;
-        "browser.sessionstore.interval" = 60000;
+        # На 2-3 ГБ RAM оставляем один контент-процесс и урезаем кэш.
+        "dom.ipc.processCount" = if lowMemory then 1 else 4;
+        "browser.sessionstore.interval" = if lowMemory then 120000 else 60000;
+        "browser.tabs.unloadOnLowMemory" = true;
+        "browser.cache.memory.capacity" = if lowMemory then 32768 else -1;
       };
     };
   };
@@ -870,12 +881,6 @@ in
   # переключения блокирует активацию home-manager ("would be clobbered").
   xdg.configFile."user-dirs.dirs".force = true;
   xdg.configFile."user-dirs.conf".force = true;
-
-  # Общий с Windows NTFS-том (D:) установщик монтирует в /mnt/d.
-  # Ярлык в PCManFM/GTK-диалогах; если раздела нет — просто нерабочий пункт.
-  xdg.configFile."gtk-3.0/bookmarks".text = ''
-    file:///mnt/d D:
-  '';
 
   # Noctalia и dicons — systemd user services, а не spawn-at-startup:
   # при падении systemd перезапускает их через 2 секунды, а логи пишутся

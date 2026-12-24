@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-22.37"
+INSTALLER_BUILD="2026-12-24.38"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -99,19 +99,19 @@ DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-300}"
 
 MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
 MEM_MB="${MEM_MB:-0}"
+LOW_MEM=0
 BUILD_THROTTLE=""
-if [ "$MEM_MB" -gt 0 ] && [ "$MEM_MB" -lt 4096 ]; then
-  if [ "$MEM_MB" -lt 2048 ]; then
-    NIX_CONF="$NIX_CONF
+if [ "$MEM_MB" -gt 0 ] && [ "$MEM_MB" -lt 3072 ]; then
+  LOW_MEM=1
+  NIX_CONF="$NIX_CONF
 max-jobs = 1
 cores = 1"
-    BUILD_THROTTLE="RAM ${MEM_MB} MiB: building with 1 thread"
-  else
-    NIX_CONF="$NIX_CONF
+  BUILD_THROTTLE="Low RAM ${MEM_MB} MiB: 1 build thread + zram swap"
+elif [ "$MEM_MB" -gt 0 ] && [ "$MEM_MB" -lt 4096 ]; then
+  NIX_CONF="$NIX_CONF
 max-jobs = 1
 cores = 2"
-    BUILD_THROTTLE="RAM ${MEM_MB} MiB: building with 1 job / 2 threads"
-  fi
+  BUILD_THROTTLE="RAM ${MEM_MB} MiB: building with 1 job / 2 threads"
 fi
 
 net_rx() {
@@ -180,6 +180,38 @@ run_step() {
   fi
   rm -f "$log"
   return 0
+}
+
+# На машинах с 2-3 ГБ RAM сборка локальных пакетов (Noctalia, dicons) легко
+# уходит в OOM. В live-окружении установщика обычно нет swap, поэтому создаём
+# сжатый zram-swap на время сборки (после установки его заменит zramSwap из NixOS).
+ensure_live_swap() {
+  [ "$LOW_MEM" -eq 1 ] || return 0
+  local swap_mb zsize zdev
+  swap_mb="$(awk '/^SwapTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
+  swap_mb="${swap_mb:-0}"
+  [ "$swap_mb" -lt 512 ] || return 0
+  if ! command -v zramctl >/dev/null 2>&1 \
+     || ! command -v mkswap >/dev/null 2>&1 \
+     || ! command -v swapon >/dev/null 2>&1; then
+    say WARN "zramctl/mkswap/swapon not found; building without live swap" "SKIP"
+    return 0
+  fi
+  zsize=$((MEM_MB * 2))
+  [ "$zsize" -ge 1024 ] || zsize=1024
+  [ "$zsize" -le 6144 ] || zsize=6144
+  sudo modprobe zram 2>/dev/null || true
+  zdev="$(sudo zramctl --find --size "${zsize}M" --algorithm zstd 2>/dev/null | head -n1 || true)"
+  if [ -z "$zdev" ]; then
+    say WARN "Live zram swap unavailable; build may be slow" "SKIP"
+    return 0
+  fi
+  if sudo mkswap "$zdev" >/dev/null 2>&1 \
+     && sudo swapon -p 100 "$zdev" >/dev/null 2>&1; then
+    say OK "Enabled ${zsize} MiB zram swap for low-RAM build" "SWAP"
+  else
+    say WARN "Could not enable live zram swap" "SKIP"
+  fi
 }
 
 [ "$(id -u)" -ne 0 ] || die "Run as a regular user, not via sudo."
@@ -283,85 +315,32 @@ else
   sudo nixos-generate-config --show-hardware-config > "$HW"
 fi
 
-DATA="$DEST/hosts/nixos/data.nix"
-DATA_DEVICE="${DATA_DEVICE:-}"
-DATA_MOUNT="${DATA_MOUNT:-/mnt/d}"
-NO_DATA="${NO_DATA:-0}"
-DATA_DEV=""
-DATA_UUID=""
-DATA_SIZE=0
-case "$NO_DATA" in
-  1|yes|true|on) DATA_DISABLED=1 ;;
-  *) DATA_DISABLED=0 ;;
-esac
-
-if [ "$DATA_DISABLED" = 1 ]; then
-  say INFO "Shared NTFS automount disabled (NO_DATA)" "SKIP"
-else
-  if [ -n "$DATA_DEVICE" ]; then
-    if [ -b "$DATA_DEVICE" ]; then
-      line="$(lsblk -Pnb -o NAME,FSTYPE,UUID,SIZE "$DATA_DEVICE" 2>/dev/null | head -n1 || true)"
-      unset NAME FSTYPE UUID SIZE
-      if [ -n "$line" ]; then eval "$line"; fi
-      case "${FSTYPE:-}" in
-        ntfs|ntfs3)
-          DATA_DEV="$DATA_DEVICE"
-          DATA_UUID="${UUID:-}"
-          DATA_SIZE="${SIZE:-0}"
-          ;;
-        *)
-          say WARN "DATA_DEVICE=$DATA_DEVICE is not NTFS (${FSTYPE:-?})" "IGNORED"
-          ;;
-      esac
-    else
-      say WARN "DATA_DEVICE=$DATA_DEVICE is not a block device" "IGNORED"
-    fi
-  else
-    while IFS= read -r line; do
-      unset NAME FSTYPE UUID SIZE TYPE
-      eval "$line" 2>/dev/null || continue
-      [ "${TYPE:-}" = "part" ] || continue
-      case "${FSTYPE:-}" in ntfs|ntfs3) ;; *) continue ;; esac
-      size="${SIZE:-0}"
-      if [ "$size" -ge 161061273600 ] && [ "$size" -gt "$DATA_SIZE" ]; then
-        DATA_DEV="${NAME:-}"
-        DATA_UUID="${UUID:-}"
-        DATA_SIZE="$size"
-      fi
-    done < <(lsblk -Pnb -o NAME,FSTYPE,UUID,SIZE,TYPE 2>/dev/null || true)
-  fi
-
-  if [ -n "$DATA_DEV" ] && [ -n "$DATA_UUID" ]; then
-    DATA_GIB=$((DATA_SIZE / 1073741824))
-    if grep -qF "$DATA_UUID" "$HW" 2>/dev/null || grep -qF "\"$DATA_MOUNT\"" "$HW" 2>/dev/null; then
-      say INFO "NTFS $DATA_DEV already defined in hardware-configuration.nix" "SKIP"
-    else
-      DATA_UID="$(id -u eblan 2>/dev/null || id -u)"
-      DATA_GID="$(id -g eblan 2>/dev/null || id -g)"
-      cat > "$DATA" <<EOF
-{ ... }:
+# Профиль конкретной машины: объём RAM (low-memory) и наличие NVIDIA.
+# Установщик определяет это сам, чтобы на старом ноуте без NVIDIA не тянуть
+# проприетарный драйвер, а на 2 ГБ RAM включить zram/earlyoom/сборку в 1 поток.
+LOCAL="$DEST/hosts/nixos/local.nix"
+HAS_NVIDIA=0
+for dev in /sys/bus/pci/devices/*; do
+  [ -r "$dev/vendor" ] || continue
+  [ "$(cat "$dev/vendor" 2>/dev/null)" = "0x10de" ] || continue
+  case "$(cat "$dev/class" 2>/dev/null || true)" in
+    0x03*) HAS_NVIDIA=1; break ;;
+  esac
+done
+if [ "$LOW_MEM" = 1 ]; then LOW_MEM_NIX=true; else LOW_MEM_NIX=false; fi
+if [ "$HAS_NVIDIA" = 1 ]; then NVIDIA_NIX=true; else NVIDIA_NIX=false; fi
+cat > "$LOCAL" <<EOF
+# Generated by install.sh for this machine (RAM/GPU auto-detect).
+{ lib, ... }:
 {
-  fileSystems."$DATA_MOUNT" = {
-    device = "/dev/disk/by-uuid/$DATA_UUID";
-    fsType = "ntfs3";
-    options = [
-      "uid=$DATA_UID"
-      "gid=$DATA_GID"
-      "umask=022"
-      "noatime"
-      "nofail"
-      "x-systemd.device-timeout=15s"
-    ];
-  };
+  my.lowMemory.enable = $LOW_MEM_NIX;
+  my.nvidia.enable = lib.mkDefault $NVIDIA_NIX;
 }
 EOF
-      say OK "Shared NTFS $DATA_DEV (${DATA_GIB} GiB) -> $DATA_MOUNT" "MOUNTED"
-    fi
-  elif [ -n "$DATA_DEV" ]; then
-    say WARN "NTFS $DATA_DEV has no UUID - skipping" "SKIP"
-  else
-    say INFO "No shared NTFS partition >= 150 GiB found" "SKIP"
-  fi
+if [ "$LOW_MEM" = 1 ]; then
+  say OK "Machine profile: ${MEM_MB} MiB RAM (low-memory), NVIDIA=${NVIDIA_NIX}" "CONFIGURED"
+else
+  say INFO "Machine profile: ${MEM_MB:-?} MiB RAM, NVIDIA=${NVIDIA_NIX}" "CONFIGURED"
 fi
 
 BOOT="$DEST/hosts/nixos/boot.nix"
@@ -439,6 +418,7 @@ fi
 
 say INFO "Requesting privileges" "SUDO"
 sudo -v
+ensure_live_swap
 
 if command -v home-manager >/dev/null 2>&1; then
   say INFO "Deleting home-manager generations older than 7 days" "GC"

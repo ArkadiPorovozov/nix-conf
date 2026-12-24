@@ -8,8 +8,9 @@
   imports = [
     ./hardware-configuration.nix
     ./boot.nix
-    ./data.nix
+    ./local.nix
     ../../modules/profile.nix
+    ../../modules/low-memory.nix
     ../../modules/nvidia.nix
     ../../modules/desktop.nix
     ../../modules/noctalia.nix
@@ -79,18 +80,19 @@
   # Ограничиваем журнал: на 20 ГБ systemd не должен съедать гигабайты.
   # В 26.11 extraConfig удалён, настройки идут через settings.Journal.
   services.journald.settings.Journal = {
-    SystemMaxUse = "200M";
-    RuntimeMaxUse = "64M";
+    SystemMaxUse = lib.mkDefault "200M";
+    RuntimeMaxUse = lib.mkDefault "64M";
   };
 
   # --- слабое железо / VM ---------------------------------------------------
   # zram: сжатый swap в RAM (zstd). На слабой машине с 2-4 ГБ RAM и в VM с
   # малым объёмом памяти спасает от OOM и тормозов диска; на мощных машинах
   # почти незаметен (zstd — хороший баланс степени сжатия и скорости).
+  # На 2-3 ГБ RAM modules/low-memory.nix поднимает memoryPercent до 100.
   zramSwap = {
     enable = true;
     algorithm = "zstd";
-    memoryPercent = 50;
+    memoryPercent = lib.mkDefault 50;
     priority = 100;
   };
 

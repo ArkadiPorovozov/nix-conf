@@ -184,9 +184,6 @@ fi
 
 if have df; then
   row "Disk /:" "$(disk_used /)"
-  if mountpoint -q /mnt/d 2>/dev/null; then
-    row "Disk /mnt/d:" "$(disk_used /mnt/d)"
-  fi
 fi
 
 sect "Session"

@@ -69,7 +69,8 @@
         };
     in
     {
-      # обычная машина с NVIDIA
+      # обычная машина (NVIDIA/AMD/Intel; профиль железа генерирует install.sh
+      # в hosts/nixos/local.nix: RAM и наличие NVIDIA)
       nixosConfigurations.nixos = mkSystem { };
 
       # обычная машина + необязательные приложения
