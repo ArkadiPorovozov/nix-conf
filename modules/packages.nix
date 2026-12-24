@@ -41,15 +41,8 @@ let
     !(builtins.any (s: s == n || s == pn) skippedPkgs);
 in
 {
-  # Единый Win98-патч foot: тонкий красный крестик close и центрированный
-  # заголовок в CSD. Патчим пакет глобально, чтобы и системный foot, и
-  # home-manager использовали одну и ту же сборку.
   nixpkgs.overlays = [
     (final: prev: {
-      foot = prev.foot.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ../home/eblan/foot-win98.patch ];
-      });
-
       # Spotify: убираем белую CEF-полосу заголовка через LD_PRELOAD.
       # postFixup spicetify-обёртки выполняется после её fixupPhase (там есть
       # runHook postFixup), поэтому preload попадает в финальный wrapper.
@@ -66,7 +59,7 @@ in
     git
     curl
     wget
-    foot
+    xfce4-terminal
     btop
     fastfetch
     wl-clipboard

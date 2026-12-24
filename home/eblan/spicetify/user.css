@@ -39,7 +39,7 @@
   background-image: none !important;
 }
 
-/* Как foot: верхняя полоса #242424, без пунктирной границы. */
+/* Win98: верхняя полоса #242424, без пунктирной границы. */
 .Root__globalNav,
 .main-topBar-container {
   border: none !important;
@@ -140,7 +140,7 @@ body,
 }
 
 /* Токены новых версий Spotify (Encore): убираем синие/зелёные акценты
-   и скругления, оставляем палитру Win98Dark как у foot. */
+   и скругления, оставляем палитру Win98Dark. */
 :root,
 .Root {
   --background-base: #101010 !important;

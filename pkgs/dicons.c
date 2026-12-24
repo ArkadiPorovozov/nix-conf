@@ -24,7 +24,7 @@
 #include <string.h>
 
 #ifndef TERMINAL_BIN
-#define TERMINAL_BIN "foot"
+#define TERMINAL_BIN "xfce4-terminal"
 #endif
 #ifndef FILE_MANAGER_BIN
 #define FILE_MANAGER_BIN "pcmanfm"
@@ -2400,7 +2400,23 @@ static void paste_cb(GtkWidget *item, gpointer data)
 static void terminal_here_cb(GtkWidget *item, gpointer data)
 {
     (void) item;
-    spawn_in_desktop(TERMINAL_BIN, FALSE, GTK_WIDGET(data));
+    GtkWidget *parent = GTK_WIDGET(data);
+    const gchar *dir = desktop_dir();
+    gchar *wd = g_strdup_printf("--working-directory=%s", dir);
+    gchar *argv[] = {
+        (gchar *) TERMINAL_BIN,
+        (gchar *) "--disable-server",
+        wd,
+        NULL
+    };
+    GError *err = NULL;
+    if (!g_spawn_async(dir, argv, NULL, G_SPAWN_SEARCH_PATH,
+            NULL, NULL, NULL, &err)) {
+        show_error(parent, "Failed to launch application", err ? err->message : NULL);
+        if (err)
+            g_error_free(err);
+    }
+    g_free(wd);
 }
 
 static void open_fm_cb(GtkWidget *item, gpointer data)

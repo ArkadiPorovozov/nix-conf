@@ -1,4 +1,4 @@
-{ lib, stdenv, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell, foot, pcmanfm }:
+{ lib, stdenv, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell, xfce4-terminal, pcmanfm }:
 
 # Рабочий стол с иконками из ~/Desktop: GTK3 + gtk-layer-shell, слой BOTTOM
 # с прозрачным фоном поверх обоев Noctalia. Исходник — форк Geronymos/desktop-icons
@@ -29,7 +29,7 @@ stdenv.mkDerivation {
     mkdir -p build
     cp $src build/dicons.c
     $CC $CFLAGS \
-      -DTERMINAL_BIN='"${foot}/bin/foot"' \
+      -DTERMINAL_BIN='"${xfce4-terminal}/bin/xfce4-terminal"' \
       -DFILE_MANAGER_BIN='"${pcmanfm}/bin/pcmanfm"' \
       $(pkg-config --cflags gtk+-3.0 gtk-layer-shell-0 gio-2.0 gio-unix-2.0) \
       -o build/dicons build/dicons.c \

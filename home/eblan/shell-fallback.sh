@@ -13,10 +13,10 @@ esac
 [ -n "${WAYLAND_DISPLAY:-}" ] || exit 0
 [ -n "${NIRI_SOCKET:-}" ] || exit 0
 
-# One recovery terminal at a time: foot keeps win98-recovery in its argv.
+# One recovery terminal at a time: xfce4-terminal keeps win98-recovery in its argv.
 if pgrep -f 'win98-recovery' >/dev/null 2>&1; then
   exit 0
 fi
 
 export WIN98_RECOVERY=1
-exec foot --app-id=win98-recovery --title="Win98 recovery"
+exec xfce4-terminal --disable-server --role=win98-recovery --title="Win98 recovery"

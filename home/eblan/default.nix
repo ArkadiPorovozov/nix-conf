@@ -6,7 +6,7 @@
 }:
 let
   # Единый стандарт окна (цвета, высота заголовка, шрифт). Из него собираются
-  # GTK-тема, Firefox, foot и Niri — см. themes/win98-standard.nix.
+  # GTK-тема, Firefox, xfce4-terminal и Niri — см. themes/win98-standard.nix.
   std = import ../../themes/win98-standard.nix;
 
   # Подстановка {{токенов}} в CSS-шаблоны.
@@ -15,13 +15,6 @@ let
     lib.replaceStrings (
       map (k: "{{${k}}}") (builtins.attrNames std.tokens)
     ) (map (k: toString std.tokens.${k}) (builtins.attrNames std.tokens)) text;
-
-  # Цвет для foot: без '#' и с альфой ff (AARRGGBB).
-  footHex = color: lib.removePrefix "#" color;
-  footColor = color: "ff" + footHex color;
-
-  # foot с Win98-патчем подключается оверлеем в modules/packages.nix:
-  # центрированный заголовок (не жирный) и буквальная строчная x close в CSD.
 
   # Тёмная Win98-тема: CSS-шаблоны из ./themes/win98-dark собираются
   # со значениями стандарта и кладутся в share/themes/Win98Dark.
@@ -146,13 +139,13 @@ let
     exec ${pkgs.bash}/bin/bash ${./win98-info.sh} "$@"
   '';
 
-  # Recovery terminal: ExecStopPost of noctalia.service opens foot in the
-  # running Niri session when the desktop shell crashes (not on clean
+  # Recovery terminal: ExecStopPost of noctalia.service opens xfce4-terminal
+  # in the running Niri session when the desktop shell crashes (not on clean
   # stop/restart by the installer or logout).
   shellFallback = pkgs.writeShellScriptBin "win98-shell-fallback" ''
     export PATH="${
       lib.makeBinPath (with pkgs; [
-        foot
+        xfce4-terminal
         procps
         coreutils
       ])
@@ -264,7 +257,7 @@ let
       background-color: ${std.colors.bg};
     }
 
-    /* Как в foot: буквальный строчный x, не жирный, заливка только при наведении. */
+    /* Win98: буквальный строчный x, не жирный, заливка только при наведении. */
     headerbar button.titlebutton.close,
     .titlebar button.titlebutton.close,
     windowcontrols button.close,
@@ -323,7 +316,7 @@ let
   # VSCodium: Linux-workbench в CSS жёстко ставит system-ui первым шрифтом,
   # поэтому один editor.fontFamily не спасает UI. Дописываем свой CSS в
   # собранный workbench: весь интерфейс на Monocraft + заголовок/кнопки в
-  # стиле foot (серый, заголовок не жирный, close — буквальный строчный x).
+  # стиле Win98 (серый, заголовок не жирный, close — буквальный строчный x).
   # Кнопки из DOM рисуются при window.controlsStyle = "custom" (см. settings).
   vscodiumWin98 = pkgs.vscodium.overrideAttrs (old: {
     postInstall = (old.postInstall or "") + ''
@@ -331,7 +324,7 @@ let
         [ -f "$css" ] || continue
         cat >> "$css" <<'VSC_WIN98_CSS'
 
-/* Win98/foot: весь UI на Monocraft, заголовок и кнопки как у foot. */
+/* Win98: весь UI на Monocraft, заголовок и кнопки по единому стандарту. */
 .monaco-workbench,
 .monaco-workbench.linux,
 .monaco-workbench.windows {
@@ -433,7 +426,8 @@ in
     desktopIcons
     brightnessctl
     playerctl
-    # Файловый менеджер в стиле Проводника 98 и просмотрщики для рабочего стола.
+    # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
+    xfce4-terminal
     pcmanfm
     mousepad
     imv
@@ -442,7 +436,7 @@ in
   home.sessionVariables = {
     EDITOR = "nano";
     BROWSER = "firefox";
-    TERMINAL = "foot";
+    TERMINAL = "xfce4-terminal";
   };
 
   # --- git ------------------------------------------------------------------
@@ -495,164 +489,43 @@ in
 
   programs.starship.enable = true;
 
-  # --- терминал: foot -------------------------------------------------------
-  # Лёгкий Wayland-нативный терминал без GPU/OpenGL: идеально для VM и
-  # слабого железа (kitty тянул Python + OpenGL). Настраивается целиком здесь.
-  programs.foot = {
-    enable = true;
-    settings = {
-      main = {
-        font = "${std.font}:size=${toString std.fontSize}";
-        dpi-aware = "no";
-        pad = "10x10";
-        initial-color-theme = "dark";
-        # Выделение сразу копирует в системный буфер (как в Windows).
-        selection-target = "clipboard";
-        resize-delay-ms = "50";
-        # Один поток рендера: меньше памяти и нагрузки на слабом CPU.
-        workers = "1";
-        # Жирный текст берёт яркие цвета из палитры — контрастнее на тёмном фоне.
-        bold-text-in-bright = "palette-based";
-      };
-
-      scrollback = {
-        lines = "4000";
-        multiplier = "3.0";
-      };
-
-      cursor = {
-        style = "block";
-        blink = "no";
-        unfocused-style = "hollow";
-      };
-
-      mouse = {
-        hide-when-typing = "yes";
-        alternate-scroll-mode = "yes";
-      };
-
-      bell = {
-        system = "no";
-        urgent = "yes";
-        notify = "no";
-        visual = "no";
-      };
-
-      security = {
-        # OSC52 — копирование в буфер даже изнутри SSH/OpenCode.
-        osc52 = "enabled";
-      };
-
-      # Тёмная палитра Win98/DOS: фон как у окон (#101010), но ANSI-цвета
-      # живые — иначе промпт, ls, git и ошибки выглядят серо-белой кашей.
-      colors-dark = {
-        alpha = "1.0";
-        background = "101010";
-        foreground = "f0f0f0";
-        cursor = "101010 ffffff";
-        selection-foreground = "101010";
-        selection-background = "ffd75f";
-        regular0 = "2a2a2a";
-        regular1 = "d64545";
-        regular2 = "4fae5a";
-        regular3 = "d6a52e";
-        regular4 = "4f8fd6";
-        regular5 = "b06ad6";
-        regular6 = "3fb0b0";
-        regular7 = "c8c8c8";
-        bright0 = "6e6e6e";
-        bright1 = "ff6b6b";
-        bright2 = "7ee787";
-        bright3 = "ffd75f";
-        bright4 = "7ab8ff";
-        bright5 = "e39ff6";
-        bright6 = "6be5e5";
-        bright7 = "ffffff";
-        scrollback-indicator = "101010 ffd75f";
-        search-box-no-match = "ffffff aa0000";
-        search-box-match = "101010 ffd75f";
-        urls = "ffd75f";
-        flash = "242424";
-        flash-alpha = "0.5";
-      };
-
-      # Классическая светлая палитра Win98 — переключается Ctrl+Shift+T.
-      colors-light = {
-        alpha = "1.0";
-        background = "ffffff";
-        foreground = "000000";
-        cursor = "ffffff 000000";
-        selection-foreground = "ffffff";
-        selection-background = "000080";
-        regular0 = "000000";
-        regular1 = "800000";
-        regular2 = "008000";
-        regular3 = "808000";
-        regular4 = "000080";
-        regular5 = "800080";
-        regular6 = "008080";
-        regular7 = "c0c0c0";
-        bright0 = "808080";
-        bright1 = "ff0000";
-        bright2 = "00ff00";
-        bright3 = "ffff00";
-        bright4 = "0000ff";
-        bright5 = "ff00ff";
-        bright6 = "00ffff";
-        bright7 = "ffffff";
-        scrollback-indicator = "ffffff 000080";
-        search-box-no-match = "ffffff aa0000";
-        search-box-match = "000000 ffff00";
-        urls = "000080";
-        flash = "c0c0c0";
-        flash-alpha = "0.5";
-      };
-
-      # Рамка/заголовок по единому стандарту окна (themes/win98-standard.nix):
-      # 26 px, тёмно-серый, квадратный; тонкая строчная x у close и
-      # квадрат maximize. Текст заголовка рисуется по центру, не жирный.
-      # Внешнюю рамку 1px #3a3a3a рисует Niri для всех окон одинаково,
-      # поэтому у foot собственная рамка отключена (не двоится).
-      csd = {
-        preferred = "client";
-        size = std.tokens.titlebarHeight;
-        font = std.font;
-        color = footColor std.colors.bg3;
-        button-width = std.tokens.titleButtonOuter;
-        button-color = footColor std.colors.fg;
-        button-minimize-color = footColor std.colors.bg2;
-        button-maximize-color = footColor std.colors.bg2;
-        button-close-color = footColor std.colors.close;
-        border-width = "0";
-        border-color = footColor std.colors.blight;
-        hide-when-maximized = "no";
-        double-click-to-maximize = "yes";
-      };
-
-      key-bindings = {
-        clipboard-copy = "Control+Shift+c XF86Copy";
-        clipboard-paste = "Control+Shift+v XF86Paste";
-        primary-paste = "Shift+Insert";
-        search-start = "Control+Shift+r";
-        font-increase = "Control+plus Control+equal Control+KP_Add";
-        font-decrease = "Control+minus Control+KP_Subtract";
-        font-reset = "Control+0 Control+KP_0";
-        spawn-terminal = "Control+Shift+n";
-        fullscreen = "F11";
-        color-theme-toggle = "Control+Shift+t";
-        quit = "Control+Shift+q";
-        show-urls-launch = "Control+Shift+o";
-      };
-
-      mouse-bindings = {
-        selection-override-modifiers = "Shift";
-        primary-paste = "BTN_MIDDLE";
-        scrollback-up-mouse = "BTN_WHEEL_BACK";
-        scrollback-down-mouse = "BTN_WHEEL_FORWARD";
-        font-increase = "Control+BTN_WHEEL_BACK";
-        font-decrease = "Control+BTN_WHEEL_FORWARD";
-      };
-    };
+  # --- терминал: xfce4-terminal ---------------------------------------------
+  # Настройки xfce4-terminal 1.2+ хранятся в Xfconf (канал xfce4-terminal).
+  # Файл читается до запуска xfconfd, поэтому параметры применяются сразу.
+  xdg.configFile."xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml" = {
+    force = true;
+    text = ''
+      <?xml version="1.0" encoding="UTF-8"?>
+      <channel name="xfce4-terminal" version="1.0">
+        <!-- Имена свойств — это GObject-свойства TerminalPreferences. -->
+        <property name="background-mode" type="string" value="TERMINAL_BACKGROUND_SOLID"/>
+        <property name="color-use-theme" type="bool" value="false"/>
+        <property name="color-foreground" type="string" value="#f0f0f0"/>
+        <property name="color-background" type="string" value="#101010"/>
+        <property name="color-cursor-foreground" type="string" value="#101010"/>
+        <property name="color-cursor" type="string" value="#ffffff"/>
+        <property name="color-cursor-use-default" type="bool" value="false"/>
+        <property name="color-selection" type="string" value="#101010"/>
+        <property name="color-selection-background" type="string" value="#ffd75f"/>
+        <property name="color-selection-use-default" type="bool" value="false"/>
+        <property name="color-bold-is-bright" type="bool" value="true"/>
+        <property name="color-palette" type="string" value="#2a2a2a;#d64545;#4fae5a;#d6a52e;#4f8fd6;#b06ad6;#3fb0b0;#c8c8c8;#6e6e6e;#ff6b6b;#7ee787;#ffd75f;#7ab8ff;#e39ff6;#6be5e5;#ffffff"/>
+        <property name="font-name" type="string" value="${std.font} ${toString std.fontSize}"/>
+        <property name="font-use-system" type="bool" value="false"/>
+        <property name="misc-always-show-tabs" type="bool" value="false"/>
+        <property name="misc-confirm-close" type="bool" value="false"/>
+        <property name="misc-copy-on-select" type="bool" value="true"/>
+        <property name="misc-cursor-blinks" type="bool" value="false"/>
+        <property name="misc-cursor-shape" type="string" value="TERMINAL_CURSOR_SHAPE_BLOCK"/>
+        <property name="misc-menubar-default" type="bool" value="false"/>
+        <property name="misc-show-unsafe-paste-dialog" type="bool" value="false"/>
+        <property name="misc-toolbar-default" type="bool" value="false"/>
+        <property name="scrolling-bar" type="string" value="TERMINAL_SCROLLBAR_NONE"/>
+        <property name="scrolling-lines" type="uint" value="4000"/>
+        <property name="title-initial" type="string" value="Terminal"/>
+        <property name="title-mode" type="string" value="TERMINAL_TITLE_REPLACE"/>
+      </channel>
+    '';
   };
 
   # --- внешний вид ----------------------------------------------------------
@@ -831,7 +704,7 @@ in
     # Кнопки окон: только иконки, название всплывает при наводке.
     # Закреплённые ярлыки — в нижнем таскбаре (Win98), отдельный док не нужен.
     [widget.taskbar]
-    pinned = ["pcmanfm", "firefox", "codium", "foot", "spotify"]
+    pinned = ["pcmanfm", "firefox", "codium", "xfce4-terminal", "spotify"]
     show_window_title = false
     item_spacing = 14
     # 1.0 — без дробного масштабирования: иконки не мылятся, тема уже
@@ -1017,7 +890,7 @@ in
     };
     Service = {
       ExecStart = "${pkgs.noctalia}/bin/noctalia";
-      # If Noctalia crashes, open a recovery foot terminal in the Niri
+      # If Noctalia crashes, open a recovery xfce4-terminal in the Niri
       # session (the script ignores clean stops/restarts).
       ExecStopPost = "${shellFallback}/bin/win98-shell-fallback";
       Restart = "on-failure";

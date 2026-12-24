@@ -19,7 +19,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, foot, bash, starship, gtk, PCManFM, dicons (рабочий стол) |
+| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол) |
 | `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons — systemd user services) |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
@@ -282,7 +282,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
   (GTK3 + gtk-layer-shell, слой BOTTOM, прозрачный фон поверх обоев Noctalia,
   без серой заливки). Файловый менеджер — **PCManFM**.
 * Общий с Windows том D: смонтирован в `/mnt/d` (если найден при установке).
-* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — foot,
+* `Mod` — это **Win/Super** (задан явно в `niri.nix`), `Mod + Return` — xfce4-terminal,
   `Mod + E` — проводник PCManFM.
 
 Тема: Win98 на тёмно-сером (`themes/win98-dark`) — окна почти чёрные, без
@@ -296,8 +296,8 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 (свернуть, квадрат «развернуть», close — простая тонкая строчная `x`,
 буквальный символ Monocraft, а не жирная иконка) и шрифт Monocraft 12. Из него
 собираются GTK3/GTK4 и libadwaita (`win98StandardCss`), Firefox
-`userChrome.css`, foot (CSD 26 px, патч: центрированный заголовок и close,
-который рисует глиф `x` шрифтом Monocraft), Niri (квадратные окна/попапы,
+`userChrome.css`, xfce4-terminal (CSD 26 px: центрированный заголовок и close
+с тонким `x`), Niri (квадратные окна/попапы,
 `tiled-state`, тонкая рамка 1px `#3a3a3a` вокруг всех окон и индикаторы
 вкладок в палитре стандарта); VSCodium (custom title bar, centered title,
 весь UI принудительно на Monocraft патчем workbench CSS, DOM-кнопки с
@@ -317,16 +317,16 @@ clip-to-geometry, клиенты убирают заголовок сами. М�
 Панель Noctalia снизу, толщиной 48 px,
 радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — только по `Mod + D`
 (центр управления — `Mod + S`). В нижнем таскбаре закреплены ярлыки
-(`pcmanfm`, Firefox, VSCodium, foot, Spotify): порядок меняется
+(`pcmanfm`, Firefox, VSCodium, xfce4-terminal, Spotify): порядок меняется
 перетаскиванием и сохраняется. Отдельного дока слева нет.
 
-Терминал — **foot** (Wayland-нативный, без OpenGL/GPU, один поток рендера):
-лёгкий на VM, запускается по `Mod + Return` и с иконки в таскбаре. Оформлен
-под Win98Dark: Monocraft, квадратная рамка/заголовок, тёмный фон `#101010`,
-живая ANSI-палитра (красный/зелёный/янтарный/синий/пурпурный/бирюзовый и
-яркие варианты, жирный текст подсвечивается яркими цветами), непрозрачный
-фон. `Ctrl+Shift+T` переключает тёмную и классическую светлую палитру Win98.
-Настройки — в `home/eblan/default.nix` (`programs.foot.settings`).
+Терминал — **xfce4-terminal** (GTK3/VTE, запускается по `Mod + Return` и с
+иконки в таскбаре). Оформлен под Win98Dark: Monocraft, квадратная
+рамка/заголовок, тёмный фон `#101010`, живая ANSI-палитра
+(красный/зелёный/янтарный/синий/пурпурный/бирюзовый и яркие варианты,
+жирный текст подсвечивается яркими цветами), непрозрачный фон, меню и
+панель инструментов скрыты. Настройки — в `home/eblan/default.nix`
+(канал Xfconf `xfce4-terminal`, файл `~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-terminal.xml`).
 
 Рабочий стол с иконками и файлами — **dicons** (`pkgs/dicons.nix`,
 исходник `pkgs/dicons.c` — форк [Geronymos/desktop-icons](https://github.com/Geronymos/desktop-icons)):
@@ -360,7 +360,7 @@ Noctalia и `dicons` запускаются как **systemd user services**
 Если графическая оболочка упадёт, systemd перезапустит её через 2 секунды.
 Если Noctalia упала/не стартовала (не при штатном stop/restart), её
 `ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
-открывается терминал foot `Win98 recovery` с последними строками
+открывается терминал xfce4-terminal `Win98 recovery` с последними строками
 `journalctl --user -u noctalia` — можно починить и пересобрать без ребута.
 Терминал открывается только один за раз и не открывается при обычном
 перезапуске установщиком или выходе из сессии. Посмотреть статус и причину
@@ -390,7 +390,7 @@ CEF-полоса заголовка `Spotify Premium` (её рисует сам 
 `Mod+Shift+колесо` — ширина окна ±5%.
 
 Предустановлено: VSCodium, Spotify со Spicetify, Throne (TUN через
-`programs.throne`), OpenCode (AI-агент в терминале), foot, PCManFM, mousepad, imv,
+`programs.throne`), OpenCode (AI-агент в терминале), xfce4-terminal, PCManFM, mousepad, imv,
 nodejs/npm, lua 5.4, JDK, python3.
 
 Тема VSCodium теперь своя: `Win98 X` — это палитра расширения Xscriptor `X`,
@@ -530,14 +530,14 @@ rm ~/.local/state/noctalia/settings.toml
 `Mod` не залипает. Вкладки внутри приложений (Firefox/VSCodium) колесом не
 листаются: у Niri нет действия «нажать клавишу в приложении».
 
-Внутри терминала foot:
+Внутри терминала xfce4-terminal:
 
 | Клавиши | Действие |
 |---|---|
 | `Ctrl + Shift + C` / `Ctrl + Shift + V` | копировать / вставить |
-| `Ctrl + Shift + T` | тёмная ↔ светлая палитра Win98 |
-| `Ctrl + Shift + R` | поиск по истории |
-| `Ctrl + Shift + O` | открыть URL под курсором |
+| `Ctrl + Shift + T` | новая вкладка |
+| `Ctrl + Shift + W` | закрыть вкладку |
+| `Ctrl + Shift + F` | поиск по истории |
 | `Ctrl + Shift + N` | новое окно терминала |
 | `Ctrl + Shift + Q` | закрыть окно терминала |
 | `F11` | fullscreen |

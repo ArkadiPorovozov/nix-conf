@@ -36,7 +36,7 @@ in
         center-focused-column "on-overflow"
         default-column-width { proportion 0.65; }
 
-        // Win98/foot: без focus-ring (синей обводки), но с тонкой сплошной
+        // Win98: без focus-ring (синей обводки), но с тонкой сплошной
         // рамкой 1px #3a3a3a вокруг каждого окна (и активного, и нет).
         // В fullscreen niri сам скрывает рамку.
         focus-ring {
@@ -115,7 +115,7 @@ in
     binds {
         Mod+Shift+Slash { show-hotkey-overlay; }
 
-        Mod+Return { spawn "foot"; }
+        Mod+Return { spawn "xfce4-terminal"; }
         // Проводник, как Win+E в Windows.
         Mod+E { spawn "pcmanfm"; }
         Mod+Q repeat=false { close-window; }
