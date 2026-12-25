@@ -4,14 +4,13 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.39"
+INSTALLER_BUILD="2026-12-25.40"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
 SRC_TEMP=0
 
 cleanup_src() {
-  clear_line_hard
   if [ "$SRC_TEMP" -eq 1 ] && [ -n "${SRC:-}" ]; then
     rm -rf "$SRC"
   fi
@@ -60,36 +59,24 @@ fmt_line() {
     *)     color='\033[1;36m' ;;
   esac
   if [ -n "$res" ]; then
-    printf "${color}[%-5s]\033[0m %s \033[2m:: %s\033[0m" "$type" "$msg" "$res"
+    printf "${color}[%-5s]\033[0m %s \033[2m:: %s\033[0m\n" "$type" "$msg" "$res"
   else
-    printf "${color}[%-5s]\033[0m %s" "$type" "$msg"
+    printf "${color}[%-5s]\033[0m %s\n" "$type" "$msg"
   fi
 }
 
-STATUS_ACTIVE=0
-
-clear_line_hard() {
-  if [ -t 1 ]; then printf '\r\033[2K'; fi
-  STATUS_ACTIVE=0
+# Все строки печатаются только целиком с переводом строки: без \r и
+# очистки строки на месте. Иначе при изменении размера терминала
+# перерисовка/перенос строк сдвигает и ломает все сообщения установщика.
+say() {
+  fmt_line "$@"
 }
 
 status() {
-  if [ -t 1 ]; then
-    printf '\r\033[2K'
-    fmt_line "$@"
-    STATUS_ACTIVE=1
-  else
-    fmt_line "$@"
-    printf '\n'
-  fi
+  fmt_line "$@"
 }
 
-say() {
-  clear_line_hard
-  fmt_line "$@"
-  printf '\n'
-}
-die() { clear_line_hard; printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
+die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
 
 NIX_CONF="experimental-features = nix-command flakes
 connect-timeout = 30
@@ -125,9 +112,11 @@ expected_mb() {
     | awk -F'[() ]+' '{ s += $4 } END { printf "%.0f", s + 0 }' 2>/dev/null || printf '0'
 }
 
+LAST_PROGRESS_KEY=""
+
 print_progress() {
   local label="$1" log="$2" rx0="$3" start="$4"
-  local el last rx_now done_mb total_mb progress
+  local el last rx_now done_mb total_mb progress key
   el=$((SECONDS - start))
   last="$(tr '\r' '\n' <"$log" 2>/dev/null \
     | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
@@ -142,6 +131,14 @@ print_progress() {
   elif [ "$done_mb" -gt 0 ]; then
     progress=" · $done_mb MB"
   fi
+  # Не спамим одинаковым прогрессом каждые 5 секунд: печатаем при
+  # изменении состояния или раз в 30 секунд. Каждая строка — обычная
+  # новая строка (без \r), поэтому resize терминала её не ломает.
+  key="$label|$last|$done_mb|$total_mb|$((el / 30))"
+  if [ "$key" = "$LAST_PROGRESS_KEY" ]; then
+    return 0
+  fi
+  LAST_PROGRESS_KEY="$key"
   status INFO "$label ($((el / 60))m $((el % 60))s$progress)" "${last:-WORKING}"
 }
 
@@ -154,6 +151,7 @@ run_step() {
   log="$(mktemp)"
   LAST_STEP_LOG="$log"
   donef="$log.done"
+  LAST_PROGRESS_KEY=""
   ( "$@" >"$log" 2>&1; printf '%s\n' "$?" >"$donef" ) &
   pid=$!
   start="$SECONDS"
@@ -168,7 +166,6 @@ run_step() {
     fi
   done
   wait "$pid" 2>/dev/null || true
-  clear_line_hard
   rc="$(cat "$donef" 2>/dev/null || echo 1)"
   rm -f "$donef"
   if [ "${rc:-1}" -ne 0 ]; then
@@ -520,6 +517,7 @@ rebuild_system() {
   : >"$REBUILD_LOG"
   rx0="$(net_rx)"
   start="$SECONDS"
+  LAST_PROGRESS_KEY=""
   (
     last_size=0
     last_rx="$rx0"
@@ -541,7 +539,6 @@ rebuild_system() {
           | grep -E '(downloading|copying path|fetching|unpacking)' \
           | tail -n 1 | cut -c1-80 || true)"
         if [ -n "$lastline" ]; then
-          clear_line_hard
           say ALERT "No download progress for ${DOWNLOAD_TIMEOUT}s: $lastline" "TIMEOUT"
           sudo -n pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
           pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
@@ -555,14 +552,14 @@ rebuild_system() {
     nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 \
     | while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
-        clear_line_hard
-        printf '%s\n' "$line"
+        # В выводе сборки тоже бывают CR (прогресс-бары): на экран — без
+        # них, обычными строками, чтобы resize терминала не ломал вывод.
+        printf '%s\n' "${line//$'\r'/}"
         printf '%s\n' "$line" >>"$REBUILD_LOG"
       done
   rc="${PIPESTATUS[0]}"
   kill "$watcher" 2>/dev/null || true
   wait "$watcher" 2>/dev/null || true
-  clear_line_hard
   return "$rc"
 }
 
