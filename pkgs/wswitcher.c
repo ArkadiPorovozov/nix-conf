@@ -606,12 +606,24 @@ static void refresh_popup(Switcher *s)
         if (mgeo.width > 0 && mgeo.height > 0)
             geo = mgeo;
     }
-    /* Margins are relative to this layer surface's monitor. */
-    int margin_top = MAX(0, (geo.height - h) / 2);
+    /* Margins are relative to this layer surface's monitor. The window is
+     * anchored to all four edges, so the compositor itself sizes it to the
+     * area between the margins. Margins add up to the exact panel w x h:
+     * right-aligned 10 px from the edge and centered vertically. */
+    int right_margin = EDGE_MARGIN_RIGHT;
+    int left_margin = MAX(0, geo.width - w - right_margin);
+    int top_margin = MAX(0, (geo.height - h) / 2);
+    int bottom_margin = MAX(0, geo.height - h - top_margin);
 
     if (s->window) {
         gtk_layer_set_margin(GTK_WINDOW(s->window),
-            GTK_LAYER_SHELL_EDGE_TOP, margin_top);
+            GTK_LAYER_SHELL_EDGE_LEFT, left_margin);
+        gtk_layer_set_margin(GTK_WINDOW(s->window),
+            GTK_LAYER_SHELL_EDGE_RIGHT, right_margin);
+        gtk_layer_set_margin(GTK_WINDOW(s->window),
+            GTK_LAYER_SHELL_EDGE_TOP, top_margin);
+        gtk_layer_set_margin(GTK_WINDOW(s->window),
+            GTK_LAYER_SHELL_EDGE_BOTTOM, bottom_margin);
         gtk_window_resize(GTK_WINDOW(s->window), w, h);
     }
     if (s->canvas) {
@@ -1193,10 +1205,10 @@ static Switcher *switcher_new(void)
     gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_TOP);
     gtk_layer_set_keyboard_mode(GTK_WINDOW(window),
         GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-    gtk_layer_set_anchor(GTK_WINDOW(window),
-        GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
-    gtk_layer_set_anchor(GTK_WINDOW(window),
-        GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+    /* All edges anchored: margins set in refresh_popup() pin the panel to
+     * the right edge and center it vertically on the monitor. */
+    for (int edge = 0; edge < 4; edge++)
+        gtk_layer_set_anchor(GTK_WINDOW(window), edge, TRUE);
     gtk_layer_set_margin(GTK_WINDOW(window),
         GTK_LAYER_SHELL_EDGE_RIGHT, EDGE_MARGIN_RIGHT);
     gtk_layer_set_margin(GTK_WINDOW(window),
