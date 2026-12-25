@@ -3,13 +3,12 @@
  *
  * GTK3 + gtk-layer-shell (layer TOP, anchored to the right edge and
  * vertically centered, never takes keyboard focus). Reads the Niri IPC
- * event stream and shows a compact vertical list for a short time whenever
+ * event stream and shows a compact right-edge menu for a short time whenever
  * the focused workspace changes:
- *   - every workspace has its number; the focused one is inverted;
- *   - nine named workspaces always exist, so even empty ones can be switched
- *     to with Mod+1..9, Mod+U/I or Mod+Tab;
- *   - only workspaces that really contain windows list those windows;
- *   - empty workspaces show just their number and nothing else.
+ *   - only occupied workspaces are shown, as small numbered squares;
+ *   - the focused one is inverted; no window titles are listed;
+ *   - nine named workspaces always exist, so empty ones can still be switched
+ *     to with Mod+1..9, Mod+U/I or Mod+Tab, but they stay hidden in the menu.
  *
  * Colours and font follow themes/win98-standard.nix (Win98Dark, Monocraft):
  * #101010 / #1a1a1a / #242424 backgrounds, #ffffff text, #a0a0a0 dim,
@@ -33,23 +32,19 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define PANEL_MIN_W 176
-#define PANEL_MAX_W 300
+#define PANEL_MIN_W 34
+#define PANEL_MAX_W 72
 #define PANEL_BORDER 1
-#define PANEL_PAD_X 6
-#define HEADER_H 22
-#define WS_ROW_H 24
+#define PANEL_PAD_X 4
+#define PANEL_PAD_Y 4
+#define WS_ROW_H 22
 #define WS_ROW_GAP 2
-#define WIN_ROW_H 20
-#define MAX_WINDOWS_DEFAULT 5
 #define SHOW_MS 1800
 #define RECONNECT_MS 2000
 #define MAX_READ_BUFFER (1024 * 1024)
 #define EDGE_MARGIN_RIGHT 10
 
-#define FONT_HEADER "Monocraft 10"
-#define FONT_WS "Monocraft 12"
-#define FONT_WIN "Monocraft 11"
+#define FONT_WS "Monocraft 11"
 
 /* Win98Dark palette (themes/win98-standard.nix). */
 #define COL_BG 0x101010
@@ -59,7 +54,6 @@
 #define COL_DIM 0xa0a0a0
 #define COL_BLIGHT 0x3a3a3a
 #define COL_BLACK 0x000000
-#define COL_MID 0x555555
 #define COL_RED 0xaa0000
 #define COL_RED2 0xff5555
 
@@ -96,7 +90,6 @@ typedef struct {
 
     int panel_w;
     int panel_h;
-    int win_limit;
 
     gboolean has_state;
     guint64 last_focused;
@@ -272,15 +265,6 @@ static gint ws_cmp(gconstpointer a, gconstpointer b)
     return 0;
 }
 
-static gint win_cmp(gconstpointer a, gconstpointer b)
-{
-    const WinInfo *wa = *(WinInfo * const *) a;
-    const WinInfo *wb = *(WinInfo * const *) b;
-    if (wa->id != wb->id)
-        return wa->id < wb->id ? -1 : 1;
-    return 0;
-}
-
 /* Workspaces of the output that hosts the focused workspace (all monitors
  * when the focused workspace has no output). Returned array is unsorted
  * pointers, no free function: unref only. */
@@ -314,17 +298,29 @@ static GPtrArray *visible_workspaces(Switcher *s)
     return out;
 }
 
-static GPtrArray *windows_for_workspace(Switcher *s, guint64 workspace_id)
+static gboolean workspace_has_windows(Switcher *s, guint64 workspace_id)
 {
-    GPtrArray *out = g_ptr_array_new();
     if (!s->windows || workspace_id == 0)
-        return out;
+        return FALSE;
     for (guint i = 0; i < s->windows->len; i++) {
         WinInfo *win = g_ptr_array_index(s->windows, i);
         if (win->has_workspace && win->workspace_id == workspace_id)
-            g_ptr_array_add(out, win);
+            return TRUE;
     }
-    g_ptr_array_sort(out, win_cmp);
+    return FALSE;
+}
+
+/* Occupied workspaces of the focused output, sorted by position. */
+static GPtrArray *popup_workspaces(Switcher *s)
+{
+    GPtrArray *vis = visible_workspaces(s);
+    GPtrArray *out = g_ptr_array_new();
+    for (guint i = 0; i < vis->len; i++) {
+        WsInfo *ws = g_ptr_array_index(vis, i);
+        if (workspace_has_windows(s, ws->id))
+            g_ptr_array_add(out, ws);
+    }
+    g_ptr_array_unref(vis);
     return out;
 }
 
@@ -335,15 +331,6 @@ static char *workspace_label(const WsInfo *ws, guint position)
     if (ws->name && ws->name[0] != '\0')
         return g_strdup(ws->name);
     return g_strdup_printf("%u", position);
-}
-
-static char *window_title(const WinInfo *win)
-{
-    if (win->title && win->title[0] != '\0')
-        return g_strdup(win->title);
-    if (win->app_id && win->app_id[0] != '\0')
-        return g_strdup(win->app_id);
-    return g_strdup("window");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -380,74 +367,27 @@ static void draw_text(GtkWidget *widget, cairo_t *cr, const char *text,
     g_object_unref(layout);
 }
 
-static void compute_layout(Switcher *s, int *out_w, int *out_h, int *out_limit)
+static void compute_layout(Switcher *s, int *out_w, int *out_h)
 {
     int max_w = PANEL_MIN_W;
     int tw = 0, th = 0;
-    measure_text(s->canvas, "Workspaces", FONT_HEADER, &tw, &th);
-    max_w = MAX(max_w, tw + 2 * (PANEL_BORDER + PANEL_PAD_X) + 8);
+    GPtrArray *rows = popup_workspaces(s);
 
-    GPtrArray *vis = visible_workspaces(s);
-    GArray *counts = g_array_new(FALSE, FALSE, sizeof(guint));
-
-    for (guint i = 0; i < vis->len; i++) {
-        WsInfo *ws = g_ptr_array_index(vis, i);
+    for (guint i = 0; i < rows->len; i++) {
+        WsInfo *ws = g_ptr_array_index(rows, i);
         char *label = workspace_label(ws, i + 1);
         measure_text(s->canvas, label, FONT_WS, &tw, &th);
-        max_w = MAX(max_w, tw + 2 * (PANEL_BORDER + PANEL_PAD_X) + 16);
+        max_w = MAX(max_w, tw + 2 * (PANEL_BORDER + PANEL_PAD_X) + 8);
         g_free(label);
-
-        guint count = 0;
-        if (s->windows) {
-            for (guint j = 0; j < s->windows->len; j++) {
-                WinInfo *win = g_ptr_array_index(s->windows, j);
-                if (!win->has_workspace || win->workspace_id != ws->id)
-                    continue;
-                count++;
-                char *title = window_title(win);
-                measure_text(s->canvas, title, FONT_WIN, &tw, &th);
-                max_w = MAX(max_w, tw + 2 * (PANEL_BORDER + PANEL_PAD_X) + 28);
-                g_free(title);
-            }
-        }
-        g_array_append_val(counts, count);
     }
 
-    int w = CLAMP(max_w, PANEL_MIN_W, PANEL_MAX_W);
+    int n = (int) rows->len;
+    int h = 2 * PANEL_BORDER + 2 * PANEL_PAD_Y
+        + n * WS_ROW_H + (n > 1 ? (n - 1) * WS_ROW_GAP : 0);
+    g_ptr_array_unref(rows);
 
-    GdkRectangle geo = { 0, 0, 1366, 768 };
-    if (s->monitor) {
-        GdkRectangle mgeo;
-        gdk_monitor_get_geometry(s->monitor, &mgeo);
-        if (mgeo.width > 0 && mgeo.height > 0)
-            geo = mgeo;
-    }
-    int avail_h = MAX(120, geo.height - 32);
-    int limit = MAX_WINDOWS_DEFAULT;
-    int h = 0;
-
-    for (;;) {
-        h = PANEL_BORDER + HEADER_H + 4;
-        for (guint i = 0; i < vis->len; i++) {
-            guint count = g_array_index(counts, guint, i);
-            guint shown = MIN(count, (guint) limit);
-            h += WS_ROW_H + WS_ROW_GAP;
-            h += (int) shown * WIN_ROW_H;
-            if (count > shown)
-                h += WIN_ROW_H;
-        }
-        h += 2 + PANEL_BORDER;
-        if (h <= avail_h || limit <= 1)
-            break;
-        limit--;
-    }
-
-    g_array_unref(counts);
-    g_ptr_array_unref(vis);
-
-    *out_w = w;
+    *out_w = CLAMP(max_w, PANEL_MIN_W, PANEL_MAX_W);
     *out_h = h;
-    *out_limit = limit;
 }
 
 static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
@@ -468,36 +408,19 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
-    /* Header strip. */
-    set_rgb(cr, COL_BG3);
-    cairo_rectangle(cr, PANEL_BORDER, PANEL_BORDER,
-        w - 2 * PANEL_BORDER, HEADER_H);
-    cairo_fill(cr);
-    set_rgb(cr, COL_BLIGHT);
-    cairo_rectangle(cr, PANEL_BORDER, PANEL_BORDER + HEADER_H - 1,
-        w - 2 * PANEL_BORDER, 1);
-    cairo_fill(cr);
-
-    int tw = 0, th = 0;
-    measure_text(widget, "Workspaces", FONT_HEADER, &tw, &th);
-    draw_text(widget, cr, "Workspaces", FONT_HEADER,
-        PANEL_BORDER + PANEL_PAD_X + 2,
-        PANEL_BORDER + (HEADER_H - th) / 2, COL_DIM, 0);
-
-    GPtrArray *vis = visible_workspaces(s);
+    GPtrArray *rows = popup_workspaces(s);
     WsInfo *focused = focused_workspace(s);
     int inner_x = PANEL_BORDER + PANEL_PAD_X;
     int inner_w = w - 2 * inner_x;
-    int y = PANEL_BORDER + HEADER_H + 4;
+    int y = PANEL_BORDER + PANEL_PAD_Y;
+    int tw = 0, th = 0;
 
-    for (guint i = 0; i < vis->len; i++) {
-        WsInfo *ws = g_ptr_array_index(vis, i);
-        GPtrArray *wins = windows_for_workspace(s, ws->id);
+    for (guint i = 0; i < rows->len; i++) {
+        WsInfo *ws = g_ptr_array_index(rows, i);
         gboolean active = focused ? (ws->id == focused->id) : ws->is_active;
-        gboolean occupied = wins->len > 0;
         gboolean urgent = ws->is_urgent;
 
-        /* Workspace row: active is an inverted white bar (no blue). */
+        /* Occupied workspace square: active is inverted (no blue). */
         set_rgb(cr, active ? COL_FG : COL_BG3);
         cairo_rectangle(cr, inner_x, y, inner_w, WS_ROW_H);
         cairo_fill(cr);
@@ -516,69 +439,13 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
 
         char *label = workspace_label(ws, i + 1);
         measure_text(widget, label, FONT_WS, &tw, &th);
-        guint32 number_color;
-        if (active)
-            number_color = COL_BLACK;
-        else if (urgent)
-            number_color = COL_RED2;
-        else if (occupied)
-            number_color = COL_FG;
-        else
-            number_color = COL_DIM;
-        draw_text(widget, cr, label, FONT_WS, inner_x + 9,
+        guint32 number_color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
+        draw_text(widget, cr, label, FONT_WS, inner_x + (inner_w - tw) / 2,
             y + (WS_ROW_H - th) / 2, number_color, 0);
         g_free(label);
-        y += WS_ROW_H;
-
-        /* Windows are listed only when this workspace really has them. */
-        if (wins->len > 0) {
-            guint limit = s->win_limit > 0 ? (guint) s->win_limit : 1;
-            guint shown = wins->len < limit ? wins->len : limit;
-
-            for (guint j = 0; j < shown; j++) {
-                WinInfo *win = g_ptr_array_index(wins, j);
-                char *title = window_title(win);
-                gboolean win_active = ws->has_active_window
-                    ? (win->id == ws->active_window_id) : win->is_focused;
-                guint32 title_color;
-                guint32 marker_color;
-                if (win->is_urgent) {
-                    title_color = COL_RED2;
-                    marker_color = COL_RED2;
-                } else if (win_active) {
-                    title_color = COL_FG;
-                    marker_color = COL_FG;
-                } else {
-                    title_color = COL_DIM;
-                    marker_color = COL_MID;
-                }
-
-                set_rgb(cr, marker_color);
-                cairo_rectangle(cr, inner_x + 9,
-                    y + (WIN_ROW_H - 4) / 2, 4, 4);
-                cairo_fill(cr);
-
-                measure_text(widget, title, FONT_WIN, &tw, &th);
-                draw_text(widget, cr, title, FONT_WIN, inner_x + 18,
-                    y + (WIN_ROW_H - th) / 2, title_color, inner_w - 22);
-                g_free(title);
-                y += WIN_ROW_H;
-            }
-
-            if (wins->len > shown) {
-                char *more = g_strdup_printf("+%u more", wins->len - shown);
-                measure_text(widget, more, FONT_WIN, &tw, &th);
-                draw_text(widget, cr, more, FONT_WIN, inner_x + 18,
-                    y + (WIN_ROW_H - th) / 2, COL_DIM, inner_w - 22);
-                g_free(more);
-                y += WIN_ROW_H;
-            }
-        }
-
-        g_ptr_array_unref(wins);
-        y += WS_ROW_GAP;
+        y += WS_ROW_H + WS_ROW_GAP;
     }
-    g_ptr_array_unref(vis);
+    g_ptr_array_unref(rows);
 
     /* Thin Win98Dark outer border (no solid white frame). */
     set_rgb(cr, COL_BLIGHT);
@@ -595,11 +462,10 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
 
 static void refresh_popup(Switcher *s)
 {
-    int w = 0, h = 0, limit = 1;
-    compute_layout(s, &w, &h, &limit);
+    int w = 0, h = 0;
+    compute_layout(s, &w, &h);
     s->panel_w = w;
     s->panel_h = h;
-    s->win_limit = limit;
 
     GdkRectangle geo = { 0, 0, 1366, 768 };
     if (s->monitor) {
@@ -653,10 +519,22 @@ static void hide_popup_now(Switcher *s)
         gtk_widget_hide(s->window);
 }
 
+static gboolean has_occupied_workspaces(Switcher *s)
+{
+    GPtrArray *rows = popup_workspaces(s);
+    gboolean any = rows->len > 0;
+    g_ptr_array_unref(rows);
+    return any;
+}
+
 static void show_popup(Switcher *s)
 {
     if (!s->window)
         return;
+    if (!has_occupied_workspaces(s)) {
+        hide_popup_now(s);
+        return;
+    }
     refresh_popup(s);
     gtk_widget_show(s->window);
     refresh_popup(s);
@@ -691,7 +569,10 @@ static void after_state_update(Switcher *s)
     if (switched) {
         show_popup(s);
     } else if (s->window && gtk_widget_get_visible(s->window)) {
-        refresh_popup(s);
+        if (has_occupied_workspaces(s))
+            refresh_popup(s);
+        else
+            hide_popup_now(s);
     }
 }
 
@@ -1181,7 +1062,6 @@ static Switcher *switcher_new(void)
     s->monitor = gdk_display_get_primary_monitor(s->display);
     if (!s->monitor && gdk_display_get_n_monitors(s->display) > 0)
         s->monitor = gdk_display_get_monitor(s->display, 0);
-    s->win_limit = MAX_WINDOWS_DEFAULT;
 
     install_css();
 
