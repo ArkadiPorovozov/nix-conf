@@ -239,11 +239,14 @@ rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
 /info            # = win98-info
 ```
 
-`switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`),
-поэтому сессия Niri и терминал остаются живы. `rebuild` сам перезапускает
-`dicons`, чтобы новые иконки сразу появились на рабочем столе. Новые
-переменные сессии / GTK-тему применяй перезаходом (`relogin`). Ребут — только
-после смены ядра, initrd или загрузчика.
+`switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`) и
+не трогает работающие `noctalia.service` и `dicons.service`: для них задан
+`X-SwitchMethod = "keep-old"`, поэтому установка/`rebuild` не роняют оболочку
+и не закрывают терминал. Новые бинарники, иконки и настройки оболочки
+применятся после перезахода (`relogin`); при желании можно вручную
+`systemctl --user restart noctalia dicons`. Новые переменные сессии /
+GTK-тему тоже применяй перезаходом (`relogin`). Ребут — только после смены
+ядра, initrd или загрузчика.
 
 ### VirtualBox
 
@@ -341,13 +344,18 @@ PCManFM»; ПКМ по иконке: «Открыть», «Копировать�
 Noctalia и `dicons` запускаются как **systemd user services**
 (`noctalia.service`, `dicons.service`), а не через `spawn-at-startup`.
 Если графическая оболочка упадёт, systemd перезапустит её через 2 секунды.
+У обоих сервисов `KillMode=process` и `OOMPolicy=continue`, а Noctalia
+запускает приложения из лаунчера/таскбара через `systemd-run` в `app.slice`
+(`launch_apps_as_systemd_services`): падение, OOM или перезапуск оболочки не
+закрывает терминал, браузер и другие окна. Установщик и `rebuild` не
+останавливают работающие Noctalia/dicons (`X-SwitchMethod = "keep-old"`).
 Если Noctalia упала/не стартовала (не при штатном stop/restart), её
 `ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
 открывается терминал xfce4-terminal `Win98 recovery` с последними строками
 `journalctl --user -u noctalia` — можно починить и пересобрать без ребута.
-Терминал открывается только один за раз и не открывается при обычном
-перезапуске установщиком или выходе из сессии. Посмотреть статус и причину
-падения:
+Терминал открывается только один за раз, не блокирует перезапуск сервиса и
+не открывается при обычном stop/restart или выходе из сессии. Посмотреть
+статус и причину падения:
 
 ```bash
 systemctl --user status noctalia dicons
@@ -388,7 +396,8 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 * **low-memory профиль** (`modules/low-memory.nix`) включается автоматически
   при RAM < 3 ГБ (HP 625, 2 ГБ): zram swap 100% RAM (zstd), `earlyoom` вместо
-  `systemd-oomd`, сборка Nix в 1 job / 1 поток, журналы 100/32 МиБ;
+  `systemd-oomd` (не убивает niri/noctalia/dicons/xfce4-terminal), сборка Nix
+  в 1 job / 1 поток, журналы 100/32 МиБ;
 * **zram swap** (`zramSwap`, zstd) + `vm.swappiness = 180`,
   `vm.page-cluster = 0`, `watermark_boost_factor = 0` — сжатый swap в памяти
   вместо диска; на обычных машинах 50% RAM, на low-memory — 100%;

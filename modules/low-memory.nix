@@ -28,6 +28,11 @@ in
       freeMemThreshold = 8;
       freeSwapThreshold = 10;
       enableNotifications = false;
+      # При нехватке памяти не убивать графическую сессию и терминал:
+      # лучше пусть earlyoom завершит сборку/тяжёлое приложение.
+      extraArgs = [
+        "--avoid" "(^|/)(niri|noctalia|dicons|xfce4-terminal|xfconfd)$"
+      ];
     };
 
     # systemd-oomd по умолчанию включён, но два OOM-киллера одновременно

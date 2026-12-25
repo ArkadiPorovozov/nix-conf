@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.40"
+INSTALLER_BUILD="2026-12-25.41"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -827,27 +827,19 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
 
-  if command -v systemctl >/dev/null 2>&1 \
-     && systemctl --user cat noctalia.service >/dev/null 2>&1; then
-    say INFO "Restarting Noctalia (systemd)" "RESTART"
-    systemctl --user stop noctalia.service >/dev/null 2>&1 || true
-    pkill -x noctalia 2>/dev/null || true
-    pkill -f '/bin/noctalia' 2>/dev/null || true
-    for _ in 1 2 3 4 5; do
-      pgrep -f '/bin/noctalia' >/dev/null 2>&1 || break
-      sleep 1
-    done
+  # Never stop/kill/restart a running shell or desktop icons: the installer
+  # itself runs in a terminal that may belong to their cgroup, and the user
+  # must not see a shell crash/restart during installation. New binaries and
+  # unit settings apply after re-login (or on the next crash/manual restart).
+  if pgrep -x noctalia >/dev/null 2>&1 || pgrep -f '/bin/noctalia' >/dev/null 2>&1; then
+    say INFO "Noctalia left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat noctalia.service >/dev/null 2>&1; then
+    say INFO "Starting Noctalia (systemd)" "START"
     systemctl --user reset-failed noctalia.service >/dev/null 2>&1 || true
     systemctl --user start noctalia.service >/dev/null 2>&1 || true
-  elif command -v noctalia >/dev/null 2>&1 \
-       && { pgrep -x noctalia >/dev/null 2>&1 || pgrep -f '/bin/noctalia' >/dev/null 2>&1; }; then
-    say INFO "Restarting Noctalia" "RESTART"
-    pkill -x noctalia 2>/dev/null || true
-    pkill -f '/bin/noctalia' 2>/dev/null || true
-    for _ in 1 2 3 4 5; do
-      pgrep -f '/bin/noctalia' >/dev/null 2>&1 || break
-      sleep 1
-    done
+  elif command -v noctalia >/dev/null 2>&1; then
+    say INFO "Starting Noctalia" "START"
     setsid noctalia >/dev/null 2>&1 < /dev/null &
   fi
 
@@ -858,20 +850,14 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   fi
   pkill -f '/bin/caja --desktop' 2>/dev/null || true
 
-  if command -v systemctl >/dev/null 2>&1 \
-     && systemctl --user cat dicons.service >/dev/null 2>&1; then
-    say INFO "Restarting dicons (systemd)" "RESTART"
-    systemctl --user stop dicons.service >/dev/null 2>&1 || true
-    pkill -x dicons 2>/dev/null || true
-    pkill -f '/bin/dicons' 2>/dev/null || true
-    for _ in 1 2 3 4 5; do
-      pgrep -f '/bin/dicons' >/dev/null 2>&1 || break
-      sleep 1
-    done
+  if pgrep -x dicons >/dev/null 2>&1 || pgrep -f '/bin/dicons' >/dev/null 2>&1; then
+    say INFO "dicons left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat dicons.service >/dev/null 2>&1; then
+    say INFO "Starting dicons (systemd)" "START"
     systemctl --user reset-failed dicons.service >/dev/null 2>&1 || true
     systemctl --user start dicons.service >/dev/null 2>&1 || true
-  elif command -v dicons >/dev/null 2>&1 \
-       && ! pgrep -f '/bin/dicons' >/dev/null 2>&1; then
+  elif command -v dicons >/dev/null 2>&1; then
     say INFO "Starting dicons" "START"
     setsid dicons >/dev/null 2>&1 < /dev/null &
   fi

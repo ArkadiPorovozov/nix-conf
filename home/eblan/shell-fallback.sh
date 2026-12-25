@@ -19,4 +19,8 @@ if pgrep -f 'win98-recovery' >/dev/null 2>&1; then
 fi
 
 export WIN98_RECOVERY=1
-exec xfce4-terminal --disable-server --role=win98-recovery --title="Win98 recovery"
+# Do not block ExecStopPost: systemd must be able to restart Noctalia right
+# away. KillMode=process in noctalia.service keeps this terminal alive.
+nohup xfce4-terminal --disable-server --role=win98-recovery --title="Win98 recovery" \
+  >/dev/null 2>&1 </dev/null &
+exit 0

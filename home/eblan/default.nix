@@ -617,6 +617,10 @@ in
     font_family = "Monocraft"
     panel_anchor_bar = "main"
     telemetry_enabled = false
+    # Приложения из лаунчера/таскбара запускаются transient-сервисами
+    # systemd в app.slice, а не внутри cgroup noctalia.service: падение,
+    # OOM или перезапуск оболочки не закрывает терминал и другие окна.
+    launch_apps_as_systemd_services = true
 
     # Без анимаций и теней: мгновенные панели, меньше работы GPU/CPU
     # (особенно на VM и слабом железе), и это ближе к Win98.
@@ -898,12 +902,21 @@ in
       After = [ "graphical-session.target" ];
       Requisite = [ "graphical-session.target" ];
       StartLimitIntervalSec = 0;
+      # Home Manager (sd-switch) при switch/rebuild не перезапускает уже
+      # работающую оболочку: установка не должна ронять графическую сессию
+      # и закрывать терминал. Новый бинарник/настройки применятся после
+      # re-login (или при следующем падении/ручном restart).
+      X-SwitchMethod = "keep-old";
     };
     Service = {
       ExecStart = "${pkgs.noctalia}/bin/noctalia";
       # If Noctalia crashes, open a recovery xfce4-terminal in the Niri
-      # session (the script ignores clean stops/restarts).
+      # session (the script ignores clean stops/restarts and does not block
+      # the restart). KillMode=process: stopping/restarting/crashing the
+      # shell must not kill terminals/browsers launched from it.
       ExecStopPost = "${shellFallback}/bin/win98-shell-fallback";
+      KillMode = "process";
+      OOMPolicy = "continue";
       Restart = "on-failure";
       RestartSec = 2;
     };
@@ -919,11 +932,18 @@ in
       After = [ "graphical-session.target" ];
       Requisite = [ "graphical-session.target" ];
       StartLimitIntervalSec = 0;
+      # Как и noctalia.service: не перезапускать dicons при пересборке,
+      # чтобы не трогать живую сессию и открытые окна.
+      X-SwitchMethod = "keep-old";
     };
     Service = {
       # На случай, если старый Caja desktop ещё жив в текущей сессии.
       ExecStartPre = "-${pkgs.procps}/bin/pkill -f '/bin/caja --desktop'";
       ExecStart = "${desktopIcons}/bin/dicons";
+      # Не убивать PCManFM/терминал, запущенные с рабочего стола, при
+      # перезапуске/падении dicons.
+      KillMode = "process";
+      OOMPolicy = "continue";
       Restart = "on-failure";
       RestartSec = 2;
     };
