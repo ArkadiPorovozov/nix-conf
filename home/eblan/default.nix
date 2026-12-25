@@ -692,8 +692,8 @@ in
     capsule_border = "#333333"
     capsule_border_width = 0.0
     start = ["taskbar"]
-    # Номера рабочих столов Niri по центру бара: текущий стол виден всегда.
-    center = ["workspaces"]
+    # Центр нижнего бара пустой: номера рабочих столов в баре не показываем.
+    center = []
     end = ["tray", "volume", "network", "battery", "clock"]
 
     # Виджеты Noctalia на рабочем столе не нужны: остаются обои и таскбар.
@@ -736,24 +736,6 @@ in
     active_opacity = 1.0
     inactive_opacity = 1.0
     color = "#c0c0c0"
-
-    # Рабочие столы в баре: квадратные плашки с номерами, текущий — белая
-    # с чёрной цифрой, занятые — серые, пустые — приглушённые; без синего,
-    # без hover-подсветки. Подробный список окон — во всплывающем wswitcher.
-    [widget.workspaces]
-    style = "regular"
-    show_labels = true
-    label_source = "id"
-    labels_only_when_occupied = false
-    pill_scale = 0.85
-    active_pill_size = 1.5
-    inactive_pill_size = 0.9
-    focused_color = "#ffffff"
-    occupied_color = "#3a3a3a"
-    empty_color = "#242424"
-    urgent_color = "#aa0000"
-    change_color_on_hover = false
-    capsule_radius = 0.0
 
     # Правая часть бара — белая, чтобы читалась на серой полосе.
     [widget.tray]

@@ -6,6 +6,8 @@
  * event stream and shows a compact vertical list for a short time whenever
  * the focused workspace changes:
  *   - every workspace has its number; the focused one is inverted;
+ *   - nine named workspaces always exist, so even empty ones can be switched
+ *     to with Mod+1..9, Mod+U/I or Mod+Tab;
  *   - only workspaces that really contain windows list those windows;
  *   - empty workspaces show just their number and nothing else.
  *

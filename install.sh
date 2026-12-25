@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.43"
+INSTALLER_BUILD="2026-12-25.44"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -821,9 +821,9 @@ if [ -f "$NOCTALIA_STATE" ]; then
       || rm -f "$NOCTALIA_STATE.tmp"
   fi
 
-  # Старый settings.toml перекрывает config.toml: убираем сохранённые
-  # раскладку бара и настройки виджета столов, чтобы новые center=["workspaces"]
-  # и Win98-цвета применились после перезахода.
+  # Старый settings.toml перекрывает config.toml: убираем сохранённую
+  # раскладку бара и настройки виджета столов, чтобы после перезахода центр
+  # нижнего бара остался пустым, без плашек с номерами рабочих столов.
   if grep -Eq '^\[bar\.main\]' "$NOCTALIA_STATE" 2>/dev/null; then
     awk '
       /^\[/ { in_bar = ($0 ~ /^\[bar\.main\]/) }
