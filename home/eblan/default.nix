@@ -161,6 +161,11 @@ let
   # gtk-layer-shell, слой BOTTOM с прозрачным фоном поверх обоев Noctalia.
   desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
 
+  # Всплывающий Win98-переключатель рабочих столов у правого края: GTK3 +
+  # gtk-layer-shell, читает Niri IPC EventStream. Показывается на ~1.8 с при
+  # смене стола: номера всех столов, окна — только у занятых столов.
+  workspaceSwitcher = pkgs.callPackage ../../pkgs/wswitcher.nix { };
+
   # Пакеты, пропущенные установщиком после 10 ошибок (генерируется install.sh).
   skippedPkgs = import ../../hosts/nixos/skip-packages.nix;
   keepPkg =
@@ -430,6 +435,7 @@ in
     infoCmd
     shellFallback
     desktopIcons
+    workspaceSwitcher
     brightnessctl
     playerctl
     # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
@@ -483,8 +489,7 @@ in
       }
       rebuild() {
         sudo nixos-rebuild switch --flake "$HOME/nixos-config#$(_nixos_host)" || return
-        echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali."
-        systemctl --user restart dicons.service >/dev/null 2>&1 || true
+        echo "Gotovo: pereklyucheno bez reboota, sessiyu ne trogali (novye binarniki — posle relogin)."
       }
       boot() { sudo nixos-rebuild boot --flake "$HOME/nixos-config#$(_nixos_host)"; }
       relogin() { loginctl terminate-user "$USER"; }
@@ -687,7 +692,8 @@ in
     capsule_border = "#333333"
     capsule_border_width = 0.0
     start = ["taskbar"]
-    center = []
+    # Номера рабочих столов Niri по центру бара: текущий стол виден всегда.
+    center = ["workspaces"]
     end = ["tray", "volume", "network", "battery", "clock"]
 
     # Виджеты Noctalia на рабочем столе не нужны: остаются обои и таскбар.
@@ -730,6 +736,24 @@ in
     active_opacity = 1.0
     inactive_opacity = 1.0
     color = "#c0c0c0"
+
+    # Рабочие столы в баре: квадратные плашки с номерами, текущий — белая
+    # с чёрной цифрой, занятые — серые, пустые — приглушённые; без синего,
+    # без hover-подсветки. Подробный список окон — во всплывающем wswitcher.
+    [widget.workspaces]
+    style = "regular"
+    show_labels = true
+    label_source = "id"
+    labels_only_when_occupied = false
+    pill_scale = 0.85
+    active_pill_size = 1.5
+    inactive_pill_size = 0.9
+    focused_color = "#ffffff"
+    occupied_color = "#3a3a3a"
+    empty_color = "#242424"
+    urgent_color = "#aa0000"
+    change_color_on_hover = false
+    capsule_radius = 0.0
 
     # Правая часть бара — белая, чтобы читалась на серой полосе.
     [widget.tray]
@@ -942,6 +966,28 @@ in
       ExecStart = "${desktopIcons}/bin/dicons";
       # Не убивать PCManFM/терминал, запущенные с рабочего стола, при
       # перезапуске/падении dicons.
+      KillMode = "process";
+      OOMPolicy = "continue";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  # wswitcher — временный попап рабочих столов у правого края по центру.
+  # Отдельный сервис, как dicons: пересборка его не перезапускает, падение
+  # не трогает окна/терминалы (KillMode=process), при сбое systemd поднимет.
+  systemd.user.services.wswitcher = {
+    Unit = {
+      Description = "Workspace switcher overlay for Niri (wswitcher)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      ExecStart = "${workspaceSwitcher}/bin/wswitcher";
       KillMode = "process";
       OOMPolicy = "continue";
       Restart = "on-failure";

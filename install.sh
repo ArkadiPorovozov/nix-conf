@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.41"
+INSTALLER_BUILD="2026-12-25.42"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -820,6 +820,29 @@ if [ -f "$NOCTALIA_STATE" ]; then
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
       || rm -f "$NOCTALIA_STATE.tmp"
   fi
+
+  # Старый settings.toml перекрывает config.toml: убираем сохранённые
+  # раскладку бара и настройки виджета столов, чтобы новые center=["workspaces"]
+  # и Win98-цвета применились после перезахода.
+  if grep -Eq '^\[bar\.main\]' "$NOCTALIA_STATE" 2>/dev/null; then
+    awk '
+      /^\[/ { in_bar = ($0 ~ /^\[bar\.main\]/) }
+      in_bar && /^[[:space:]]*(start|center|end)[[:space:]]*=/ { next }
+      { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
+
+  if grep -Eq '^\[widget\.workspaces(\]|\.)' "$NOCTALIA_STATE" 2>/dev/null; then
+    say INFO "Removing old workspaces widget settings from Noctalia state" "DONE"
+    awk '
+      /^\[/ { skip = ($0 ~ /^\[widget\.workspaces(\]|\.)/) }
+      !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
 fi
 
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
@@ -860,6 +883,18 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   elif command -v dicons >/dev/null 2>&1; then
     say INFO "Starting dicons" "START"
     setsid dicons >/dev/null 2>&1 < /dev/null &
+  fi
+
+  if pgrep -x wswitcher >/dev/null 2>&1 || pgrep -f '/bin/wswitcher' >/dev/null 2>&1; then
+    say INFO "wswitcher left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat wswitcher.service >/dev/null 2>&1; then
+    say INFO "Starting wswitcher (systemd)" "START"
+    systemctl --user reset-failed wswitcher.service >/dev/null 2>&1 || true
+    systemctl --user start wswitcher.service >/dev/null 2>&1 || true
+  elif command -v wswitcher >/dev/null 2>&1; then
+    say INFO "Starting wswitcher" "START"
+    setsid wswitcher >/dev/null 2>&1 < /dev/null &
   fi
 fi
 

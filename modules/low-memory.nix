@@ -31,7 +31,7 @@ in
       # При нехватке памяти не убивать графическую сессию и терминал:
       # лучше пусть earlyoom завершит сборку/тяжёлое приложение.
       extraArgs = [
-        "--avoid" "(^|/)(niri|noctalia|dicons|xfce4-terminal|xfconfd)$"
+        "--avoid" "(^|/)(niri|noctalia|dicons|wswitcher|xfce4-terminal|xfconfd)$"
       ];
     };
 

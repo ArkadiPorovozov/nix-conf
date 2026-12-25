@@ -22,11 +22,12 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол) |
-| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons — systemd user services) |
+| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов) |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher — systemd user services) |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
 | `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
+| `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
 ## 1. Подготовка репозитория
@@ -240,11 +241,12 @@ rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
 ```
 
 `switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`) и
-не трогает работающие `noctalia.service` и `dicons.service`: для них задан
-`X-SwitchMethod = "keep-old"`, поэтому установка/`rebuild` не роняют оболочку
-и не закрывают терминал. Новые бинарники, иконки и настройки оболочки
-применятся после перезахода (`relogin`); при желании можно вручную
-`systemctl --user restart noctalia dicons`. Новые переменные сессии /
+не трогает работающие `noctalia.service`, `dicons.service` и
+`wswitcher.service`: для них задан `X-SwitchMethod = "keep-old"`, поэтому
+установка/`rebuild` не роняют оболочку и не закрывают терминал. Новые
+бинарники, иконки и настройки оболочки применятся после перезахода
+(`relogin`); при желании можно вручную
+`systemctl --user restart noctalia dicons wswitcher`. Новые переменные сессии /
 GTK-тему тоже применяй перезаходом (`relogin`). Ребут — только после смены
 ядра, initrd или загрузчика.
 
@@ -303,6 +305,20 @@ clip-to-geometry, клиенты убирают заголовок сами. М�
 закреплённые ярлыки не затемняются и не подсвечиваются при наведении;
 точка под иконкой отмечает только запущенные приложения.
 
+Рабочие столы видны в самом баре: по центру — квадратные плашки-номера
+(`[widget.workspaces]`, стиль `regular`), текущий стол — белая плашка с
+чёрной цифрой, занятые — серые, пустые — приглушённые, без синего и
+hover-подсветки. При переключении стола (`Mod + 1..9`, `Mod + U / I`,
+`Mod + Tab`) у правого края по центру примерно на 1.8 секунды появляется
+вертикальный попап **wswitcher** (`pkgs/wswitcher.c`, GTK3 +
+gtk-layer-shell, слой TOP, клавиатуру и фокус не забирает, клик просто
+скрывает). В нём у каждого существующего стола всегда показан номер;
+под занятым столом перечислены его окна (активное — белым, остальные —
+серым, при переполнении `+N more`), а у пустого стола под номером ничего
+нет. Текущий стол — белая строка с чёрной цифрой; срочные столы/окна
+помечаются красным. Это отдельный `wswitcher.service`, как и у dicons:
+пересборка его не перезапускает, а при сбое systemd поднимает снова.
+
 Терминал — **xfce4-terminal** (GTK3/VTE, запускается по `Mod + Return` и с
 иконки в таскбаре). Консольные приложения вроде `htop` и `btop` из лаунчера
 и таскбара запускаются через `xfce4-terminal -x` (а не `-e`, который в
@@ -341,14 +357,15 @@ PCManFM»; ПКМ по иконке: «Открыть», «Копировать�
 и на рабочем столе. GVfs для корзины/сети/дисков включён в
 `modules/desktop.nix`.
 
-Noctalia и `dicons` запускаются как **systemd user services**
-(`noctalia.service`, `dicons.service`), а не через `spawn-at-startup`.
-Если графическая оболочка упадёт, systemd перезапустит её через 2 секунды.
-У обоих сервисов `KillMode=process` и `OOMPolicy=continue`, а Noctalia
+Noctalia, `dicons` и `wswitcher` запускаются как **systemd user services**
+(`noctalia.service`, `dicons.service`, `wswitcher.service`), а не через
+`spawn-at-startup`. Если сервис упадёт, systemd перезапустит его через
+2 секунды. У всех трёх `KillMode=process` и `OOMPolicy=continue`, а Noctalia
 запускает приложения из лаунчера/таскбара через `systemd-run` в `app.slice`
 (`launch_apps_as_systemd_services`): падение, OOM или перезапуск оболочки не
 закрывает терминал, браузер и другие окна. Установщик и `rebuild` не
-останавливают работающие Noctalia/dicons (`X-SwitchMethod = "keep-old"`).
+останавливают работающие Noctalia/dicons/wswitcher
+(`X-SwitchMethod = "keep-old"`).
 Если Noctalia упала/не стартовала (не при штатном stop/restart), её
 `ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
 открывается терминал xfce4-terminal `Win98 recovery` с последними строками
@@ -358,9 +375,10 @@ Noctalia и `dicons` запускаются как **systemd user services**
 статус и причину падения:
 
 ```bash
-systemctl --user status noctalia dicons
+systemctl --user status noctalia dicons wswitcher
 journalctl --user -u noctalia -b
 journalctl --user -u dicons -b
+journalctl --user -u wswitcher -b
 systemctl --user restart noctalia   # перезапустить вручную
 ```
 
@@ -396,13 +414,13 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 * **low-memory профиль** (`modules/low-memory.nix`) включается автоматически
   при RAM < 3 ГБ (HP 625, 2 ГБ): zram swap 100% RAM (zstd), `earlyoom` вместо
-  `systemd-oomd` (не убивает niri/noctalia/dicons/xfce4-terminal), сборка Nix
-  в 1 job / 1 поток, журналы 100/32 МиБ;
+  `systemd-oomd` (не убивает niri/noctalia/dicons/wswitcher/xfce4-terminal),
+  сборка Nix в 1 job / 1 поток, журналы 100/32 МиБ;
 * **zram swap** (`zramSwap`, zstd) + `vm.swappiness = 180`,
   `vm.page-cluster = 0`, `watermark_boost_factor = 0` — сжатый swap в памяти
   вместо диска; на обычных машинах 50% RAM, на low-memory — 100%;
 * **live zram-swap в установщике** на RAM < 3 ГБ, чтобы локальные пакеты
-  (Noctalia, dicons) не ушли в OOM до первого `switch`;
+  (Noctalia, dicons, wswitcher) не ушли в OOM до первого `switch`;
 * **NVIDIA автоматически выключается** на машинах без NVIDIA GPU (HP 625 —
   Radeon HD 4200 на свободном Mesa/radeon), не тянется лишний драйвер;
 * **Niri без анимаций** (`animations { off }`) — мгновенные переключения без
