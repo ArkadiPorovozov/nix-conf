@@ -468,11 +468,14 @@ levelbar trough {
   border: 1px solid @blight;
 }
 
-/* Контекстное меню рабочего стола dicons (внутри layer-shell окна). */
+/* Контекстное меню рабочего стола dicons (внутри layer-shell окна):
+   без фона и рамки, только текст пунктов. */
 #win98-desktop-menu {
-  background-color: @bg2;
-  border: 1px solid @fg;
-  padding: 2px;
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 #win98-desktop-menu button,
@@ -480,6 +483,7 @@ levelbar trough {
   min-height: 20px;
   padding: 2px 10px;
   background-color: transparent;
+  background-image: none;
   border: none;
   box-shadow: none;
   outline: none;
@@ -488,14 +492,15 @@ levelbar trough {
 
 #win98-desktop-menu button:hover,
 #win98-desktop-menu modelbutton:hover {
-  background-color: @fg;
-  color: @red;
+  background-color: transparent;
+  background-image: none;
+  color: @red2;
 }
 
 #win98-desktop-menu separator {
-  background-color: @blight;
-  min-height: 1px;
-  margin: 2px 0;
+  background-color: transparent;
+  min-height: 0;
+  margin: 0;
 }
 
 /* Inline rename entry on desktop icons (no dialog window). */

@@ -2798,7 +2798,8 @@ static GtkWidget *window_new(GtkApplication *app)
 
     GtkWidget *overlay = gtk_overlay_new();
     GtkWidget *menu_box = gtk_event_box_new();
-    gtk_event_box_set_visible_window(GTK_EVENT_BOX(menu_box), TRUE);
+    /* Без собственного GdkWindow: меню рисует только текст пунктов. */
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(menu_box), FALSE);
     GtkWidget *menu_inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(menu_box), menu_inner);
     GtkWidget *menu_stack = gtk_stack_new();
