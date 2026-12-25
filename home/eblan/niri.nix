@@ -236,12 +236,17 @@ in
         Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
         Mod+WheelScrollRight { focus-column-right; }
         Mod+WheelScrollLeft { focus-column-left; }
+        // Mod+Ctrl+wheel: двигать камеру по колонкам воркспейса вправо/влево.
+        Mod+Ctrl+WheelScrollRight { focus-column-right; }
+        Mod+Ctrl+WheelScrollLeft { focus-column-left; }
 
         // libinput reports touchpad scrolling separately (TouchpadScroll).
         Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-down; }
         Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-up; }
         Mod+TouchpadScrollRight { focus-column-right; }
         Mod+TouchpadScrollLeft { focus-column-left; }
+        Mod+Ctrl+TouchpadScrollRight { focus-column-right; }
+        Mod+Ctrl+TouchpadScrollLeft { focus-column-left; }
 
         // --- мониторы ---
         Mod+Shift+Left { focus-monitor-left; }
