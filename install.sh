@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-24.38"
+INSTALLER_BUILD="2026-12-25.39"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -817,7 +817,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   if grep -Eq '^\[widget\.taskbar\]' "$NOCTALIA_STATE" 2>/dev/null; then
     awk '
       /^\[/ { in_taskbar = ($0 ~ /^\[widget\.taskbar\]/) }
-      in_taskbar && /^[[:space:]]*pinned[[:space:]]*=/ { next }
+      in_taskbar && /^[[:space:]]*(pinned|pinned_opacity|active_opacity|inactive_opacity|show_active_indicator)[[:space:]]*=/ { next }
       { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \

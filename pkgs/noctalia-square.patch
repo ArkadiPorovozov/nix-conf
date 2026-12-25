@@ -217,3 +217,110 @@ index 9012b60..f34fa26 100644
      );
    }
  
+diff --git a/src/shell/bar/widgets/taskbar_widget.cpp b/src/shell/bar/widgets/taskbar_widget.cpp
+index 6ec5d43..ae4c10d 100644
+--- a/src/shell/bar/widgets/taskbar_widget.cpp
++++ b/src/shell/bar/widgets/taskbar_widget.cpp
+@@ -214,7 +214,7 @@ TaskbarWidget::TaskbarWidget(
+       m_focusedOutputOnly(m_configOptions.focusedOutputOnly), m_minimal(m_configOptions.minimal),
+       m_showActiveIndicator(m_configOptions.showActiveIndicator),
+       m_activeIndicatorColor(m_configOptions.activeIndicatorColor), m_activeOpacity(m_configOptions.activeOpacity),
+-      m_inactiveOpacity(m_configOptions.inactiveOpacity), m_pinnedOpacity(m_configOptions.pinnedOpacity),
++      m_inactiveOpacity(m_configOptions.inactiveOpacity),
+       m_focusedColor(m_configOptions.focusedColor), m_occupiedColor(m_configOptions.occupiedColor),
+       m_emptyColor(m_configOptions.emptyColor), m_urgentColor(m_configOptions.urgentColor),
+       m_windowTitleMaxWidth(static_cast<float>(m_configOptions.windowTitleMaxWidth)),
+@@ -1008,10 +1008,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
+     auto area = ui::inputArea({});
+     area->setFrameSize(tileWidthWithTitle, tileSize);
+     float tileOpacity = task.active ? m_activeOpacity : m_inactiveOpacity;
+-    // Pinned-but-not-running tiles are launchers, dim them so they don't read as open apps.
+-    if (task.pinned && !task.running) {
+-      tileOpacity *= m_pinnedOpacity;
+-    }
++    // Running state is shown by the indicator below; pinned launchers that
++    // are not running stay at the same opacity as other icons.
+     area->setOpacity(tileOpacity);
+     area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}));
+     auto* dragArea = area.get();
+@@ -1327,7 +1325,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
+             .height = lineThickness,
+         });
+         indicatorPtr = indicator.get();
+-        indicator->setVisible(task.active);
++        indicator->setVisible(task.running);
+         indicator->setPosition(tilePadding, std::round(tileSize));
+         area->addChild(std::move(indicator));
+       } else {
+@@ -1338,7 +1336,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
+             .height = d,
+         });
+         indicatorPtr = indicator.get();
+-        indicator->setVisible(task.active);
++        indicator->setVisible(task.running);
+         indicator->setPosition(std::round((tileSize - d) * 0.5F), std::round(tileSize - d - bottomInset));
+         area->addChild(std::move(indicator));
+       }
+@@ -1371,7 +1369,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
+         .activeIndicator = indicatorPtr,
+         .minimizeIndicator = minimizeIndicatorPtr,
+     });
+-    attachHover(*area, tileWidthWithTitle, tileSize);
++    // Taskbar icons have no hover/selection highlight; only running apps are marked.
+     return area;
+   };
+ 
+@@ -2960,13 +2958,10 @@ void TaskbarWidget::updateModels() {
+         if (comparison.activesChanged) {
+           if (tile.area != nullptr) {
+             float opacity = task.active ? m_activeOpacity : m_inactiveOpacity;
+-            if (task.pinned && !task.running) {
+-              opacity *= m_pinnedOpacity;
+-            }
+             tile.area->setOpacity(opacity);
+           }
+           if (tile.activeIndicator != nullptr) {
+-            tile.activeIndicator->setVisible(task.active);
++            tile.activeIndicator->setVisible(task.running);
+           }
+         }
+       }
+diff --git a/src/system/terminal_launch.cpp b/src/system/terminal_launch.cpp
+index 7985743..e4ef632 100644
+--- a/src/system/terminal_launch.cpp
++++ b/src/system/terminal_launch.cpp
+@@ -120,6 +120,13 @@ namespace {
+     return terminal == "gnome-terminal" || terminal == "kgx" || terminal == "ptyxis";
+   }
+ 
++  // xfce4-terminal's -e/--command takes one argument string, so passing the
++  // shell command as separate argv entries breaks. Use -x/--execute, which
++  // consumes the remainder of the command line.
++  bool usesExecuteRemainder(std::string_view terminal) {
++    return terminal == "xfce4-terminal" || terminal.ends_with("/xfce4-terminal");
++  }
++
+ } // namespace
+ 
+ namespace terminal_launch {
+@@ -139,7 +146,9 @@ namespace terminal_launch {
+     }
+ 
+     const std::string termBin = terminal.front();
+-    if (usesCommandSeparator(termBin)) {
++    if (usesExecuteRemainder(termBin)) {
++      terminal.emplace_back("-x");
++    } else if (usesCommandSeparator(termBin)) {
+       terminal.emplace_back("--");
+     } else {
+       terminal.emplace_back("-e");
+--- a/src/shell/bar/widgets/taskbar_widget.h
++++ b/src/shell/bar/widgets/taskbar_widget.h
+@@ -279,7 +279,6 @@
+   ColorSpec m_activeIndicatorColor = colorSpecFromRole(ColorRole::Primary);
+   float m_activeOpacity = 1.0F;
+   float m_inactiveOpacity = 1.0F;
+-  float m_pinnedOpacity = 0.5F;
+   ColorSpec m_focusedColor = colorSpecFromRole(ColorRole::Primary);
+   ColorSpec m_occupiedColor = colorSpecFromRole(ColorRole::Secondary);
+   ColorSpec m_emptyColor = colorSpecFromRole(ColorRole::Secondary);
