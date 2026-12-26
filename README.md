@@ -79,15 +79,43 @@ Windows ESP **не форматировать**, смонтировать в `/b
 
 ## 3. Установка конфига одной командой
 
-После первого входа в установленную систему — одной строкой:
+После первого входа в установленную систему — одной строкой (перебор зеркал,
+jsDelivr в РФ блокируется РКН и оставлен только последним запасным):
 
 ```bash
-curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | bash
+bash -c '
+set -u
+f="$(mktemp)"
+for u in \
+  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/get.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
+do
+  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
+     && bash -n "$f" \
+     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_GET_EOF" ]
+  then exec bash "$f"; fi
+done
+echo "Не удалось скачать get.sh — проверь сеть и повтори." >&2
+exit 1
+'
 ```
 
-`get.sh` — крошечный загрузчик (сам кэш jsDelivr ему не мешает): качает
-актуальный `install.sh` с зеркал (raw, githack, jsdelivr, ghproxy), проверяет
-`bash -n` и маркер конца `# WIN98_INSTALLER_EOF`, затем запускает его.
+Если `raw.githubusercontent.com` доступен, можно короче:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | bash
+```
+
+`get.sh` — крошечный загрузчик: качает актуальный `install.sh` с зеркал
+(raw, github, githack, ghproxy.net, gh-proxy.com, gh-proxy.org, gh.llkk.cc,
+jsdelivr последним), проверяет `bash -n` и маркер конца
+`# WIN98_INSTALLER_EOF`, затем запускает его.
 
 Если хочется без загрузчика — та же установка одним блоком:
 
@@ -95,22 +123,20 @@ curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | ba
 bash -c '
 set -u
 f="$(mktemp)"
-# jsDelivr кэширует файлы ветки надолго: сбрасываем кэш, иначе можно скачать
-# старый install.sh. Ошибка purge не критична — сработают другие зеркала.
-curl -fsS --max-time 15 \
-  https://purge.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
-  >/dev/null 2>&1 || true
-sleep 1
 for u in \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/install.sh \
   https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
        --connect-timeout 15 --max-time 120 "$u" -o "$f" \
      && bash -n "$f" \
-     && [ "$(tail -n 1 "$f")" = "# WIN98_INSTALLER_EOF" ]
+     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
   then exec bash "$f"; fi
 done
 echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
@@ -122,7 +148,7 @@ exit 1
 (`curl: (56) Recv failure: Connection reset by peer`) bash получает обрезанный
 скрипт, печатает `unexpected EOF while looking for matching` и успевает
 выполнить только часть установщика. Команда выше качает скрипт в файл с
-ретраями по трём зеркалам, проверяет синтаксис (`bash -n`) и маркер конца
+ретраями по нескольким зеркалам, проверяет синтаксис (`bash -n`) и маркер конца
 `# WIN98_INSTALLER_EOF` и только потом запускает.
 
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
@@ -130,7 +156,27 @@ LuaTools для Steam, VSCord) ставятся тем же способом с 
 `bash -c '...'`:
 
 ```bash
-curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | EXTRAS=1 bash
+EXTRAS=1 bash -c '
+set -u
+f="$(mktemp)"
+for u in \
+  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/get.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
+do
+  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
+     && bash -n "$f" \
+     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_GET_EOF" ]
+  then exec bash "$f"; fi
+done
+echo "Не удалось скачать get.sh — проверь сеть и повтори." >&2
+exit 1
+'
 ```
 
 или без загрузчика:
@@ -139,20 +185,20 @@ curl -fsSL https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh | EX
 EXTRAS=1 bash -c '
 set -u
 f="$(mktemp)"
-curl -fsS --max-time 15 \
-  https://purge.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
-  >/dev/null 2>&1 || true
-sleep 1
 for u in \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/install.sh \
   https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
        --connect-timeout 15 --max-time 120 "$u" -o "$f" \
      && bash -n "$f" \
-     && [ "$(tail -n 1 "$f")" = "# WIN98_INSTALLER_EOF" ]
+     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
   then exec bash "$f"; fi
 done
 echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
@@ -165,9 +211,11 @@ exit 1
 `EXTRAS=0 bash ~/nixos-config/install.sh`.
 
 `raw.githubusercontent.com` — основной источник свежего файла (без долгого
-кэша), `raw.githack.com` — его CDN-зеркало; jsDelivr отдаёт закэшированный
-`install.sh` (purge выше помогает, но может быть throttled), поэтому он
-запасной. Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
+кэша), `github.com/.../raw` и `raw.githack.com`, а также gh-прокси
+(`ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`, `gh.llkk.cc`) — запасные
+зеркала, если РКН режет GitHub. jsDelivr оставлен последним: в РФ он
+блокируется и вдобавок отдаёт закэшированный `install.sh`, поэтому основной
+командой выше лучше не пользоваться. Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
 перезапускает установщик уже новой версией; дальше ставится ровно проверенная
 ревизия. Если обновление не нужно
 и надо поставить текущую копию скрипта без проверки, добавь флаг
