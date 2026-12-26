@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.48"
+INSTALLER_BUILD="2026-12-25.49"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -253,8 +253,7 @@ if [ -z "$SRC" ]; then
     "https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
     "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
     "https://gh-proxy.com/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
-    "https://gh-proxy.org/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
-    "https://gh.llkk.cc/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
+    "https://gh-proxy.org/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
   do
     say INFO "Downloading $SRC_LABEL: $url"
     rm -rf "$SRC"

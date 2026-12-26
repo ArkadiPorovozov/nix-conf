@@ -93,7 +93,6 @@ for u in \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
 do
   if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
@@ -113,7 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.s
 ```
 
 `get.sh` — крошечный загрузчик: качает актуальный `install.sh` с зеркал
-(raw, github, githack, ghproxy.net, gh-proxy.com, gh-proxy.org, gh.llkk.cc,
+(raw, github, githack, ghproxy.net, gh-proxy.com, gh-proxy.org,
 jsdelivr последним), проверяет `bash -n` и маркер конца
 `# WIN98_INSTALLER_EOF`, затем запускает его.
 
@@ -130,7 +129,6 @@ for u in \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
@@ -166,7 +164,6 @@ for u in \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
 do
   if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
@@ -192,7 +189,6 @@ for u in \
   https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://gh.llkk.cc/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
 do
   if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
@@ -212,7 +208,7 @@ exit 1
 
 `raw.githubusercontent.com` — основной источник свежего файла (без долгого
 кэша), `github.com/.../raw` и `raw.githack.com`, а также gh-прокси
-(`ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`, `gh.llkk.cc`) — запасные
+(`ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`) — запасные
 зеркала, если РКН режет GitHub. jsDelivr оставлен последним: в РФ он
 блокируется и вдобавок отдаёт закэшированный `install.sh`, поэтому основной
 командой выше лучше не пользоваться. Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и

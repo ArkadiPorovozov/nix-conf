@@ -20,10 +20,10 @@ for u in \
   "https://ghproxy.net/$RAW" \
   "https://gh-proxy.com/$RAW" \
   "https://gh-proxy.org/$RAW" \
-  "https://gh.llkk.cc/$RAW" \
   "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/install.sh"
 do
-  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" 2>/dev/null \
+  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 90 \
+       --speed-time 20 --speed-limit 256 "$u" -o "$f" 2>/dev/null \
      && bash -n "$f" \
      && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
   then
