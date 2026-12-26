@@ -1,3 +1,369 @@
+diff --git a/crates/tuigreet-config/src/schema.rs b/crates/tuigreet-config/src/schema.rs
+index 68b4a85..14db05d 100644
+--- a/crates/tuigreet-config/src/schema.rs
++++ b/crates/tuigreet-config/src/schema.rs
+@@ -492,7 +492,7 @@ pub struct ThemeConfig {
+ #[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq)]
+ pub struct BackgroundConfig {
+   /// Which animation to run. `None` or `"none"` disables animations.
+-  /// Currently supported: `"doom"`, `"matrix"`.
++  /// Currently supported: `"doom"`, `"matrix"`, `"nixos"`.
+   #[serde(default)]
+   pub kind: Option<String>,
+ 
+@@ -508,6 +508,19 @@ pub struct BackgroundConfig {
+   /// Parameters for the cmatrix-style digital rain effect.
+   #[serde(default)]
+   pub matrix: MatrixConfig,
++
++  /// Parameters for the static NixOS snowflake line art.
++  #[serde(default)]
++  pub nixos: NixosConfig,
++}
++
++/// Parameters for the NixOS snowflake background.
++#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
++pub struct NixosConfig {
++  /// Colour of the logo lines. Accepts `#RRGGBB`, `0xRRGGBB`, or any color
++  /// name accepted by ratatui.
++  #[serde(default)]
++  pub color: Option<String>,
+ }
+ 
+ /// Parameters for the DOOM-style fire animation. Field names mirror Ly's
+diff --git a/crates/tuigreet/src/greeter.rs b/crates/tuigreet/src/greeter.rs
+index d07ae76..9d310e8 100644
+--- a/crates/tuigreet/src/greeter.rs
++++ b/crates/tuigreet/src/greeter.rs
+@@ -788,7 +788,8 @@ impl Greeter {
+     opts.optopt(
+       "",
+       "background",
+-      "background animation to render behind the login UI ('doom' or 'none')",
++      "background animation to render behind the login UI ('doom', \
++       'matrix', 'nixos' or 'none')",
+       "NAME",
+     );
+     opts.optopt(
+@@ -1121,7 +1122,7 @@ impl Greeter {
+     &mut self,
+     cfg: &tuigreet_config::BackgroundConfig,
+   ) {
+-    use crate::ui::bg_animation::{Kind, doom, matrix};
++    use crate::ui::bg_animation::{Kind, doom, matrix, nixos};
+ 
+     let Some(kind) = cfg.kind.as_deref().and_then(Kind::from_name) else {
+       if let Some(name) = cfg.kind.as_deref()
+@@ -1169,6 +1170,12 @@ impl Greeter {
+           mutate_chance: cfg.matrix.mutate_chance.unwrap_or(d.mutate_chance),
+         })
+       },
++      Kind::Nixos => {
++        let d = nixos::Options::default();
++        AnimationSpec::Nixos(nixos::Options {
++          color: parse(&cfg.nixos.color, d.color),
++        })
++      },
+     };
+     self.animation = Some(bg_animation::build(&spec));
+     self.animation_fps = Some(cfg.fps.unwrap_or(ANIMATION_DEFAULT_FPS));
+diff --git a/crates/tuigreet/src/ui/bg_animation/mod.rs b/crates/tuigreet/src/ui/bg_animation/mod.rs
+index dff1af6..864d42d 100644
+--- a/crates/tuigreet/src/ui/bg_animation/mod.rs
++++ b/crates/tuigreet/src/ui/bg_animation/mod.rs
+@@ -2,6 +2,7 @@
+ 
+ pub mod doom;
+ pub mod matrix;
++pub mod nixos;
+ 
+ use std::str::FromStr;
+ 
+@@ -24,6 +25,7 @@ pub trait Animation: Send + Sync {
+ pub enum Kind {
+   Doom,
+   Matrix,
++  Nixos,
+ }
+ 
+ /// Catalog entry for a registered animation kind.
+@@ -46,6 +48,11 @@ pub const KINDS: &[KindInfo] = &[
+     name:  "matrix",
+     label: "Matrix",
+   },
++  KindInfo {
++    kind:  Kind::Nixos,
++    name:  "nixos",
++    label: "NixOS Logo",
++  },
+ ];
+ 
+ impl Kind {
+@@ -54,6 +61,7 @@ impl Kind {
+     match name.trim().to_ascii_lowercase().as_str() {
+       "doom" | "fire" => Some(Self::Doom),
+       "matrix" | "cmatrix" => Some(Self::Matrix),
++      "nixos" | "logo" | "snowflake" => Some(Self::Nixos),
+       _ => None,
+     }
+   }
+@@ -64,6 +72,7 @@ impl Kind {
+ pub enum AnimationSpec {
+   Doom(doom::Options),
+   Matrix(matrix::Options),
++  Nixos(nixos::Options),
+ }
+ 
+ /// Construct an animation matching `spec`'s variant.
+@@ -71,6 +80,7 @@ pub fn build(spec: &AnimationSpec) -> Box<dyn Animation> {
+   match spec {
+     AnimationSpec::Doom(opts) => Box::new(doom::Doom::new(opts.clone())),
+     AnimationSpec::Matrix(opts) => Box::new(matrix::Matrix::new(opts.clone())),
++    AnimationSpec::Nixos(opts) => Box::new(nixos::Logo::new(opts.clone())),
+   }
+ }
+ 
+@@ -81,6 +91,7 @@ impl Kind {
+     match self {
+       Self::Doom => AnimationSpec::Doom(doom::Options::default()),
+       Self::Matrix => AnimationSpec::Matrix(matrix::Options::default()),
++      Self::Nixos => AnimationSpec::Nixos(nixos::Options::default()),
+     }
+   }
+ }
+@@ -140,5 +151,8 @@ mod tests {
+     assert_eq!(Kind::from_name(""), None);
+     assert_eq!(Kind::from_name("matrix"), Some(Kind::Matrix));
+     assert_eq!(Kind::from_name("CMATRIX"), Some(Kind::Matrix));
++    assert_eq!(Kind::from_name("nixos"), Some(Kind::Nixos));
++    assert_eq!(Kind::from_name("logo"), Some(Kind::Nixos));
++    assert_eq!(Kind::from_name("SNOWFLAKE"), Some(Kind::Nixos));
+   }
+ }
+diff --git a/crates/tuigreet/src/ui/bg_animation/nixos.rs b/crates/tuigreet/src/ui/bg_animation/nixos.rs
+new file mode 100644
+index 0000000..0a1e83d
+--- /dev/null
++++ b/crates/tuigreet/src/ui/bg_animation/nixos.rs
+@@ -0,0 +1,218 @@
++//! Static NixOS snowflake line art rendered behind the login UI.
++
++use tui::{
++  buffer::Buffer,
++  layout::{Position, Rect},
++  style::Color,
++};
++
++use super::Animation;
++
++/// Default logo colour: subtle grey that stays behind the login form.
++const DEFAULT_COLOR: Color = Color::Rgb(0x55, 0x55, 0x55);
++
++/// Window padding + top info row (time).
++const TOP_CHROME: u16 = 2;
++/// Status bar + window padding.
++const BOTTOM_CHROME: u16 = 2;
++/// Tallest prompt container (password step) in the Win98 layout.
++const PROMPT_BAND_HEIGHT: u16 = 5;
++
++/// Large snowflake used on 1080p and taller terminals.
++const LOGO_LARGE: &[&str] = &[
++  r"        /  \    \   |   /",
++  r"        \   \    \   \ /   /",
++  r"         \   \    \   /   /",
++  r"     |--       -   \|   //   /\",
++  r"    /---------------\|  \\  /  \",
++  r"         //  /        \   \/   /",
++  r"        /   /          \  /   /",
++  r"//------   /            \|    ----\\",
++  r" \----    /\            /   ------/",
++  r"     /   |  \          /  /|",
++  r"   /|  /|\|  \\-----------/----",
++  r"    \ /    \   \               |",
++  r"     \    /     \--- \   \-   /",
++  r"         /   /   \    \   \",
++  r"        |   / \   \    |   \",
++  r"         \ /   \   \    \-/",
++];
++
++/// Medium snowflake used on 900p/1050p terminals.
++const LOGO_MEDIUM: &[&str] = &[
++  r"      |--\  \\--\ |--\",
++  r"      \|  \  \\ \/  |/",
++  r"    /---   ---\\   /   /",
++  r"   /-----------\\  \  | \",
++  r"       |--/      \  |/  |",
++  r" -----/  |        |||  /---",
++  r"|       /          /       |",
++  r" ---/  / |        |  /-----",
++  r"   |  /|  \|--------/----",
++  r"   \|/  \  \\           /",
++  r"       |/   \\---\  ---/",
++  r"      /  |/|  \  \\ ||",
++  r"       --   ---\   --",
++];
++
++/// Compact snowflake used on 768p/800p terminals.
++const LOGO_COMPACT: &[&str] = &[
++  r"     | \   \ \ /  |",
++  r"      \ \   \ \| /",
++  r"   /---  ---\\  /  /|",
++  r"  /-----------|  |/  /",
++  r"     |  /      | /  /",
++  r"|      /        /      |",
++  r"  -/  / \      | /|",
++  r"  \ //|\ \\   ---/  /",
++  r"   \   /  |----  ---|",
++  r"      / /\ |\ \| \",
++  r"     \ /    |   \",
++];
++
++/// Smaller snowflake used on 720p terminals.
++const LOGO_MID: &[&str] = &[
++  r"    |-\  --\ /-/",
++  r"   --\ |--\ / /",
++  r"  /   --   \ | /|\",
++  r"    |//|    \ / //",
++  r"\--  /|      / ----\",
++  r"  | // |    / |",
++  r"  |/  / \-  --- -/",
++  r"     | | \  | \",
++  r"    |-/ \-\  \-/",
++];
++
++/// Small fallback based on the NixOS neofetch logo.
++const LOGO_SMALL: &[&str] = &[
++  r"  \\  \\ //",
++  r" ==\\__\\/ //",
++  r"   //   \\//",
++  r"==//     //==",
++  r" //\\___//",
++  r"// /\\  \\==",
++  r"  // \\  \\",
++];
++
++const LOGOS: &[&[&str]] =
++  &[LOGO_LARGE, LOGO_MEDIUM, LOGO_COMPACT, LOGO_MID, LOGO_SMALL];
++
++/// Configurable parameters for the NixOS background logo.
++#[derive(Debug, Clone)]
++pub struct Options {
++  /// Colour of the logo lines.
++  pub color: Color,
++}
++
++impl Default for Options {
++  fn default() -> Self {
++    Self { color: DEFAULT_COLOR }
++  }
++}
++
++/// Static ASCII snowflake painted above the centred login form.
++pub struct Logo {
++  opts: Options,
++}
++
++impl Logo {
++  pub fn new(opts: Options) -> Self {
++    Self { opts }
++  }
++}
++
++fn art_size(art: &[&str]) -> (u16, u16) {
++  let width = art.iter().map(|line| line.chars().count()).max().unwrap_or(0);
++  (width as u16, art.len() as u16)
++}
++
++impl Animation for Logo {
++  fn resize(&mut self, _area: Rect) {}
++
++  fn step(&mut self) {}
++
++  fn render(&self, area: Rect, buf: &mut Buffer) {
++    let main_top = area.y.saturating_add(TOP_CHROME);
++    let main_height = area.height.saturating_sub(TOP_CHROME + BOTTOM_CHROME);
++    if area.width < 5 || main_height == 0 {
++      return;
++    }
++
++    // Keep the logo above the vertical band used by the prompt. The band uses
++    // the tallest (password) prompt height so the logo does not jump between
++    // the username and password steps.
++    let reserved_top = main_top
++      + main_height.saturating_sub(PROMPT_BAND_HEIGHT) / 2;
++    let available_height = reserved_top.saturating_sub(main_top);
++    if available_height == 0 {
++      return;
++    }
++
++    let mut chosen = None;
++    for art in LOGOS {
++      let (width, height) = art_size(art);
++      if height <= available_height && width <= area.width {
++        chosen = Some(*art);
++        break;
++      }
++    }
++
++    if let Some(art) = chosen {
++      let (width, height) = art_size(art);
++      let x0 = area.x + (area.width - width) / 2;
++      let y0 = main_top + (available_height - height) / 2;
++
++      for (row, line) in art.iter().enumerate() {
++        for (col, ch) in line.chars().enumerate() {
++          if ch == ' ' {
++            continue;
++          }
++          let x = x0 + col as u16;
++          let y = y0 + row as u16;
++          if let Some(cell) = buf.cell_mut(Position { x, y }) {
++            cell.set_char(ch);
++            cell.set_fg(self.opts.color);
++            cell.set_bg(Color::Reset);
++          }
++        }
++      }
++    } else if available_height >= 1 && area.width >= 5 {
++      // Tiny terminals: draw a compact wordmark above the prompt.
++      let label = "NixOS";
++      let x0 = area.x + (area.width - 5) / 2;
++      let y0 = reserved_top.saturating_sub(1);
++      for (i, ch) in label.chars().enumerate() {
++        if let Some(cell) = buf.cell_mut(Position { x: x0 + i as u16, y: y0 })
++        {
++          cell.set_char(ch);
++          cell.set_fg(self.opts.color);
++          cell.set_bg(Color::Reset);
++        }
++      }
++    }
++  }
++}
++
++#[cfg(test)]
++mod tests {
++  use super::*;
++
++  #[test]
++  fn paints_logo_above_prompt_band() {
++    let area = Rect::new(0, 0, 120, 40);
++    let mut buf = Buffer::empty(area);
++    let mut logo = Logo::new(Options::default());
++    logo.resize(area);
++    logo.step();
++    logo.render(area, &mut buf);
++
++    let painted = (0..area.width)
++      .any(|x| buf[(x, 4)].symbol() != " ");
++    assert!(painted, "logo should paint in the area above the prompt");
++
++    let prompt_y = area.height / 2;
++    let in_prompt = (0..area.width)
++      .any(|x| buf[(x, prompt_y)].symbol() != " ");
++    assert!(!in_prompt, "logo must stay out of the centred prompt band");
++  }
++}
 diff --git a/crates/tuigreet/src/ui/common/menu.rs b/crates/tuigreet/src/ui/common/menu.rs
 index 3ce9b01..6c4092a 100644
 --- a/crates/tuigreet/src/ui/common/menu.rs

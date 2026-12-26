@@ -28,7 +28,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
 | `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
-| `pkgs/tuigreet-win98.nix` | tuigreet с Win98-рамкой `+-----+` (патч ASCII-углов/линий) |
+| `pkgs/tuigreet-win98.nix` | tuigreet с Win98-рамкой `+-----+` и фоновой ASCII-снежинкой NixOS |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
@@ -307,8 +307,9 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 
 * В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
   Экран входа оформлен в Win98Dark: консольный шрифт Monocraft 12x24,
-  без синего, заголовок `NixOS` и ASCII-рамка `+-----+` (`+` на углах,
-  `-` и `|` на сторонах). Настройки лежат в `/etc/tuigreet/config.toml`
+  без синего, заголовок `NixOS`, ASCII-рамка `+-----+` (`+` на углах,
+  `-` и `|` на сторонах) и фоновая ASCII-снежинка NixOS тонкими серыми
+  линиями над формой логина. Настройки лежат в `/etc/tuigreet/config.toml`
   (генерируются из `modules/desktop.nix`); после `switch` новый вид
   применится после перезагрузки, текущая сессия не рвётся.
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,

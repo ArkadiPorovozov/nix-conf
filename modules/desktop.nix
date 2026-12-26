@@ -46,6 +46,16 @@ let
     input = "#ffffff"
     action = "#a0a0a0"
     button = "#a0a0a0"
+
+    # Фон экрана входа: статичная ASCII-снежинка NixOS тонкими серыми
+    # линиями над окном логина. fps=2 — штатный минимум tuigreet,
+    # без лишних перерисовок.
+    [background]
+    kind = "nixos"
+    fps = 2
+
+    [background.nixos]
+    color = "#555555"
   '';
 in
 {
@@ -88,7 +98,8 @@ in
   };
 
   # Темы/раскладка tuigreet: чёрно-серый Win98Dark, без синего, компактное
-  # окно 52 колонки, заголовок NixOS, рамка +--+ из патча выше.
+  # окно 52 колонки, заголовок NixOS, рамка +--+ и ASCII-снежинка NixOS
+  # над формой логина (из патча выше).
   environment.etc."tuigreet/config.toml".source = tuigreetConfig;
 
   # Консольный шрифт для TTY-логина: Monocraft 12x24 (PSF2), плюс палитра
