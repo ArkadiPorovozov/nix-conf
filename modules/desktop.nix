@@ -134,6 +134,11 @@ in
   systemd.services.greetd.restartIfChanged = false;
   systemd.services.greetd.stopIfChanged = false;
 
+  # Вторая консоль (Ctrl+Alt+F2) с обычным входом: greetd занимает tty1,
+  # поэтому явно запускаем getty на tty2 — иначе переключиться некуда
+  # и ввести команды/посмотреть `top` нельзя.
+  systemd.targets.getty.wants = [ "getty@tty2.service" ];
+
   # --- периферия ------------------------------------------------------------
   services.upower.enable = true;
   services.power-profiles-daemon.enable = true;
