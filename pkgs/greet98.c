@@ -37,12 +37,14 @@
 #define MAX_PASS 127
 #define MAX_JSON (256u * 1024u)
 
-/* ANSI SGR colours mapped through NixOS console.colors (Win98Dark palette). */
-#define COL_LOGO   "\x1b[0;34;40m"      /* console slot 4 = #555555 grey */
-#define COL_BORDER "\x1b[0;1;30;40m"    /* bright black = #3a3a3a */
-#define COL_TEXT   "\x1b[0;37;40m"      /* white slot = #a0a0a0 */
-#define COL_WHITE  "\x1b[0;1;37;40m"    /* bright white = #ffffff */
-#define COL_ERROR  "\x1b[0;1;31;40m"    /* bright red = #ff5555 */
+/* Cell colours mapped to ANSI SGR through NixOS console.colors (Win98Dark). */
+enum {
+  COL_TEXT = 0,
+  COL_LOGO,   /* console slot 4  = #555555 grey */
+  COL_BORDER, /* bright black    = #3a3a3a */
+  COL_WHITE,  /* bright white    = #ffffff */
+  COL_ERROR,  /* bright red      = #ff5555 */
+};
 
 /* ASCII art copied from tuigreet's nixos background module. */
 static const char *const LOGO_LARGE[] = {
@@ -701,6 +703,27 @@ static int req_cancel(int fd)
   return ipc_send(fd, "{\"type\":\"cancel_session\"}");
 }
 
+/* Cancel the session under configuration and consume its response, so the
+ * greetd IPC stream stays in sync for the next CreateSession.  greetd keeps
+ * a failed authentication session in `configuring`; without this request
+ * every later CreateSession is rejected with "a session is already being
+ * configured". */
+static int cancel_active(struct App *app)
+{
+  char *raw;
+
+  if (!app->auth_active)
+    return 0;
+  app->auth_active = 0;
+  if (req_cancel(app->ipc_fd) < 0)
+    return -1;
+  raw = ipc_recv(app->ipc_fd);
+  if (!raw)
+    return -1;
+  free(raw);
+  return 0;
+}
+
 static void format_clock(char *buf, size_t cap)
 {
   time_t now = time(NULL);
@@ -785,64 +808,146 @@ static void get_size(int *cols, int *rows)
   }
 }
 
-static void emit_at(struct StrBuf *sb, int y, int x, const char *color,
-                    const char *text)
+struct Cell {
+  char ch[5];
+  unsigned char color;
+};
+
+struct Frame {
+  int rows;
+  int cols;
+  struct Cell *cells;
+};
+
+static struct Cell *g_prev_cells = NULL;
+static int g_prev_rows = 0;
+static int g_prev_cols = 0;
+static int g_prev_cursor_visible = 0;
+static int g_prev_cursor_y = 0;
+static int g_prev_cursor_x = 0;
+static int g_force_full_redraw = 0;
+
+static const char *color_sgr(unsigned char color)
 {
-  sb_printf(sb, "\x1b[%d;%dH%s", y + 1, x + 1, color);
-  sb_puts(sb, text);
+  switch (color) {
+  case COL_LOGO:
+    return "\x1b[0;34;40m";
+  case COL_BORDER:
+    return "\x1b[0;1;30;40m";
+  case COL_WHITE:
+    return "\x1b[0;1;37;40m";
+  case COL_ERROR:
+    return "\x1b[0;1;31;40m";
+  case COL_TEXT:
+  default:
+    return "\x1b[0;37;40m";
+  }
 }
 
-static void emit_clipped(struct StrBuf *sb, int y, int x, int maxw,
-                         const char *color, const char *text)
+static void frame_begin(struct Frame *f, int rows, int cols)
+{
+  size_t n;
+  size_t i;
+
+  if (rows < 1)
+    rows = 1;
+  if (cols < 1)
+    cols = 1;
+  n = (size_t)rows * (size_t)cols;
+  f->cells = malloc(n * sizeof *f->cells);
+  if (!f->cells) {
+    f->rows = 0;
+    f->cols = 0;
+    return;
+  }
+  f->rows = rows;
+  f->cols = cols;
+  for (i = 0; i < n; i++) {
+    f->cells[i].ch[0] = ' ';
+    f->cells[i].ch[1] = '\0';
+    f->cells[i].color = COL_TEXT;
+  }
+}
+
+static void frame_end(struct Frame *f)
+{
+  free(f->cells);
+  f->cells = NULL;
+  f->rows = 0;
+  f->cols = 0;
+}
+
+static size_t utf8_char_len(const char *p)
+{
+  unsigned char c = (unsigned char)*p;
+  int n = 1;
+  int i;
+
+  if ((c & 0xe0u) == 0xc0u)
+    n = 2;
+  else if ((c & 0xf0u) == 0xe0u)
+    n = 3;
+  else if ((c & 0xf8u) == 0xf0u)
+    n = 4;
+  for (i = 1; i < n; i++) {
+    if (!p[i] || ((unsigned char)p[i] & 0xc0u) != 0x80u) {
+      n = 1;
+      break;
+    }
+  }
+  return (size_t)n;
+}
+
+static void emit_clipped(struct Frame *f, int y, int x, int maxw,
+                         unsigned char color, const char *text)
 {
   const char *p = text;
   int count = 0;
 
-  if (maxw <= 0)
+  if (!f->cells || y < 0 || y >= f->rows || x < 0 || maxw <= 0)
     return;
   while (*p && count < maxw) {
-    unsigned char c = (unsigned char)*p;
-    int n = 1;
-    int i;
-    if ((c & 0xe0u) == 0xc0u)
-      n = 2;
-    else if ((c & 0xf0u) == 0xe0u)
-      n = 3;
-    else if ((c & 0xf8u) == 0xf0u)
-      n = 4;
-    for (i = 1; i < n; i++) {
-      if (!p[i] || ((unsigned char)p[i] & 0xc0u) != 0x80u)
-        n = 1;
-    }
+    int cx = x + count;
+    size_t n;
+    struct Cell *cell;
+
+    if (cx >= f->cols)
+      break;
+    n = utf8_char_len(p);
+    cell = &f->cells[(size_t)y * (size_t)f->cols + (size_t)cx];
+    memcpy(cell->ch, p, n);
+    cell->ch[n] = '\0';
+    cell->color = color;
     p += n;
     count++;
   }
-  if (p == text)
-    return;
-  sb_printf(sb, "\x1b[%d;%dH%s", y + 1, x + 1, color);
-  sb_putn(sb, text, (size_t)(p - text));
 }
 
-static void emit_centered(struct StrBuf *sb, int y, int cols,
-                          const char *color, const char *text)
+static void emit_at(struct Frame *f, int y, int x, unsigned char color,
+                    const char *text)
+{
+  if (!f->cells || x < 0 || x >= f->cols)
+    return;
+  emit_clipped(f, y, x, f->cols - x, color, text);
+}
+
+static void emit_centered(struct Frame *f, int y, unsigned char color,
+                          const char *text)
 {
   int len = (int)utf8_count(text);
-  int maxw = cols;
-  int x = 0;
+  int x;
 
-  if (y < 0 || maxw <= 0)
+  if (!f->cells || y < 0 || y >= f->rows || f->cols <= 0)
     return;
-  if (len > maxw) {
-    /* Clip from the start only for absurdly narrow terminals. */
+  if (len > f->cols)
     x = 0;
-  } else {
-    x = (cols - len) / 2;
-  }
-  emit_clipped(sb, y, x, maxw - x, color, text);
+  else
+    x = (f->cols - len) / 2;
+  emit_clipped(f, y, x, f->cols - x, color, text);
 }
 
-static void draw_dashes(struct StrBuf *sb, int y, int x, int count,
-                        const char *color)
+static void draw_dashes(struct Frame *f, int y, int x, int count,
+                        unsigned char color)
 {
   char buf[128];
 
@@ -852,7 +957,106 @@ static void draw_dashes(struct StrBuf *sb, int y, int x, int count,
     count = (int)sizeof buf - 1;
   memset(buf, '-', (size_t)count);
   buf[count] = '\0';
-  emit_at(sb, y, x, color, buf);
+  emit_at(f, y, x, color, buf);
+}
+
+/* Output only cells that changed since the previous frame.  This avoids the
+ * full-screen clear (\x1b[2J) on every keypress/clock tick that made the
+ * console flash and erased parts of the frame. */
+static void flush_frame(const struct Frame *f, int cursor_visible,
+                        int cursor_y, int cursor_x)
+{
+  struct StrBuf diff;
+  struct StrBuf out;
+  int full = 0;
+  int cells_changed = 0;
+  int cursor_changed;
+  int y, x;
+  int last_y = -1, last_x = -1;
+  int active_color = -1;
+  size_t count;
+
+  if (!f->cells || f->rows <= 0 || f->cols <= 0)
+    return;
+
+  count = (size_t)f->rows * (size_t)f->cols;
+  if (g_force_full_redraw || !g_prev_cells ||
+      g_prev_rows != f->rows || g_prev_cols != f->cols) {
+    full = 1;
+    g_force_full_redraw = 0;
+    free(g_prev_cells);
+    g_prev_cells = malloc(count * sizeof *g_prev_cells);
+    if (g_prev_cells) {
+      g_prev_rows = f->rows;
+      g_prev_cols = f->cols;
+    } else {
+      g_prev_rows = 0;
+      g_prev_cols = 0;
+    }
+  }
+
+  cursor_changed = cursor_visible != g_prev_cursor_visible ||
+                   (cursor_visible &&
+                    (cursor_y != g_prev_cursor_y ||
+                     cursor_x != g_prev_cursor_x));
+
+  sb_init(&diff);
+  for (y = 0; y < f->rows; y++) {
+    for (x = 0; x < f->cols; x++) {
+      const struct Cell *cell =
+          &f->cells[(size_t)y * (size_t)f->cols + (size_t)x];
+      int changed;
+
+      if (full) {
+        changed = 1;
+      } else {
+        const struct Cell *old =
+            &g_prev_cells[(size_t)y * (size_t)f->cols + (size_t)x];
+        changed = old->color != cell->color ||
+                  strcmp(old->ch, cell->ch) != 0;
+      }
+      if (!changed)
+        continue;
+
+      if (y != last_y || x != last_x) {
+        sb_printf(&diff, "\x1b[%d;%dH", y + 1, x + 1);
+        last_y = y;
+        last_x = x;
+      }
+      if ((int)cell->color != active_color) {
+        sb_puts(&diff, color_sgr(cell->color));
+        active_color = (int)cell->color;
+      }
+      sb_puts(&diff, cell->ch);
+      last_x++;
+      cells_changed = 1;
+    }
+  }
+
+  if (g_prev_cells && (full || cells_changed))
+    memcpy(g_prev_cells, f->cells, count * sizeof *g_prev_cells);
+  g_prev_cursor_visible = cursor_visible;
+  if (cursor_visible) {
+    g_prev_cursor_y = cursor_y;
+    g_prev_cursor_x = cursor_x;
+  }
+
+  if (!cells_changed && !cursor_changed) {
+    sb_free(&diff);
+    return;
+  }
+
+  sb_init(&out);
+  sb_puts(&out, "\x1b[?25l");
+  if (diff.data && diff.len)
+    sb_putn(&out, diff.data, diff.len);
+  if (cursor_visible)
+    sb_printf(&out, "\x1b[%d;%dH\x1b[?25h", cursor_y + 1, cursor_x + 1);
+  sb_puts(&out, "\x1b[0m");
+  if (out.data && out.len)
+    write_all(STDOUT_FILENO, out.data, out.len);
+  sb_free(&out);
+  sb_free(&diff);
 }
 
 static void draw_app(const struct App *app)
@@ -864,16 +1068,16 @@ static void draw_app(const struct App *app)
   int show_cursor = 0;
   int cursor_y = 0, cursor_x = 0;
   char clockbuf[64];
-  struct StrBuf sb;
+  struct Frame fr;
 
   get_size(&cols, &rows);
-  sb_init(&sb);
-  sb_puts(&sb, "\x1b[0m\x1b[?25l\x1b[40m\x1b[2J");
-
   if (cols < 1)
     cols = 1;
   if (rows < 1)
     rows = 1;
+  frame_begin(&fr, rows, cols);
+  if (!fr.cells)
+    return;
 
   format_clock(clockbuf, sizeof clockbuf);
 
@@ -883,7 +1087,7 @@ static void draw_app(const struct App *app)
   use_box = rows >= 11 && box_w >= 26;
   clock_y = use_box && rows >= 3 ? 1 : 0;
   if (clock_y < rows)
-    emit_centered(&sb, clock_y, cols, COL_TEXT, clockbuf);
+    emit_centered(&fr, clock_y, COL_TEXT, clockbuf);
 
   if (use_box) {
     int main_y = 2;
@@ -920,6 +1124,7 @@ static void draw_app(const struct App *app)
         };
         const char *const *chosen = NULL;
         size_t chosen_n = 0;
+        int chosen_w = 0;
         size_t li;
 
         for (li = 0; li < sizeof logos / sizeof logos[0]; li++) {
@@ -935,42 +1140,44 @@ static void draw_app(const struct App *app)
           if (w <= cols) {
             chosen = logos[li].lines;
             chosen_n = logos[li].n;
+            chosen_w = w;
             break;
           }
         }
         if (chosen) {
           int y0 = 2 + (avail_h - (int)chosen_n) / 2;
+          int x0 = (cols - chosen_w) / 2;
           size_t k;
-          for (k = 0; k < chosen_n; k++) {
-            int lw = (int)strlen(chosen[k]);
-            int lx = (cols - lw) / 2;
-            if (lx < 0)
-              lx = 0;
-            emit_clipped(&sb, y0 + (int)k, lx, cols, COL_LOGO, chosen[k]);
-          }
+          if (x0 < 0)
+            x0 = 0;
+          /* Center the whole block, not each line: leading spaces in the
+           * art are part of the drawing and must keep their columns. */
+          for (k = 0; k < chosen_n; k++)
+            emit_clipped(&fr, y0 + (int)k, x0, cols - x0, COL_LOGO,
+                         chosen[k]);
         } else if (avail_h >= 1 && cols >= 5) {
-          emit_centered(&sb, box_y - 1, cols, COL_LOGO, "NixOS");
+          emit_centered(&fr, box_y - 1, COL_LOGO, "NixOS");
         }
       }
     }
 
     /* Window border with ASCII +--+ corners. */
-    emit_at(&sb, box_y, box_x, COL_BORDER, "+");
+    emit_at(&fr, box_y, box_x, COL_BORDER, "+");
     if (box_w >= 11) {
-      emit_at(&sb, box_y, box_x + 1, COL_WHITE, " NixOS ");
-      draw_dashes(&sb, box_y, box_x + 8, box_w - 9, COL_BORDER);
+      emit_at(&fr, box_y, box_x + 1, COL_WHITE, " NixOS ");
+      draw_dashes(&fr, box_y, box_x + 8, box_w - 9, COL_BORDER);
     } else {
-      draw_dashes(&sb, box_y, box_x + 1, box_w - 2, COL_BORDER);
+      draw_dashes(&fr, box_y, box_x + 1, box_w - 2, COL_BORDER);
     }
-    emit_at(&sb, box_y, box_x + box_w - 1, COL_BORDER, "+");
-    emit_at(&sb, box_y + box_h - 1, box_x, COL_BORDER, "+");
-    draw_dashes(&sb, box_y + box_h - 1, box_x + 1, box_w - 2, COL_BORDER);
-    emit_at(&sb, box_y + box_h - 1, box_x + box_w - 1, COL_BORDER, "+");
+    emit_at(&fr, box_y, box_x + box_w - 1, COL_BORDER, "+");
+    emit_at(&fr, box_y + box_h - 1, box_x, COL_BORDER, "+");
+    draw_dashes(&fr, box_y + box_h - 1, box_x + 1, box_w - 2, COL_BORDER);
+    emit_at(&fr, box_y + box_h - 1, box_x + box_w - 1, COL_BORDER, "+");
     {
       int yy;
       for (yy = box_y + 1; yy < box_y + box_h - 1; yy++) {
-        emit_at(&sb, yy, box_x, COL_BORDER, "|");
-        emit_at(&sb, yy, box_x + box_w - 1, COL_BORDER, "|");
+        emit_at(&fr, yy, box_x, COL_BORDER, "|");
+        emit_at(&fr, yy, box_x + box_w - 1, COL_BORDER, "|");
       }
     }
 
@@ -978,11 +1185,11 @@ static void draw_app(const struct App *app)
     inner_right = box_x + box_w - 4;
 
     /* Username row. */
-    emit_at(&sb, box_y + 2, label_x, COL_TEXT, "Username:");
+    emit_at(&fr, box_y + 2, label_x, COL_TEXT, "Username:");
     {
       int vx = label_x + 10;
       int maxw = inner_right - vx + 1;
-      emit_clipped(&sb, box_y + 2, vx, maxw, COL_WHITE, app->username);
+      emit_clipped(&fr, box_y + 2, vx, maxw, COL_WHITE, app->username);
       if (app->state == ST_USERNAME) {
         size_t vlen = utf8_count(app->username);
         int col = vx + (int)(vlen > (size_t)maxw ? (size_t)maxw : vlen);
@@ -1024,7 +1231,7 @@ static void draw_app(const struct App *app)
         maxw = 1;
       }
 
-      emit_clipped(&sb, box_y + 4, label_x, label_room, COL_TEXT, plabel_disp);
+      emit_clipped(&fr, box_y + 4, label_x, label_room, COL_TEXT, plabel_disp);
       if (app->ask_secret) {
         size_t stars = utf8_count(app->password);
         if (stars > MAX_PASS)
@@ -1035,7 +1242,7 @@ static void draw_app(const struct App *app)
       } else {
         copy_str(masked, sizeof masked, app->password);
       }
-      emit_clipped(&sb, box_y + 4, vx, maxw, COL_WHITE, masked);
+      emit_clipped(&fr, box_y + 4, vx, maxw, COL_WHITE, masked);
       if (app->state == ST_PASSWORD) {
         size_t vlen = utf8_count(masked);
         int col = vx + (int)(vlen > (size_t)maxw ? (size_t)maxw : vlen);
@@ -1051,7 +1258,7 @@ static void draw_app(const struct App *app)
     {
       int my = box_y + box_h + 1;
       const char *msg = app->message;
-      const char *color = app->message_error ? COL_ERROR : COL_TEXT;
+      unsigned char color = app->message_error ? COL_ERROR : COL_TEXT;
       if (my >= rows)
         my = rows - 1;
       if (my <= box_y + box_h - 1)
@@ -1061,7 +1268,7 @@ static void draw_app(const struct App *app)
         color = COL_TEXT;
       }
       if (msg[0] && my >= 0 && my < rows)
-        emit_centered(&sb, my, cols, color, msg);
+        emit_centered(&fr, my, color, msg);
     }
   } else {
     /* Tiny terminal fallback. */
@@ -1069,15 +1276,15 @@ static void draw_app(const struct App *app)
     int vx;
 
     if (rows > 1)
-      emit_centered(&sb, 1, cols, COL_LOGO, "NixOS");
+      emit_centered(&fr, 1, COL_LOGO, "NixOS");
     y = rows >= 3 ? 2 : 1;
     if (y < rows) {
       const char *label = "Username: ";
       int lw = (int)strlen(label);
-      emit_clipped(&sb, y, 0, cols, COL_TEXT, label);
+      emit_clipped(&fr, y, 0, cols, COL_TEXT, label);
       vx = lw;
       if (vx < cols)
-        emit_clipped(&sb, y, vx, cols - vx, COL_WHITE, app->username);
+        emit_clipped(&fr, y, vx, cols - vx, COL_WHITE, app->username);
       if (app->state == ST_USERNAME) {
         size_t vlen = utf8_count(app->username);
         int col = vx + (int)(vlen > (size_t)(cols - vx) ?
@@ -1098,7 +1305,7 @@ static void draw_app(const struct App *app)
       char masked[MAX_PASS + 1];
       size_t i;
       size_t mlen = 0;
-      emit_clipped(&sb, y, 0, cols, COL_TEXT, plabel);
+      emit_clipped(&fr, y, 0, cols, COL_TEXT, plabel);
       if (app->ask_secret) {
         size_t stars = utf8_count(app->password);
         if (stars > MAX_PASS)
@@ -1111,7 +1318,7 @@ static void draw_app(const struct App *app)
       }
       vx = lw + 1;
       if (vx < cols)
-        emit_clipped(&sb, y, vx, cols - vx, COL_WHITE, masked);
+        emit_clipped(&fr, y, vx, cols - vx, COL_WHITE, masked);
       if (app->state == ST_PASSWORD) {
         size_t vlen = utf8_count(masked);
         int col = vx + (int)(vlen > (size_t)(cols - vx) ?
@@ -1126,31 +1333,32 @@ static void draw_app(const struct App *app)
     }
     if (rows > 0) {
       const char *msg = app->message;
-      const char *color = app->message_error ? COL_ERROR : COL_TEXT;
+      unsigned char color = app->message_error ? COL_ERROR : COL_TEXT;
       if (app->state == ST_WORKING && !msg[0]) {
         msg = "Please wait...";
         color = COL_TEXT;
       }
       if (msg[0])
-        emit_centered(&sb, rows - 1, cols, color, msg);
+        emit_centered(&fr, rows - 1, color, msg);
     }
   }
 
-  if (show_cursor && rows > 0 && cols > 0) {
-    if (cursor_y < 0)
-      cursor_y = 0;
-    if (cursor_y >= rows)
-      cursor_y = rows - 1;
-    if (cursor_x < 0)
-      cursor_x = 0;
-    if (cursor_x >= cols)
-      cursor_x = cols - 1;
-    sb_printf(&sb, "\x1b[%d;%dH\x1b[?25h", cursor_y + 1, cursor_x + 1);
+  {
+    int cur_visible = 0;
+    if (show_cursor && rows > 0 && cols > 0) {
+      if (cursor_y < 0)
+        cursor_y = 0;
+      if (cursor_y >= rows)
+        cursor_y = rows - 1;
+      if (cursor_x < 0)
+        cursor_x = 0;
+      if (cursor_x >= cols)
+        cursor_x = cols - 1;
+      cur_visible = 1;
+    }
+    flush_frame(&fr, cur_visible, cursor_y, cursor_x);
   }
-  sb_puts(&sb, "\x1b[0m");
-  if (sb.data)
-    write_all(STDOUT_FILENO, sb.data, sb.len);
-  sb_free(&sb);
+  frame_end(&fr);
 }
 
 static void reset_to_username(struct App *app, const char *msg, int is_error)
@@ -1188,6 +1396,7 @@ static void start_session_flow(struct App *app)
   if (!app->message[0])
     copy_message(app->message, sizeof app->message, "Starting session...");
   draw_app(app);
+  app->auth_active = 0;
   if (req_start(app->ipc_fd) < 0) {
     fail_connection(app);
     return;
@@ -1208,7 +1417,7 @@ static void handle_response(struct App *app, const struct Resp *initial,
   struct Resp r = *initial;
   int guard;
 
-  for (guard = 0; guard < 8 && app->running; guard++) {
+  for (guard = 0; guard < 32 && app->running; guard++) {
     if (r.type == RESP_SUCCESS) {
       if (after_start) {
         save_last_user(app->username);
@@ -1223,14 +1432,21 @@ static void handle_response(struct App *app, const struct Resp *initial,
     }
 
     if (r.type == RESP_ERROR) {
+      int auth_error = !strcmp(r.error_type, "auth_error");
       if (after_start) {
+        app->auth_active = 0;
         reset_to_username(app, "Could not start session", 1);
         draw_app(app);
         return;
       }
-      if (context == CTX_POST && !strcmp(r.error_type, "auth_error")) {
+      /* greetd leaves a failed auth session in its configuring slot; cancel
+       * it and consume the cancel reply before trying any new login. */
+      if (cancel_active(app) < 0) {
+        fail_connection(app);
+        return;
+      }
+      if (auth_error) {
         char *raw;
-        app->auth_active = 0;
         app->password[0] = '\0';
         app->prompt[0] = '\0';
         copy_message(app->message, sizeof app->message, "Login incorrect");
@@ -1274,6 +1490,7 @@ static void handle_response(struct App *app, const struct Resp *initial,
         return;
       }
       /* PAM Info/Error prompt: show the message and acknowledge with null. */
+      app->preserve_message = 0;
       copy_message(app->message, sizeof app->message, r.auth_message);
       app->message_error = !strcmp(r.auth_type, "error");
       app->state = ST_WORKING;
@@ -1294,9 +1511,21 @@ static void handle_response(struct App *app, const struct Resp *initial,
       continue;
     }
 
+    if (app->auth_active && cancel_active(app) < 0) {
+      fail_connection(app);
+      return;
+    }
     reset_to_username(app, "Bad response from greetd", 1);
     draw_app(app);
     return;
+  }
+  if (app->running) {
+    if (cancel_active(app) < 0) {
+      fail_connection(app);
+      return;
+    }
+    reset_to_username(app, "Too many prompts from greetd", 1);
+    draw_app(app);
   }
 }
 
@@ -1360,19 +1589,11 @@ static void submit_password(struct App *app)
 
 static void cancel_current(struct App *app)
 {
-  if (app->auth_active) {
-    if (req_cancel(app->ipc_fd) == 0) {
-      char *raw = ipc_recv(app->ipc_fd);
-      free(raw);
-    }
+  if (cancel_active(app) < 0) {
+    fail_connection(app);
+    return;
   }
-  app->auth_active = 0;
-  app->password[0] = '\0';
-  app->prompt[0] = '\0';
-  app->preserve_message = 0;
-  app->state = ST_USERNAME;
-  app->message[0] = '\0';
-  app->message_error = 0;
+  reset_to_username(app, "", 0);
 }
 
 static void load_last_user(struct App *app)
@@ -1513,7 +1734,7 @@ static void process_byte(struct App *app, int *esc, unsigned char c)
 
 static void term_cleanup(void)
 {
-  static const char seq[] = "\x1b[0m\x1b[?25h\x1b[?1049l";
+  static const char seq[] = "\x1b[0m\x1b[?25h\x1b[?7h\x1b[?1049l";
   if (g_termios_saved) {
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &g_orig_termios);
     g_termios_saved = 0;
@@ -1537,7 +1758,7 @@ static int term_setup(void)
     return -1;
   g_termios_saved = 1;
   {
-    static const char seq[] = "\x1b[?1049h\x1b[?25l\x1b[0m\x1b[40m\x1b[2J";
+    static const char seq[] = "\x1b[?1049h\x1b[?7l\x1b[?25l\x1b[0m\x1b[40m\x1b[2J";
     if (write_all(STDOUT_FILENO, seq, sizeof seq - 1) < 0)
       return -1;
   }
@@ -1619,6 +1840,7 @@ int main(void)
 
     if (g_winch) {
       g_winch = 0;
+      g_force_full_redraw = 1;
       draw_app(&app);
     }
 
