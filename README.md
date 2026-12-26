@@ -17,7 +17,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `hosts/nixos/local.nix` | профиль машины (RAM/наличие NVIDIA); генерируется установщиком |
 | `modules/low-memory.nix` | профиль для 2–3 ГБ RAM: zram 100%, earlyoom, сборка в 1 поток |
 | `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
-| `modules/desktop.nix` | Niri, pipewire, greetd/tuigreet, bluetooth, шрифты |
+| `modules/desktop.nix` | Niri, pipewire, greetd/greet98, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
@@ -28,7 +28,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
 | `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
-| `pkgs/tuigreet-win98.nix` | tuigreet с Win98-рамкой `+-----+` и фоновой ASCII-снежинкой NixOS |
+| `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и фоновая ASCII-снежинка NixOS |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 
@@ -305,13 +305,14 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
 
 ## 4. Вход в систему
 
-* В tuigreet логинишься под **eblan** (пароль тот, что задал при установке).
+* Через greet98 логинишься под **eblan** (пароль тот, что задал при установке).
   Экран входа оформлен в Win98Dark: консольный шрифт Monocraft 12x24,
   без синего, заголовок `NixOS`, ASCII-рамка `+-----+` (`+` на углах,
   `-` и `|` на сторонах) и фоновая ASCII-снежинка NixOS тонкими серыми
-  линиями над формой логина. Настройки лежат в `/etc/tuigreet/config.toml`
-  (генерируются из `modules/desktop.nix`); после `switch` новый вид
-  применится после перезагрузки, текущая сессия не рвётся.
+  линиями над формой логина. Greeter написан на C (без Rust) и собирается
+  за секунды; последний логин запоминается в `/var/cache/greet98/last-user`.
+  После `switch` новый вид применится после перезагрузки, текущая сессия
+  не рвётся.
   Вторая консоль (`Ctrl+Alt+F2`) остаётся обычным текстовым входом для
   диагностики и команд.
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,

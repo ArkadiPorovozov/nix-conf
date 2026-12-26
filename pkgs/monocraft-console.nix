@@ -1,6 +1,6 @@
 { lib, stdenv, fetchurl, pkg-config, unzip, freetype }:
 
-# Monocraft для текстовой консоли (tuigreet работает в TTY, а не в Wayland,
+# Monocraft для текстовой консоли (greeter работает в TTY, а не в Wayland,
 # поэтому обычный TTF/fontconfig там не используется). Шрифт 12x24:
 # при 18 px advance = 12 px; по вертикали все глифы Monocraft укладываются
 # в ячейку 12x24 (базовая линия на строке 20), редкие широкие символы

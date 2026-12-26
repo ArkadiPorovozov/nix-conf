@@ -5,58 +5,13 @@
   ...
 }:
 let
-  # tuigreet с Win98-рамкой +--+ (патч исходников nixpkgs-пакета).
-  tuigreet = pkgs.callPackage ../pkgs/tuigreet-win98.nix { };
-  # Monocraft для TTY: tuigreet рисует в консоли, а не через Wayland/fontconfig.
+  # greet98 — консольный greeter на C вместо tuigreet (Rust): собирается
+  # за секунды, рисует Win98-рамку +--+ и ASCII-снежинку NixOS.
+  greet98 = pkgs.callPackage ../pkgs/greet98.nix {
+    sessionCommand = "${config.programs.niri.package}/bin/niri-session";
+  };
+  # Monocraft для TTY: greeter рисует в консоли, а не через Wayland/fontconfig.
   monocraftConsole = pkgs.callPackage ../pkgs/monocraft-console.nix { };
-  tuigreetConfig = pkgs.writeText "tuigreet-config.toml" ''
-    [display]
-    show_time = true
-    time_format = "%a, %d %b %Y - %H:%M"
-    show_title = true
-    custom_title = "NixOS"
-
-    [remember]
-    username = true
-    user_session = true
-
-    [layout]
-    width = 52
-    window_padding = 1
-    container_padding = 1
-    prompt_padding = 1
-
-    [layout.widgets]
-    time_position = "top"
-    status_position = "bottom"
-
-    [layout.widgets.status_bar]
-    show_session = false
-    show_background = false
-    show_session_status = false
-
-    [theme]
-    container = "#101010"
-    border = "#3a3a3a"
-    title = "#ffffff"
-    greet = "#ffffff"
-    time = "#a0a0a0"
-    text = "#a0a0a0"
-    prompt = "#a0a0a0"
-    input = "#ffffff"
-    action = "#a0a0a0"
-    button = "#a0a0a0"
-
-    # Фон экрана входа: статичная ASCII-снежинка NixOS тонкими серыми
-    # линиями над окном логина. fps=2 — штатный минимум tuigreet,
-    # без лишних перерисовок.
-    [background]
-    kind = "nixos"
-    fps = 2
-
-    [background.nixos]
-    color = "#555555"
-  '';
 in
 {
   # --- Niri ----------------------------------------------------------------
@@ -84,23 +39,26 @@ in
   };
 
   # --- логин ----------------------------------------------------------------
-  # tuigreet спрашивает логин/пароль, затем от имени пользователя запускает
+  # greet98 спрашивает логин/пароль, затем от имени пользователя запускает
   # niri-session. Нельзя запускать niri-session напрямую от greeter —
   # тогда сессия открывается под системным пользователем greeter.
   services.greetd = {
     enable = true;
+    # Текстовый greeter на tty1: без системных boot-логов поверх TUI.
+    useTextGreeter = true;
     settings = {
       default_session = {
-        command = "${tuigreet}/bin/tuigreet --time --remember --remember-user-session --cmd ${config.programs.niri.package}/bin/niri-session";
+        command = "${greet98}/bin/greet98";
         user = "greeter";
       };
     };
   };
 
-  # Темы/раскладка tuigreet: чёрно-серый Win98Dark, без синего, компактное
-  # окно 52 колонки, заголовок NixOS, рамка +--+ и ASCII-снежинка NixOS
-  # над формой логина (из патча выше).
-  environment.etc."tuigreet/config.toml".source = tuigreetConfig;
+  # Каталог для запоминания последнего логина (greet98 пишет его после
+  # успешного StartSession). Пользователь greeter создаётся модулем greetd.
+  systemd.tmpfiles.rules = [
+    "d /var/cache/greet98 0755 greeter greeter -"
+  ];
 
   # Консольный шрифт для TTY-логина: Monocraft 12x24 (PSF2), плюс палитра
   # консоли под Win98Dark: синие/голубые/фиолетовые слоты заменены серым,
@@ -128,7 +86,7 @@ in
 
   # `nixos-rebuild switch` не должен убивать текущую графическую сессию.
   # При каждом изменении systemPackages/шрифтов меняется окружение юнита
-  # greetd, и по умолчанию его перезапускают — вместе с ним умирает tuigreet
+  # greetd, и по умолчанию его перезапускают — вместе с ним умирает greeter
   # и весь niri, поэтому терминал выкидывает в TTY. Запрещаем рестарт:
   # новый greeter подхватится при следующем входе/ребуте.
   systemd.services.greetd.restartIfChanged = false;
