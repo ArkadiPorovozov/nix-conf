@@ -41,9 +41,9 @@
 enum {
   COL_TEXT = 0,
   COL_LOGO,   /* console slot 4  = #555555 grey */
-  COL_BORDER, /* bright black    = #3a3a3a */
+  COL_BORDER, /* bright black    = #000000 */
   COL_WHITE,  /* bright white    = #ffffff */
-  COL_ERROR,  /* bright red      = #ff5555 */
+  COL_ERROR,  /* bright red      = #a80000 */
 };
 
 /* ASCII art copied from tuigreet's nixos background module. */
@@ -72,13 +72,13 @@ static const char *const LOGO_MEDIUM[] = {
   "      \\|  \\  \\\\ \\/  |/",
   "    /---   ---\\\\   /   /",
   "   /-----------\\\\  \\  | \\",
-  "       |--/      \\  |/  |",
+  "     |--/      \\  |/  |",
   " -----/  |        |||  /---",
   "|       /          /       |",
   " ---/  / |        |  /-----",
   "   |  /|  \\|--------/----",
   "   \\|/  \\  \\\\           /",
-  "       |/   \\\\---\\  ---/",
+  "      |/   \\\\---\\  ---/",
   "      /  |/|  \\  \\\\ ||",
   "       --   ---\\   --",
 };
@@ -89,23 +89,23 @@ static const char *const LOGO_COMPACT[] = {
   "      \\ \\   \\ \\| /",
   "   /---  ---\\\\  /  /|",
   "  /-----------|  |/  /",
-  "     |  /      | /  /",
+  "    |  /      | /  /",
   "|      /        /      |",
-  "  -/  / \\      | /|",
+  "   -/  / \\      | /|",
   "  \\ //|\\ \\\\   ---/  /",
   "   \\   /  |----  ---|",
   "      / /\\ |\\ \\| \\",
-  "     \\ /    |   \\",
+  "      \\ /    |   \\",
 };
 static const size_t LOGO_COMPACT_COUNT = sizeof(LOGO_COMPACT) / sizeof(LOGO_COMPACT[0]);
 
 static const char *const LOGO_MID[] = {
   "    |-\\  --\\ /-/",
-  "   --\\ |--\\ / /",
+  "    --\\ |--\\ / /",
   "  /   --   \\ | /|\\",
-  "    |//|    \\ / //",
+  "   |//|    \\ / //",
   "\\--  /|      / ----\\",
-  "  | // |    / |",
+  "   | // |    / |",
   "  |/  / \\-  --- -/",
   "     | | \\  | \\",
   "    |-/ \\-\\  \\-/",
@@ -115,9 +115,9 @@ static const size_t LOGO_MID_COUNT = sizeof(LOGO_MID) / sizeof(LOGO_MID[0]);
 static const char *const LOGO_SMALL[] = {
   "  \\\\  \\\\ //",
   " ==\\\\__\\\\/ //",
-  "   //   \\\\//",
+  "  //   \\\\//",
   "==//     //==",
-  " //\\\\___//",
+  "  //\\\\___//",
   "// /\\\\  \\\\==",
   "  // \\\\  \\\\",
 };
