@@ -66,7 +66,7 @@ in
   console.packages = [ monocraftConsole ];
   console.font = "${monocraftConsole}/share/consolefonts/monocraft-12x24.psfu";
   console.colors = [
-    "101010"
+    "000000"
     "aa0000"
     "00a800"
     "a0a000"
