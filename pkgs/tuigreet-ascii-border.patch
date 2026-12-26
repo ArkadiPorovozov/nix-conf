@@ -1,0 +1,99 @@
+diff --git a/crates/tuigreet/src/ui/common/menu.rs b/crates/tuigreet/src/ui/common/menu.rs
+index 3ce9b01..6c4092a 100644
+--- a/crates/tuigreet/src/ui/common/menu.rs
++++ b/crates/tuigreet/src/ui/common/menu.rs
+@@ -3,8 +3,9 @@ use std::{borrow::Cow, error::Error};
+ use tui::{
+   prelude::Rect,
+   style::{Modifier, Style},
++  symbols::border,
+   text::Span,
+-  widgets::{Block, BorderType, Borders, Clear, Paragraph},
++  widgets::{Block, Borders, Clear, Paragraph},
+ };
+ 
+ use super::style::Themed;
+@@ -69,7 +70,16 @@ where
+       .title_style(theme.of(&[Themed::Title]))
+       .style(theme.of(&[Themed::Container]))
+       .borders(Borders::ALL)
+-      .border_type(BorderType::Plain)
++      .border_set(border::Set {
++        top_left:          "+",
++        top_right:         "+",
++        bottom_left:       "+",
++        bottom_right:      "+",
++        vertical_left:     "|",
++        vertical_right:    "|",
++        horizontal_top:    "-",
++        horizontal_bottom: "-",
++      })
+       .border_style(theme.of(&[Themed::Border]));
+ 
+     for (index, option) in self.options.iter().enumerate() {
+diff --git a/crates/tuigreet/src/ui/processing.rs b/crates/tuigreet/src/ui/processing.rs
+index 9a0535f..3e2f555 100644
+--- a/crates/tuigreet/src/ui/processing.rs
++++ b/crates/tuigreet/src/ui/processing.rs
+@@ -2,8 +2,9 @@ use std::error::Error;
+ 
+ use tui::{
+   layout::{Alignment, Constraint, Direction, Layout, Rect},
++  symbols::border,
+   text::Span,
+-  widgets::{Block, BorderType, Borders, Clear, Paragraph},
++  widgets::{Block, Borders, Clear, Paragraph},
+ };
+ 
+ use crate::{
+@@ -39,7 +40,16 @@ pub fn draw_with_area(
+ 
+   let block = Block::default()
+     .borders(Borders::ALL)
+-    .border_type(BorderType::Plain);
++    .border_set(border::Set {
++      top_left:          "+",
++      top_right:         "+",
++      bottom_left:       "+",
++      bottom_right:      "+",
++      vertical_left:     "|",
++      vertical_right:    "|",
++      horizontal_top:    "-",
++      horizontal_bottom: "-",
++    });
+ 
+   let constraints = [Constraint::Length(1)];
+ 
+diff --git a/crates/tuigreet/src/ui/prompt.rs b/crates/tuigreet/src/ui/prompt.rs
+index a70762f..81c8c30 100644
+--- a/crates/tuigreet/src/ui/prompt.rs
++++ b/crates/tuigreet/src/ui/prompt.rs
+@@ -3,8 +3,9 @@ use std::error::Error;
+ use rand::{RngExt, SeedableRng, prelude::StdRng};
+ use tui::{
+   layout::{Alignment, Constraint, Direction, Layout, Rect},
++  symbols::border,
+   text::Span,
+-  widgets::{Block, BorderType, Borders, Clear, Paragraph},
++  widgets::{Block, Borders, Clear, Paragraph},
+ };
+ use tuigreet_types::{GreetAlign, Mode, SecretDisplay};
+ 
+@@ -67,7 +68,16 @@ pub fn draw_with_area(
+     .title_style(theme.of(&[Themed::Title]))
+     .style(theme.of(&[Themed::Container]))
+     .borders(Borders::ALL)
+-    .border_type(BorderType::Plain)
++    .border_set(border::Set {
++      top_left:          "+",
++      top_right:         "+",
++      bottom_left:       "+",
++      bottom_right:      "+",
++      vertical_left:     "|",
++      vertical_right:    "|",
++      horizontal_top:    "-",
++      horizontal_bottom: "-",
++    })
+     .border_style(theme.of(&[Themed::Border]));
+ 
+   if greeter.title.enable {

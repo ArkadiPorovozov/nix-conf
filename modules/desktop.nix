@@ -4,6 +4,50 @@
   pkgs,
   ...
 }:
+let
+  # tuigreet с Win98-рамкой +--+ (патч исходников nixpkgs-пакета).
+  tuigreet = pkgs.callPackage ../pkgs/tuigreet-win98.nix { };
+  # Monocraft для TTY: tuigreet рисует в консоли, а не через Wayland/fontconfig.
+  monocraftConsole = pkgs.callPackage ../pkgs/monocraft-console.nix { };
+  tuigreetConfig = pkgs.writeText "tuigreet-config.toml" ''
+    [display]
+    show_time = true
+    time_format = "%a, %d %b %Y - %H:%M"
+    show_title = true
+    custom_title = "NixOS"
+
+    [remember]
+    username = true
+    user_session = true
+
+    [layout]
+    width = 52
+    window_padding = 1
+    container_padding = 1
+    prompt_padding = 1
+
+    [layout.widgets]
+    time_position = "top"
+    status_position = "bottom"
+
+    [layout.widgets.status_bar]
+    show_session = false
+    show_background = false
+    show_session_status = false
+
+    [theme]
+    container = "#101010"
+    border = "#3a3a3a"
+    title = "#ffffff"
+    greet = "#ffffff"
+    time = "#a0a0a0"
+    text = "#a0a0a0"
+    prompt = "#a0a0a0"
+    input = "#ffffff"
+    action = "#a0a0a0"
+    button = "#a0a0a0"
+  '';
+in
 {
   # --- Niri ----------------------------------------------------------------
   programs.niri = {
@@ -37,11 +81,39 @@
     enable = true;
     settings = {
       default_session = {
-        command = "${pkgs.tuigreet}/bin/tuigreet --time --remember --remember-user-session --cmd ${config.programs.niri.package}/bin/niri-session";
+        command = "${tuigreet}/bin/tuigreet --time --remember --remember-user-session --cmd ${config.programs.niri.package}/bin/niri-session";
         user = "greeter";
       };
     };
   };
+
+  # Темы/раскладка tuigreet: чёрно-серый Win98Dark, без синего, компактное
+  # окно 52 колонки, заголовок NixOS, рамка +--+ из патча выше.
+  environment.etc."tuigreet/config.toml".source = tuigreetConfig;
+
+  # Консольный шрифт для TTY-логина: Monocraft 12x24 (PSF2), плюс палитра
+  # консоли под Win98Dark: синие/голубые/фиолетовые слоты заменены серым,
+  # чтобы в логине не было синих оттенков.
+  console.packages = [ monocraftConsole ];
+  console.font = "${monocraftConsole}/share/consolefonts/monocraft-12x24.psfu";
+  console.colors = [
+    "101010"
+    "aa0000"
+    "00a800"
+    "a0a000"
+    "555555"
+    "a0a0a0"
+    "a0a0a0"
+    "a0a0a0"
+    "3a3a3a"
+    "ff5555"
+    "55ff55"
+    "ffff55"
+    "555555"
+    "ffffff"
+    "ffffff"
+    "ffffff"
+  ];
 
   # `nixos-rebuild switch` не должен убивать текущую графическую сессию.
   # При каждом изменении systemPackages/шрифтов меняется окружение юнита
