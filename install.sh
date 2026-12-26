@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.53"
+INSTALLER_BUILD="2026-12-25.54"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -112,11 +112,66 @@ expected_mb() {
     | awk -F'[() ]+' '{ s += $4 } END { printf "%.0f", s + 0 }' 2>/dev/null || printf '0'
 }
 
+BUILD_DONE_COUNT=0
+BUILD_TOTAL_COUNT=0
+
+# Производная готова, когда все её выходные пути уже появились в /nix/store:
+# Nix регистрирует их только после успешной сборки. Пути outputs лежат в
+# начале .drv (первый ATerm-список до ']'), файл целиком читать не нужно.
+drv_is_built() {
+  local drv="$1" headpart="" rest path n=0 ok=1
+  [ -r "$drv" ] || return 1
+  IFS= read -r -d ']' headpart <"$drv" 2>/dev/null || true
+  rest="$headpart"
+  while [[ "$rest" =~ \"(/nix/store/[a-z0-9]{32}-[^\"]+)\" ]]; do
+    path="${BASH_REMATCH[1]}"
+    n=$((n + 1))
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+      ok=0
+    fi
+    rest="${rest/"${BASH_REMATCH[0]}"/}"
+  done
+  [ "$n" -gt 0 ] && [ "$ok" -eq 1 ]
+}
+
+# Считает уникальные .drv из блоков Nix "these N derivations will be built:"
+# (и "this derivation will be built:") в логе сборки и сколько из них уже
+# собрано. Списки "will be fetched" не учитываются.
+count_build_derivations() {
+  local log="$1" drv done=0
+  local -a drvs=()
+  mapfile -t drvs < <(
+    tr '\r' '\n' <"$log" 2>/dev/null | awk '
+      /^(this derivation|these [0-9]+ derivations) will be built:$/ {
+        left = ($0 ~ /^this /) ? 1 : $2
+        next
+      }
+      left > 0 && /^[[:space:]]+\/nix\/store\/[a-z0-9]+-[^[:space:]]+\.drv[[:space:]]*$/ {
+        p = $0
+        sub(/^[[:space:]]+/, "", p)
+        sub(/[[:space:]]+$/, "", p)
+        if (!(p in seen)) { seen[p] = 1; print p }
+        left--
+        next
+      }
+      { left = 0 }
+    '
+  )
+  BUILD_TOTAL_COUNT="${#drvs[@]}"
+  BUILD_DONE_COUNT=0
+  for drv in "${drvs[@]}"; do
+    if drv_is_built "$drv"; then
+      done=$((done + 1))
+    fi
+  done
+  BUILD_DONE_COUNT="$done"
+}
+
 LAST_PROGRESS_KEY=""
 
 print_progress() {
   local label="$1" log="$2" rx0="$3" start="$4"
-  local el last rx_now done_mb total_mb progress key
+  local el last rx_now done_mb total_mb progress key left
   el=$((SECONDS - start))
   last="$(tr '\r' '\n' <"$log" 2>/dev/null \
     | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
@@ -131,10 +186,20 @@ print_progress() {
   elif [ "$done_mb" -gt 0 ]; then
     progress=" · $done_mb MB"
   fi
+  count_build_derivations "$log"
+  if [ "$BUILD_TOTAL_COUNT" -gt 0 ]; then
+    left=$((BUILD_TOTAL_COUNT - BUILD_DONE_COUNT))
+    [ "$left" -ge 0 ] || left=0
+    if [ "$left" -gt 0 ]; then
+      progress="$progress · built $BUILD_DONE_COUNT/$BUILD_TOTAL_COUNT, $left left"
+    else
+      progress="$progress · built $BUILD_DONE_COUNT/$BUILD_TOTAL_COUNT"
+    fi
+  fi
   # Не спамим одинаковым прогрессом каждые 5 секунд: печатаем при
   # изменении состояния или раз в 30 секунд. Каждая строка — обычная
   # новая строка (без \r), поэтому resize терминала её не ломает.
-  key="$label|$last|$done_mb|$total_mb|$((el / 30))"
+  key="$label|$last|$done_mb|$total_mb|$BUILD_DONE_COUNT|$BUILD_TOTAL_COUNT|$((el / 30))"
   if [ "$key" = "$LAST_PROGRESS_KEY" ]; then
     return 0
   fi
