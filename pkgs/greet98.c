@@ -32,6 +32,11 @@
 #define SESSION_CMD "/run/current-system/sw/bin/niri-session"
 #endif
 
+/* Login visual style: 4 = Win98 snowflake, 6 = DOS terminal, 10 = animation. */
+#ifndef GREET98_STYLE
+#define GREET98_STYLE 6
+#endif
+
 #define LAST_USER_FILE "/var/cache/greet98/last-user"
 #define MAX_USER 63
 #define MAX_PASS 127
@@ -1059,7 +1064,7 @@ static void flush_frame(const struct Frame *f, int cursor_visible,
   sb_free(&diff);
 }
 
-static void draw_app(const struct App *app)
+static void draw_app_snowflake(const struct App *app)
 {
   int cols, rows;
   int clock_y;
@@ -1359,6 +1364,123 @@ static void draw_app(const struct App *app)
     flush_frame(&fr, cur_visible, cursor_y, cursor_x);
   }
   frame_end(&fr);
+}
+
+static void draw_app_dos(const struct App *app)
+{
+  int cols, rows;
+  int show_cursor = 0;
+  int cursor_y = 0, cursor_x = 0;
+  struct Frame fr;
+  int y;
+
+  get_size(&cols, &rows);
+  if (cols < 1)
+    cols = 1;
+  if (rows < 1)
+    rows = 1;
+  frame_begin(&fr, rows, cols);
+  if (!fr.cells)
+    return;
+
+  /* DOS prompt: C:\NIXOS> login <username> */
+  {
+    const char *prompt = "C:\\NIXOS> login ";
+    int plen = (int)strlen(prompt);
+    emit_clipped(&fr, 0, 0, cols, COL_WHITE, prompt);
+    if (plen < cols)
+      emit_clipped(&fr, 0, plen, cols - plen, COL_WHITE, app->username);
+    if (app->state == ST_USERNAME) {
+      size_t vlen = utf8_count(app->username);
+      int room = cols - plen;
+      int col;
+      if (room < 0)
+        room = 0;
+      col = plen + (int)(vlen > (size_t)room ? (size_t)room : vlen);
+      if (col >= cols)
+        col = cols - 1;
+      show_cursor = 1;
+      cursor_y = 0;
+      cursor_x = col;
+    }
+  }
+
+  y = 1;
+  if (app->message[0] && y < rows) {
+    unsigned char color = app->message_error ? COL_ERROR : COL_WHITE;
+    emit_clipped(&fr, y, 0, cols, color, app->message);
+    y++;
+  } else if (app->state == ST_WORKING && y < rows) {
+    emit_clipped(&fr, y, 0, cols, COL_WHITE, "Please wait...");
+    y++;
+  }
+
+  if ((app->state == ST_PASSWORD ||
+       (app->state == ST_WORKING && app->prompt[0])) &&
+      y < rows) {
+    const char *plabel = app->prompt[0] ? app->prompt : "Password:";
+    int lw = (int)strlen(plabel);
+    char masked[MAX_PASS + 1];
+    size_t i;
+    size_t mlen = 0;
+
+    emit_clipped(&fr, y, 0, cols, COL_WHITE, plabel);
+    emit_clipped(&fr, y, lw, cols - lw, COL_WHITE, " ");
+    if (app->ask_secret) {
+      size_t stars = utf8_count(app->password);
+      if (stars > MAX_PASS)
+        stars = MAX_PASS;
+      for (i = 0; i < stars; i++)
+        masked[mlen++] = '*';
+      masked[mlen] = '\0';
+    } else {
+      copy_str(masked, sizeof masked, app->password);
+    }
+    emit_clipped(&fr, y, lw + 1, cols - (lw + 1), COL_WHITE, masked);
+    if (app->state == ST_PASSWORD) {
+      size_t vlen = utf8_count(masked);
+      int room = cols - (lw + 1);
+      int col;
+      if (room < 0)
+        room = 0;
+      col = lw + 1 + (int)(vlen > (size_t)room ? (size_t)room : vlen);
+      if (col >= cols)
+        col = cols - 1;
+      show_cursor = 1;
+      cursor_y = y;
+      cursor_x = col;
+    }
+  }
+
+  {
+    int cur_visible = 0;
+    if (show_cursor && rows > 0 && cols > 0) {
+      if (cursor_y < 0)
+        cursor_y = 0;
+      if (cursor_y >= rows)
+        cursor_y = rows - 1;
+      if (cursor_x < 0)
+        cursor_x = 0;
+      if (cursor_x >= cols)
+        cursor_x = cols - 1;
+      cur_visible = 1;
+    }
+    flush_frame(&fr, cur_visible, cursor_y, cursor_x);
+  }
+  frame_end(&fr);
+}
+
+static void draw_app(const struct App *app)
+{
+  switch (GREET98_STYLE) {
+  case 4:
+    draw_app_snowflake(app);
+    break;
+  case 6:
+  default:
+    draw_app_dos(app);
+    break;
+  }
 }
 
 static void reset_to_username(struct App *app, const char *msg, int is_error)
