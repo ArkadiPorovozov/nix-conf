@@ -709,6 +709,14 @@ in
     [osd.kinds]
     lock_keys = false
 
+    # В меню центра управления не показываем вкладки Power и Weather.
+    [control_center]
+    hidden_tabs = ["power", "weather"]
+
+    # Погода выключена целиком: нет вкладки, строки погоды в Home и сетевых запросов.
+    [weather]
+    enabled = false
+
     # Визуализатор звука в центре управления не рисуем.
     [control_center.media]
     show_visualizer = false

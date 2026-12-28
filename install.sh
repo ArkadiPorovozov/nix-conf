@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.62"
+INSTALLER_BUILD="2026-12-25.63"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -999,6 +999,26 @@ if [ -f "$NOCTALIA_STATE" ]; then
     awk '
       /^\[/ { skip = ($0 ~ /^\[widget\.workspaces(\]|\.)/) }
       !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
+
+  # В settings.toml могут остаться старые переопределения вкладок Power/Weather:
+  # убираем их, чтобы действовали hidden_tabs и weather.enabled=false из config.toml.
+  if grep -Eq '^[[:space:]]*hidden_tabs[[:space:]]*=' "$NOCTALIA_STATE" 2>/dev/null \
+     || grep -Eq '^[[:space:]]*\[weather\]' "$NOCTALIA_STATE" 2>/dev/null \
+     || grep -Eq '^[[:space:]]*(control_center\.hidden_tabs|weather\.enabled)[[:space:]]*=' "$NOCTALIA_STATE" 2>/dev/null; then
+    say INFO "Removing Power/Weather overrides from Noctalia state" "DONE"
+    awk '
+      /^[[:space:]]*(control_center\.hidden_tabs|weather\.enabled)[[:space:]]*=/ { next }
+      /^[[:space:]]*\[/ {
+        in_cc = ($0 ~ /^[[:space:]]*\[control_center\]/)
+        in_weather = ($0 ~ /^[[:space:]]*\[weather\]/)
+      }
+      in_cc && /^[[:space:]]*hidden_tabs[[:space:]]*=/ { next }
+      in_weather && /^[[:space:]]*enabled[[:space:]]*=/ { next }
+      { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
       || rm -f "$NOCTALIA_STATE.tmp"
