@@ -39,7 +39,9 @@
           # и ещё прогоняет их в checkPhase. На VM это очень долго и забивает диск,
           # из-за чего линковка падала с "No space left on device". Нам тесты не
           # нужны — отключаем.
-          mesonFlags = [ "-Dtests=disabled" ];
+          # -O2 вместо -O3 из release: заметно быстрее и легче компиляция
+          # (~1200 C++ файлов) на слабой VM при почти той же скорости UI.
+          mesonFlags = [ "-Dtests=disabled" "-Doptimization=2" ];
           doCheck = false;
         });
       in

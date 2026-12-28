@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.67"
+INSTALLER_BUILD="2026-12-25.68"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -81,10 +81,12 @@ status() {
 die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
 
 NIX_CONF="experimental-features = nix-command flakes
-connect-timeout = 30
-stalled-download-timeout = 300
-download-attempts = 3"
-DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-300}"
+connect-timeout = 15
+stalled-download-timeout = 60
+download-attempts = 3
+http-connections = 50
+substituters = https://cache.nixos.org https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store https://mirrors.ustc.edu.cn/nix-channels/store https://mirrors.bfsu.edu.cn/nix-channels/store"
+DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-240}"
 
 MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
 MEM_MB="${MEM_MB:-0}"
@@ -623,7 +625,7 @@ fi
 say INFO "Prefetching system dependencies" "STARTED"
 if step_with_lock_heal --quiet-fail "Prefetching system dependencies" \
      env NIX_CONFIG="$NIX_CONF" \
-     nix build --no-link --option max-jobs 0 \
+     nix build --no-link --keep-going --option max-jobs 0 \
      "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel"; then
   say OK "System dependencies fetched from cache" "DONE"
 else

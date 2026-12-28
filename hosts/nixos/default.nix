@@ -61,10 +61,19 @@
     min-free = 4294967296;
     max-free = 10737418240;
     # Сетевые таймауты демона: зависшая загрузка с зеркала не висит вечно,
-    # а обрывается и повторяется.
-    connect-timeout = 30;
-    stalled-download-timeout = 300;
+    # а обрывается через минуту и повторяется. Запасные зеркала бинарного
+    # кэша (тот же официальный cache.nixos.org, подписанный его ключом)
+    # используются, если основной кэш недоступен или тормозит.
+    connect-timeout = 15;
+    stalled-download-timeout = 60;
     download-attempts = 3;
+    http-connections = 50;
+    substituters = [
+      "https://cache.nixos.org"
+      "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store"
+      "https://mirrors.ustc.edu.cn/nix-channels/store"
+      "https://mirrors.bfsu.edu.cn/nix-channels/store"
+    ];
   };
 
   # Дедупликация store раз в неделю: одни и те же файлы не занимают место
