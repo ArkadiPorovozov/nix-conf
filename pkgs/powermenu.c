@@ -2,9 +2,15 @@
  * win98-powermenu - Win98-style shutdown dialog for Niri.
  *
  * GTK3 + gtk-layer-shell (layer OVERLAY, full-screen transparent surface).
- * Opens centered on Mod+D; repeated Mod+D closes the already-open dialog
- * through a short-lived UNIX socket (the process exits when the dialog hides,
- * so there is no idle daemon and updates always take effect next launch).
+ * Opens centered on Mod+Shift+Delete; repeating the same combo closes the
+ * already-open dialog through a short-lived UNIX socket (the process exits
+ * when the dialog hides, so there is no idle daemon and updates always take
+ * effect next launch).
+ *
+ * Restart needs one confirmation click (label turns red, next activation
+ * reboots). Shut Down needs two confirmations: first turns "Shut Down" red,
+ * second turns it into red "Request Shut Down", and only the third activation
+ * runs poweroff. Changing the selected option or closing resets the confirm.
  *
  * Palette/font follow themes/win98-standard.nix (Win98Dark, Monocraft):
  * square elements, no blue, grey non-bold title bar, thin close x, dashed
@@ -77,6 +83,7 @@ typedef struct {
     GtkWidget *canvas;
 
     int selected;
+    int confirm; /* 0 = idle, 1 = first warning, 2 = shutdown request */
     int hover_row;
     int hover_close;
     int hover_btn; /* 0 = none, 1 = OK, 2 = Cancel */
@@ -222,6 +229,23 @@ static gboolean point_in_dialog(PowerMenu *m, double x, double y)
     return x >= dx && x < dx + dw && y >= dy && y < dy + dh;
 }
 
+static const char *option_label(PowerMenu *m, int index)
+{
+    if (m->selected == index && m->confirm > 0) {
+        if (index == 4 && m->confirm >= 2)
+            return "Request Shut Down";
+    }
+    return option_labels[index];
+}
+
+static guint32 option_color(PowerMenu *m, int index)
+{
+    if (m->selected == index && m->confirm > 0
+        && (index == 3 || index == 4))
+        return COL_RED2;
+    return COL_FG;
+}
+
 /* ------------------------------------------------------------------------- */
 /* drawing                                                                    */
 /* ------------------------------------------------------------------------- */
@@ -292,11 +316,12 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     /* Option rows with square radio markers. */
     int row_x = dx + DLG_PAD;
     int row_w = dw - 2 * DLG_PAD;
-    measure_text(widget, option_labels[0], FONT_BODY, &tw, &th);
     for (int i = 0; i < N_OPTIONS; i++) {
         int ry = row_y_at(dy, i);
         gboolean hovered = m->hover_row == i;
         gboolean selected = m->selected == i;
+        const char *label = option_label(m, i);
+        guint32 label_color = option_color(m, i);
 
         if (hovered) {
             set_rgb(cr, COL_BG3);
@@ -320,8 +345,9 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
             cairo_fill(cr);
         }
 
-        draw_text(widget, cr, option_labels[i], FONT_BODY,
-            row_x + 30, ry + (ROW_H - th) / 2, COL_FG, row_w - 38);
+        measure_text(widget, label, FONT_BODY, &tw, &th);
+        draw_text(widget, cr, label, FONT_BODY,
+            row_x + 30, ry + (ROW_H - th) / 2, label_color, row_w - 38);
 
         if (selected) {
             double dashes[] = { 2.0, 2.0 };
@@ -426,6 +452,40 @@ static void spawn_action(PowerMenu *m, int index)
     gtk_main_quit();
 }
 
+static void select_option(PowerMenu *m, int index)
+{
+    if (index < 0 || index >= N_OPTIONS)
+        return;
+    if (m->selected != index)
+        m->confirm = 0;
+    m->selected = index;
+    gtk_widget_queue_draw(m->canvas);
+}
+
+static void activate_selected(PowerMenu *m)
+{
+    int index = m->selected;
+    if (index == 3) { /* Restart: one confirmation */
+        if (m->confirm < 1) {
+            m->confirm = 1;
+            gtk_widget_queue_draw(m->canvas);
+            return;
+        }
+        spawn_action(m, index);
+        return;
+    }
+    if (index == 4) { /* Shut Down: two confirmations */
+        if (m->confirm < 2) {
+            m->confirm++;
+            gtk_widget_queue_draw(m->canvas);
+            return;
+        }
+        spawn_action(m, index);
+        return;
+    }
+    spawn_action(m, index);
+}
+
 /* ------------------------------------------------------------------------- */
 /* events                                                                     */
 /* ------------------------------------------------------------------------- */
@@ -442,19 +502,17 @@ static gboolean key_press_cb(GtkWidget *widget, GdkEventKey *event,
         return TRUE;
     }
     if (key == GDK_KEY_Up || key == GDK_KEY_KP_Up || key == GDK_KEY_k) {
-        m->selected = (m->selected + N_OPTIONS - 1) % N_OPTIONS;
-        gtk_widget_queue_draw(m->canvas);
+        select_option(m, (m->selected + N_OPTIONS - 1) % N_OPTIONS);
         return TRUE;
     }
     if (key == GDK_KEY_Down || key == GDK_KEY_KP_Down || key == GDK_KEY_j
         || key == GDK_KEY_Tab) {
-        m->selected = (m->selected + 1) % N_OPTIONS;
-        gtk_widget_queue_draw(m->canvas);
+        select_option(m, (m->selected + 1) % N_OPTIONS);
         return TRUE;
     }
     if (key == GDK_KEY_Return || key == GDK_KEY_KP_Enter
         || key == GDK_KEY_space || key == GDK_KEY_KP_Space) {
-        spawn_action(m, m->selected);
+        activate_selected(m);
         return TRUE;
     }
     return FALSE;
@@ -478,13 +536,15 @@ static gboolean button_press_cb(GtkWidget *widget, GdkEventButton *event,
     }
     int row = hit_row(m, event->x, event->y);
     if (row >= 0) {
+        if (m->selected != row)
+            m->confirm = 0;
         m->selected = row;
-        spawn_action(m, row);
+        activate_selected(m);
         return TRUE;
     }
     int btn = hit_button(m, event->x, event->y);
     if (btn == 1) {
-        spawn_action(m, m->selected);
+        activate_selected(m);
         return TRUE;
     }
     if (btn == 2) {
@@ -706,7 +766,7 @@ int main(int argc, char **argv)
             (unsigned) getuid());
     }
 
-    /* Second Mod+D while the dialog is open: tell it to close and exit fast. */
+    /* Second Mod+Shift+Delete while the dialog is open: close and exit fast. */
     if (try_toggle_existing(sock_path)) {
         g_free(sock_path);
         return 0;

@@ -1,7 +1,9 @@
 { lib, stdenv, pkg-config, wrapGAppsHook3, glib, gtk3, gtk-layer-shell, noctalia, niri, systemd }:
 
-# Win98-style shutdown dialog for Niri on Mod+D: GTK3 + gtk-layer-shell
-# (layer OVERLAY, fullscreen transparent surface with a centered dialog).
+# Win98-style shutdown dialog for Niri on Mod+Shift+Delete:
+# GTK3 + gtk-layer-shell (layer OVERLAY, fullscreen transparent surface with
+# a centered dialog). Restart needs one red-label confirmation; Shut Down
+# needs two (red "Shut Down" -> red "Request Shut Down" -> poweroff).
 # Actions use absolute store paths (no shell/PATH dependence):
 #   Lock         -> noctalia msg session lock
 #   Log Off      -> niri msg action quit --skip-confirmation

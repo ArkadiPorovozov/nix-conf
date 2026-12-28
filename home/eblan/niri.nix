@@ -3,7 +3,7 @@ let
   # Единый стандарт окна: цвета индикаторов вкладок и квадратные окна.
   std = import ../../themes/win98-standard.nix;
 
-  # Win98-диалог завершения работы на Mod+D (GTK3 + gtk-layer-shell).
+  # Win98-диалог завершения работы на Mod+Shift+Delete (GTK3 + gtk-layer-shell).
   powerMenu = pkgs.callPackage ../../pkgs/powermenu.nix { };
 
   # Mod+колесо/тачпад: окна Niri в колонке по кругу, иначе вкладки
@@ -157,15 +157,14 @@ in
         Alt+F4 repeat=false { close-window; }
 
         // --- Noctalia ---
-        // Mod+D — Win98-меню выключения/перезагрузки/сна/выхода/блокировки.
-        // Лаунчер Noctalia перенесён на Mod+Space.
-        Mod+D repeat=false { spawn "${powerMenu}/bin/win98-powermenu"; }
+        // Mod+Shift+Delete — Win98-меню выключения/перезагрузки/сна/выхода/
+        // блокировки (случайно не нажать). Лаунчер Noctalia на Mod+Space.
+        Mod+Shift+Delete repeat=false { spawn "${powerMenu}/bin/win98-powermenu"; }
         Mod+Space repeat=false { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
         Mod+S { spawn "noctalia" "msg" "panel-toggle" "control-center"; }
         Mod+Shift+Comma { spawn "noctalia" "msg" "settings-toggle"; }
         Mod+Shift+C { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
         Mod+Escape { spawn "noctalia" "msg" "session" "lock"; }
-        Mod+Shift+Escape { spawn "noctalia" "msg" "panel-toggle" "session"; }
         Mod+Shift+S { spawn "noctalia" "msg" "screenshot-region"; }
 
         // --- фокус ---
