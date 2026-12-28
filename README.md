@@ -337,7 +337,7 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
   Вторая консоль (`Ctrl+Alt+F2`) остаётся обычным текстовым входом для
   диагностики и команд.
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,
-  кнопки окон, часы/трей; кнопки «Пуск» нет: лаунчер открывается по `Mod + Space`,
+  кнопки окон, часы/трей; кнопки «Пуск» нет: лаунчер открывается по `Mod + D`,
   а `Mod + Shift + Delete` открывает Win98-меню выключения).
 * Рабочий стол с иконками и файлами: содержимое `~/Desktop` рисует `dicons`
   (GTK3 + gtk-layer-shell, слой BOTTOM, прозрачный фон поверх обоев Noctalia,
@@ -375,7 +375,7 @@ clip-to-geometry, клиенты убирают заголовок сами. М�
 Генератор анимированных Perlin-обоев (`perlin-wallpaper`) остался в системе,
 но в Niri отключён — включить можно, вернув `mpvpaper` в автозапуск.
 Панель Noctalia снизу, толщиной 48 px,
-радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — по `Mod + Space`
+радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — по `Mod + D`
 (центр управления — `Mod + S`; вкладки Power и Weather в нём скрыты, погода
 полностью отключена). `Mod + Shift + Delete` открывает Win98-диалог
 «Shut Down Windows» (`pkgs/powermenu.c`, GTK3 + gtk-layer-shell, слой OVERLAY):
@@ -615,7 +615,7 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + F` | развернуть колонку |
 | `Mod + Shift + F` | fullscreen |
 | `Mod + Shift + Delete` | Win98-меню выключения (Lock / Log Off / Suspend / Restart / Shut Down; подтверждения для Restart/Shut Down) |
-| `Mod + Space` | лаунчер Noctalia |
+| `Mod + D` | лаунчер Noctalia |
 | `Mod + E` | проводник PCManFM |
 | `Mod + S` | control center |
 | `Mod + Shift + C` | история буфера обмена |

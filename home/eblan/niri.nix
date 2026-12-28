@@ -158,9 +158,9 @@ in
 
         // --- Noctalia ---
         // Mod+Shift+Delete — Win98-меню выключения/перезагрузки/сна/выхода/
-        // блокировки (случайно не нажать). Лаунчер Noctalia на Mod+Space.
+        // блокировки (случайно не нажать). Лаунчер Noctalia на Mod+D.
         Mod+Shift+Delete repeat=false { spawn "${powerMenu}/bin/win98-powermenu"; }
-        Mod+Space repeat=false { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
+        Mod+D repeat=false { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
         Mod+S { spawn "noctalia" "msg" "panel-toggle" "control-center"; }
         Mod+Shift+Comma { spawn "noctalia" "msg" "settings-toggle"; }
         Mod+Shift+C { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
