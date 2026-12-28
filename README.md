@@ -23,11 +23,13 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
 | `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов) |
-| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher — systemd user services) |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher — systemd user services, Mod+D — меню выключения) |
+| `home/eblan/win98-wheel.sh` | Mod+колесо/тачпад: вкладки Niri по кругу или вкладки приложения через wtype |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
 | `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
+| `pkgs/powermenu.nix` | Win98-диалог «Shut Down Windows» на Mod+D (GTK3 + gtk-layer-shell) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
@@ -324,7 +326,8 @@ Video Memory = 128 MB, Enable 3D Acceleration = ON**. Niri принципиал�
   Вторая консоль (`Ctrl+Alt+F2`) остаётся обычным текстовым входом для
   диагностики и команд.
 * Должен подняться Niri, снизу — таскбар Noctalia (закреплённые ярлыки,
-  кнопки окон, часы/трей; кнопки «Пуск» нет, лаунчер открывается по `Mod + D`).
+  кнопки окон, часы/трей; кнопки «Пуск» нет: лаунчер открывается по `Mod + Space`,
+  а `Mod + D` открывает Win98-меню выключения).
 * Рабочий стол с иконками и файлами: содержимое `~/Desktop` рисует `dicons`
   (GTK3 + gtk-layer-shell, слой BOTTOM, прозрачный фон поверх обоев Noctalia,
   без серой заливки). Файловый менеджер — **PCManFM**.
@@ -361,9 +364,16 @@ clip-to-geometry, клиенты убирают заголовок сами. М�
 Генератор анимированных Perlin-обоев (`perlin-wallpaper`) остался в системе,
 но в Niri отключён — включить можно, вернув `mpvpaper` в автозапуск.
 Панель Noctalia снизу, толщиной 48 px,
-радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — только по `Mod + D`
+радиусы 0, без обводки и без кнопки «Пуск»; лаунчер — по `Mod + Space`
 (центр управления — `Mod + S`; вкладки Power и Weather в нём скрыты, погода
-полностью отключена). В нижнем таскбаре закреплены ярлыки
+полностью отключена). `Mod + D` открывает Win98-диалог «Shut Down Windows»
+(`pkgs/powermenu.c`, GTK3 + gtk-layer-shell, слой OVERLAY): Lock, Log Off,
+Suspend, Restart, Shut Down; серый не-жирный заголовок, тонкий `x`, Monocraft,
+квадраты без синего, пунктирная белая рамка фокуса. Управление: стрелки
+вверх/вниз + Enter или клик по пункту, Esc / крестик / клик мимо / повторный
+`Mod + D` закрывают. Действия идут через `noctalia msg session lock` /
+`lock-and-suspend`, `niri msg action quit --skip-confirmation` и
+`systemctl reboot` / `poweroff`. В нижнем таскбаре закреплены ярлыки
 (`pcmanfm`, Firefox, VSCodium, xfce4-terminal, Spotify): порядок меняется
 перетаскиванием и сохраняется. Отдельного дока слева нет. Незапущенные
 закреплённые ярлыки не затемняются и не подсвечиваются при наведении;
@@ -580,12 +590,13 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + Q` | закрыть окно |
 | `Mod + F` | развернуть колонку |
 | `Mod + Shift + F` | fullscreen |
-| `Mod + D` | лаунчер Noctalia |
+| `Mod + D` | Win98-меню выключения (Lock / Log Off / Suspend / Restart / Shut Down) |
+| `Mod + Space` | лаунчер Noctalia |
 | `Mod + E` | проводник PCManFM |
 | `Mod + S` | control center |
 | `Mod + Shift + C` | история буфера обмена |
 | `Mod + Esc` | заблокировать |
-| `Mod + Shift + Esc` | меню выхода |
+| `Mod + Shift + Esc` | меню выхода Noctalia (резервное) |
 | `Mod + Shift + S` | скриншот области |
 | `Mod + 1..9` | рабочие столы |
 | `Mod + Ctrl + 1..9` | перенести колонку на стол |
@@ -593,18 +604,23 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + Comma` | собрать окна в одну колонку (нужно для вкладок) |
 | `Mod + W` | включить/выключить вкладки в текущей колонке |
 | `Mod + Up / Down` | вкладки в колонке, а если вкладок нет — стол вниз / вверх |
-| `Mod + колесо / тачпад вверх-вниз` | вкладки Niri: окна текущей колонки по кругу (`focus-window-down/up`) |
+| `Mod + колесо / тачпад вверх-вниз` | вкладки Niri в текущей колонке по кругу, а если окно одно — вкладки приложения (`Ctrl+PageUp/Down`; Spotify — `Alt+Left/Right`) |
 | `Mod + Ctrl + колесо / тачпад влево-вправо` | двигать камеру по колонкам воркспейса влево/вправо (`focus-column-left/right`) |
 | `Mod + Shift + E` | выйти из Niri |
 | `Alt + Shift` | переключение ru/en |
 
-`Mod + колесо / тачпад` — встроенные бинды Niri (`focus-window-down/up`):
-переключают окна в текущей колонке (в tabbed-режиме `Mod + W` это вкладки Niri)
-по кругу. `Mod + Ctrl + колесо / тачпад` влево-вправо двигает камеру по
-колонкам воркспейса (`focus-column-left/right`). Никаких скриптов, `ydotool`
-и виртуальных нажатий `Super` нет — `Mod` не залипает. Вкладки внутри
-приложений (Firefox/VSCodium) колесом не листаются: у Niri нет действия
-«нажать клавишу в приложении».
+`Mod + колесо / тачпад` вызывает хелпер `win98-wheel-flip`
+(`home/eblan/win98-wheel.sh`): он спрашивает окна у Niri IPC. Если в текущей
+колонке больше одного окна Niri (в tabbed-режиме `Mod + W` это вкладки Niri),
+переключает окно по кругу через `focus-window-down-or-top` /
+`focus-window-up-or-bottom`. Если окно одно — шлёт приложению
+`Ctrl+PageDown/Up` (вкладки Firefox/VSCodium и т.п.; для Spotify —
+`Alt+Right/Left`) через `wtype` (`zwp_virtual_keyboard_v1`): виртуальная
+клавиатура передаёт только Ctrl/Alt, поэтому `ydotool`/uinput не нужен и
+физически зажатый `Mod` не залипает. `Mod + Ctrl + колесо / тачпад`
+влево-вправо двигает камеру по колонкам (`focus-column-left/right`).
+Горизонтальная прокрутка тачпада без Ctrl не биндится, чтобы случайный
+горизонтальный шум при вертикальном свайпе не переключал колонки.
 
 Внутри терминала xfce4-terminal:
 

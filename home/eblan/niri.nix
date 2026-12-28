@@ -1,9 +1,31 @@
-{ ... }:
+{ pkgs, lib, ... }:
 let
   # Единый стандарт окна: цвета индикаторов вкладок и квадратные окна.
   std = import ../../themes/win98-standard.nix;
+
+  # Win98-диалог завершения работы на Mod+D (GTK3 + gtk-layer-shell).
+  powerMenu = pkgs.callPackage ../../pkgs/powermenu.nix { };
+
+  # Mod+колесо/тачпад: окна Niri в колонке по кругу, иначе вкладки
+  # приложения через wtype (виртуальная клавиатура, без ydotool/uinput).
+  wheelFlip = pkgs.writeShellScriptBin "win98-wheel-flip" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        niri
+        jq
+        wtype
+        util-linux
+      ])
+    }:$PATH"
+    exec ${pkgs.bash}/bin/bash ${./win98-wheel.sh} "$@"
+  '';
 in
 {
+  home.packages = [
+    powerMenu
+    wheelFlip
+  ];
+
   xdg.configFile."niri/config.kdl".text = ''
     // Конфиг Niri. Полная документация:
     // https://niri-wm.github.io/niri/Configuration:-Introduction
@@ -135,7 +157,10 @@ in
         Alt+F4 repeat=false { close-window; }
 
         // --- Noctalia ---
-        Mod+D { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
+        // Mod+D — Win98-меню выключения/перезагрузки/сна/выхода/блокировки.
+        // Лаунчер Noctalia перенесён на Mod+Space.
+        Mod+D repeat=false { spawn "${powerMenu}/bin/win98-powermenu"; }
+        Mod+Space repeat=false { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
         Mod+S { spawn "noctalia" "msg" "panel-toggle" "control-center"; }
         Mod+Shift+Comma { spawn "noctalia" "msg" "settings-toggle"; }
         Mod+Shift+C { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
@@ -229,22 +254,20 @@ in
         Mod+Ctrl+8 { move-column-to-workspace "8"; }
         Mod+Ctrl+9 { move-column-to-workspace "9"; }
 
-        // Mod+wheel / Mod+touchpad: native Niri window tabs (windows in the
-        // current column), not workspaces. No key injection, no stuck Mod.
-        // Workspaces: Mod+U/I, Mod+1..9, Mod+Tab.
-        Mod+WheelScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+WheelScrollUp cooldown-ms=150 { focus-window-up; }
-        Mod+WheelScrollRight { focus-column-right; }
-        Mod+WheelScrollLeft { focus-column-left; }
-        // Mod+Ctrl+wheel: двигать камеру по колонкам воркспейса вправо/влево.
+        // Mod+wheel / Mod+touchpad вверх-вниз: вкладки Niri в текущей
+        // колонке по кругу (focus-window-down-or-top/up-or-bottom), а если
+        // окно одно — вкладки приложения (Ctrl+PageDown/Up; Spotify —
+        // Alt+Right/Left) через wtype. Без ydotool/uinput и без залипания Mod.
+        // У тачпада горизонтальная ось без Ctrl не биндится: случайный
+        // горизонтальный шум при вертикальном свайпе не переключает колонки.
+        // Столы: Mod+U/I, Mod+1..9, Mod+Tab.
+        Mod+WheelScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+WheelScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
+        Mod+TouchpadScrollDown cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "down"; }
+        Mod+TouchpadScrollUp cooldown-ms=150 { spawn "${wheelFlip}/bin/win98-wheel-flip" "up"; }
+        // Mod+Ctrl+wheel/touchpad: двигать камеру по колонкам воркспейса.
         Mod+Ctrl+WheelScrollRight { focus-column-right; }
         Mod+Ctrl+WheelScrollLeft { focus-column-left; }
-
-        // libinput reports touchpad scrolling separately (TouchpadScroll).
-        Mod+TouchpadScrollDown cooldown-ms=150 { focus-window-down; }
-        Mod+TouchpadScrollUp cooldown-ms=150 { focus-window-up; }
-        Mod+TouchpadScrollRight { focus-column-right; }
-        Mod+TouchpadScrollLeft { focus-column-left; }
         Mod+Ctrl+TouchpadScrollRight { focus-column-right; }
         Mod+Ctrl+TouchpadScrollLeft { focus-column-left; }
 
