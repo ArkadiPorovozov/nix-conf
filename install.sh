@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.66"
+INSTALLER_BUILD="2026-12-25.67"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -66,9 +66,9 @@ fmt_line() {
 }
 
 # Все строки печатаются целиком с переводом строки, без \r. Строка прогресса
-# текущего пакета может обновляться на месте через ANSI (курсор вверх +
+# текущего шага может обновляться на месте через ANSI (курсор вверх +
 # очистка строки), но только если она последняя на экране, относится к тому же
-# пакету и ширина терминала не изменилась; иначе печатается новая строка.
+# шагу/типу сообщения и ширина терминала не изменилась; иначе печатается новая строка.
 say() {
   LAST_PROGRESS_ERASABLE=0
   fmt_line "$@"
@@ -188,24 +188,10 @@ term_cols() {
   fi
 }
 
-# Ключ "пакета" для строки прогресса: имя выхода/производной из /nix/store
-# или имя файла из URL. По нему решаем, можно ли переписать прошлую строку.
-progress_pkg() {
-  local line="$1" pkg=""
-  if [[ "$line" =~ /nix/store/[a-z0-9]+-([^/\'\"[:space:]]+) ]]; then
-    pkg="${BASH_REMATCH[1]%.drv}"
-    printf '%s' "$pkg"
-  elif [[ "$line" =~ https?://[^[:space:]\'\"]*/([^/[:space:]\'\"]+) ]]; then
-    printf '%s' "${BASH_REMATCH[1]}"
-  else
-    printf '%s' "$line"
-  fi
-}
-
 print_progress() {
   local label="$1" log="$2" rx0="$3" start="$4"
   local el last rx_now done_mb total_mb progress key left
-  local pkg line_key msg cols overhead max_res
+  local line_key msg cols overhead max_res
   el=$((SECONDS - start))
   last="$(tr '\r' '\n' <"$log" 2>/dev/null \
     | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
@@ -237,8 +223,10 @@ print_progress() {
     return 0
   fi
   LAST_PROGRESS_KEY="$key"
-  pkg="$(progress_pkg "${last:-WORKING}")"
-  line_key="$label|$pkg"
+  # Однотипные строки прогресса (один и тот же шаг, например prefetching)
+  # заменяют друг друга на месте, даже если Nix перебирает разные пакеты;
+  # иначе копирование путей плодит десятки одинаковых строк подряд.
+  line_key="$label"
   msg="$label ($((el / 60))m $((el % 60))s$progress)"
   if [ -z "$last" ]; then last="WORKING"; fi
   cols="$(term_cols)"
@@ -253,7 +241,7 @@ print_progress() {
     fi
   fi
   # Переписываем прошлую строку только если она последняя на экране,
-  # относится к тому же пакету и ширина терминала не поменялась.
+  # относится к тому же шагу/типу и ширина терминала не поменялась.
   if [ "$line_key" = "$LAST_PROGRESS_LINE_KEY" ] \
      && [ "$LAST_PROGRESS_ERASABLE" -eq 1 ] \
      && [ -n "$cols" ] && [ "$cols" = "$LAST_PROGRESS_WIDTH" ]; then
@@ -1009,6 +997,20 @@ if [ -f "$NOCTALIA_STATE" ]; then
     awk '
       /^\[/ { skip = ($0 ~ /^\[widget\.workspaces(\]|\.)/) }
       !skip { print }
+    ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
+      && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
+      || rm -f "$NOCTALIA_STATE.tmp"
+  fi
+
+  # В settings.toml могут остаться старые ширина/лимит уведомлений:
+  # убираем их, чтобы действовали max_visible=5 и width=300 из config.toml.
+  if grep -Eq '^[[:space:]]*(\[notification\]|notification\.(max_visible|width)[[:space:]]*=)' "$NOCTALIA_STATE" 2>/dev/null; then
+    say INFO "Removing notification overrides from Noctalia state" "DONE"
+    awk '
+      /^[[:space:]]*\[/ { in_notif = ($0 ~ /^[[:space:]]*\[notification\]/) }
+      in_notif && /^[[:space:]]*(max_visible|width)[[:space:]]*=/ { next }
+      /^[[:space:]]*notification\.(max_visible|width)[[:space:]]*=/ { next }
+      { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
       || rm -f "$NOCTALIA_STATE.tmp"

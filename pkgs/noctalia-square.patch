@@ -1,147 +1,5 @@
-diff --git a/lib/ui/controls/range_slider.cpp b/lib/ui/controls/range_slider.cpp
-index a0918c0..80b0cff 100644
---- a/lib/ui/controls/range_slider.cpp
-+++ b/lib/ui/controls/range_slider.cpp
-@@ -379,10 +379,10 @@ void RangeSlider::applyVisualState() {
-     thumbBorder = resolved(ColorRole::Hover);
-   }
- 
--  m_track->setStyle(solidStyle(trackColor, m_trackHeight * 0.5F));
--  m_fill->setStyle(solidStyle(fillColor, m_trackHeight * 0.5F));
-+  m_track->setStyle(solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F)));
-+  m_fill->setStyle(solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F)));
- 
--  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
-+  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
-   thumbStyle.border = thumbBorder;
-   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
-   m_lowThumb->setStyle(thumbStyle);
-diff --git a/lib/ui/controls/scrollbar.cpp b/lib/ui/controls/scrollbar.cpp
-index d9c5bba..074591b 100644
---- a/lib/ui/controls/scrollbar.cpp
-+++ b/lib/ui/controls/scrollbar.cpp
-@@ -236,7 +236,7 @@ void Scrollbar::applyExpansion(float expansion) {
- }
- 
- void Scrollbar::applyPalette() {
--  const float radius = thickness() * 0.5F;
-+  const float radius = Style::scaledRadius(thickness() * 0.5F);
-   if (m_track != nullptr) {
-     m_track->setStyle(makeSolid(resolveColorSpec(scrollbarTrackColor()), radius));
-   }
-diff --git a/lib/ui/controls/slider.cpp b/lib/ui/controls/slider.cpp
-index 0cd42b0..622a071 100644
---- a/lib/ui/controls/slider.cpp
-+++ b/lib/ui/controls/slider.cpp
-@@ -315,13 +315,13 @@ void Slider::applyVisualState() {
-     thumbBorder = resolved(ColorRole::Hover);
-   }
- 
--  auto trackStyle = solidStyle(trackColor, m_trackHeight * 0.5F);
-+  auto trackStyle = solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F));
-   m_track->setStyle(trackStyle);
- 
--  auto fillStyle = solidStyle(fillColor, m_trackHeight * 0.5F);
-+  auto fillStyle = solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F));
-   m_fill->setStyle(fillStyle);
- 
--  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
-+  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
-   thumbStyle.border = thumbBorder;
-   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
-   m_thumb->setStyle(thumbStyle);
-diff --git a/lib/ui/controls/toggle.cpp b/lib/ui/controls/toggle.cpp
-index 182610e..677f237 100644
---- a/lib/ui/controls/toggle.cpp
-+++ b/lib/ui/controls/toggle.cpp
-@@ -168,7 +168,7 @@ void Toggle::applySize() {
-   }
- 
-   m_thumb->setFrameSize(m_thumbSize, m_thumbSize);
--  setRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
-+  setStyleRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
- }
- 
- void Toggle::applyState() { applyAnimatedState(m_checked ? 1.0F : 0.0F); }
-@@ -196,7 +196,7 @@ void Toggle::applyAnimatedState(float t) {
- 
-   auto thumbStyle = m_thumb->style();
-   thumbStyle.fillMode = FillMode::Solid;
--  thumbStyle.radius = m_thumbSize * 0.5F;
-+  thumbStyle.radius = Style::scaledRadius(m_thumbSize * 0.5F);
-   thumbStyle.softness = 1.0F;
-   thumbStyle.borderWidth = 0.0F;
-   thumbStyle.fill = thumbColor;
-diff --git a/src/shell/control_center/tabs/power_tab.cpp b/src/shell/control_center/tabs/power_tab.cpp
-index 56781d1..d3bcd41 100644
---- a/src/shell/control_center/tabs/power_tab.cpp
-+++ b/src/shell/control_center/tabs/power_tab.cpp
-@@ -217,7 +217,7 @@ void PowerTab::buildStatusCard(Flex& root, float scale) {
-           .out = &m_levelBar,
-           .fill = colorSpecFromRole(ColorRole::Primary),
-           .track = colorSpecFromRole(ColorRole::Surface),
--          .radius = Style::sliderTrackHeight * scale * 0.5F,
-+          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
-           .progress = 0.0F,
-           .height = Style::sliderTrackHeight * scale,
-       })
-@@ -365,7 +365,7 @@ void PowerTab::buildHealthCard(Flex& root, float scale) {
-           .out = &m_healthBar,
-           .fill = colorSpecFromRole(ColorRole::Primary),
-           .track = colorSpecFromRole(ColorRole::Surface),
--          .radius = Style::sliderTrackHeight * scale * 0.5F,
-+          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
-           .progress = 0.0F,
-           .height = Style::sliderTrackHeight * scale,
-       })
-diff --git a/src/shell/notification/notification_toast.cpp b/src/shell/notification/notification_toast.cpp
-index 13d0bb3..8608003 100644
---- a/src/shell/notification/notification_toast.cpp
-+++ b/src/shell/notification/notification_toast.cpp
-@@ -417,7 +417,7 @@ namespace {
-           ui::progressBar({
-               .fill = toastProgressFillColor(urgency),
-               .track = clearColorSpec(),
--              .radius = progressHeight(scale) * 0.5F,
-+              .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
-               .orientation = ProgressBarOrientation::HorizontalCentered,
-               .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
-               .height = progressHeight(scale),
-@@ -2621,7 +2621,7 @@ InputArea* NotificationToast::buildCard(
-             .out = outProgress,
-             .fill = toastProgressFillColor(entry.urgency),
-             .track = clearColorSpec(),
--            .radius = progressHeight(scale) * 0.5F,
-+            .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
-             .orientation = ProgressBarOrientation::HorizontalCentered,
-             .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
-             .height = progressHeight(scale),
-diff --git a/lib/render/render_context.cpp b/lib/render/render_context.cpp
-index 5cbfbc4..fcd1aaa 100644
---- a/lib/render/render_context.cpp
-+++ b/lib/render/render_context.cpp
-@@ -371,6 +371,10 @@ void RenderContext::renderNode(
-   case NodeType::Rect: {
-     const auto* rect = static_cast<const RectNode*>(node);
-     auto style = rect->style();
-+    // Win98: force square corners everywhere. Many controls assign radii directly
-+    // (setRadius / .radius =) and bypass Style::cornerRadiusScale, so clamp at draw time.
-+    style.radius = Radii{};
-+    style.shadowExclusionRadius = Radii{};
-     style.fill.a *= effectiveOpacity;
-     style.border.a *= effectiveOpacity;
-     for (auto& stop : style.gradientStops) {
-@@ -424,7 +428,7 @@ void RenderContext::renderNode(
-               .monochromeTint = img->monochromeTint(),
-               .alphaMaskTint = img->alphaMaskTint(),
-               .opacity = effectiveOpacity,
--              .radius = img->radius(),
-+              .radius = 0.0F,
-               .borderColor = img->borderColor(),
-               .borderWidth = img->borderWidth(),
-               .fitMode = static_cast<RenderImageFitMode>(img->fitMode()),
 diff --git a/lib/render/codecs/image_file_loader.cpp b/lib/render/codecs/image_file_loader.cpp
-index 9012b60..f34fa26 100644
+index 9012b60..e339779 100644
 --- a/lib/render/codecs/image_file_loader.cpp
 +++ b/lib/render/codecs/image_file_loader.cpp
 @@ -303,9 +303,32 @@ namespace codecs {
@@ -217,6 +75,150 @@ index 9012b60..f34fa26 100644
      );
    }
  
+diff --git a/lib/render/render_context.cpp b/lib/render/render_context.cpp
+index 5cbfbc4..fcd1aaa 100644
+--- a/lib/render/render_context.cpp
++++ b/lib/render/render_context.cpp
+@@ -371,6 +371,10 @@ void RenderContext::renderNode(
+   case NodeType::Rect: {
+     const auto* rect = static_cast<const RectNode*>(node);
+     auto style = rect->style();
++    // Win98: force square corners everywhere. Many controls assign radii directly
++    // (setRadius / .radius =) and bypass Style::cornerRadiusScale, so clamp at draw time.
++    style.radius = Radii{};
++    style.shadowExclusionRadius = Radii{};
+     style.fill.a *= effectiveOpacity;
+     style.border.a *= effectiveOpacity;
+     for (auto& stop : style.gradientStops) {
+@@ -424,7 +428,7 @@ void RenderContext::renderNode(
+               .monochromeTint = img->monochromeTint(),
+               .alphaMaskTint = img->alphaMaskTint(),
+               .opacity = effectiveOpacity,
+-              .radius = img->radius(),
++              .radius = 0.0F,
+               .borderColor = img->borderColor(),
+               .borderWidth = img->borderWidth(),
+               .fitMode = static_cast<RenderImageFitMode>(img->fitMode()),
+diff --git a/lib/ui/controls/range_slider.cpp b/lib/ui/controls/range_slider.cpp
+index a0918c0..80b0cff 100644
+--- a/lib/ui/controls/range_slider.cpp
++++ b/lib/ui/controls/range_slider.cpp
+@@ -379,10 +379,10 @@ void RangeSlider::applyVisualState() {
+     thumbBorder = resolved(ColorRole::Hover);
+   }
+ 
+-  m_track->setStyle(solidStyle(trackColor, m_trackHeight * 0.5F));
+-  m_fill->setStyle(solidStyle(fillColor, m_trackHeight * 0.5F));
++  m_track->setStyle(solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F)));
++  m_fill->setStyle(solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F)));
+ 
+-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
++  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
+   thumbStyle.border = thumbBorder;
+   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+   m_lowThumb->setStyle(thumbStyle);
+diff --git a/lib/ui/controls/scrollbar.cpp b/lib/ui/controls/scrollbar.cpp
+index d9c5bba..074591b 100644
+--- a/lib/ui/controls/scrollbar.cpp
++++ b/lib/ui/controls/scrollbar.cpp
+@@ -236,7 +236,7 @@ void Scrollbar::applyExpansion(float expansion) {
+ }
+ 
+ void Scrollbar::applyPalette() {
+-  const float radius = thickness() * 0.5F;
++  const float radius = Style::scaledRadius(thickness() * 0.5F);
+   if (m_track != nullptr) {
+     m_track->setStyle(makeSolid(resolveColorSpec(scrollbarTrackColor()), radius));
+   }
+diff --git a/lib/ui/controls/slider.cpp b/lib/ui/controls/slider.cpp
+index 0cd42b0..622a071 100644
+--- a/lib/ui/controls/slider.cpp
++++ b/lib/ui/controls/slider.cpp
+@@ -315,13 +315,13 @@ void Slider::applyVisualState() {
+     thumbBorder = resolved(ColorRole::Hover);
+   }
+ 
+-  auto trackStyle = solidStyle(trackColor, m_trackHeight * 0.5F);
++  auto trackStyle = solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F));
+   m_track->setStyle(trackStyle);
+ 
+-  auto fillStyle = solidStyle(fillColor, m_trackHeight * 0.5F);
++  auto fillStyle = solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F));
+   m_fill->setStyle(fillStyle);
+ 
+-  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
++  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
+   thumbStyle.border = thumbBorder;
+   thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
+   m_thumb->setStyle(thumbStyle);
+diff --git a/lib/ui/controls/toggle.cpp b/lib/ui/controls/toggle.cpp
+index 182610e..677f237 100644
+--- a/lib/ui/controls/toggle.cpp
++++ b/lib/ui/controls/toggle.cpp
+@@ -168,7 +168,7 @@ void Toggle::applySize() {
+   }
+ 
+   m_thumb->setFrameSize(m_thumbSize, m_thumbSize);
+-  setRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
++  setStyleRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
+ }
+ 
+ void Toggle::applyState() { applyAnimatedState(m_checked ? 1.0F : 0.0F); }
+@@ -196,7 +196,7 @@ void Toggle::applyAnimatedState(float t) {
+ 
+   auto thumbStyle = m_thumb->style();
+   thumbStyle.fillMode = FillMode::Solid;
+-  thumbStyle.radius = m_thumbSize * 0.5F;
++  thumbStyle.radius = Style::scaledRadius(m_thumbSize * 0.5F);
+   thumbStyle.softness = 1.0F;
+   thumbStyle.borderWidth = 0.0F;
+   thumbStyle.fill = thumbColor;
+diff --git a/src/capture/screenshot_service.cpp b/src/capture/screenshot_service.cpp
+index c3c3cbf..e142c5b 100644
+--- a/src/capture/screenshot_service.cpp
++++ b/src/capture/screenshot_service.cpp
+@@ -2342,22 +2342,24 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
+ }
+ 
+ void ScreenshotService::notifySaved(const std::filesystem::path& path) {
+-  m_notifications.addOrReplace(
++  constexpr std::int32_t kScreenshotSavedTimeoutMs = 3000;
++  m_lastSavedNotificationId = m_notifications.addOrReplace(
+       NotificationRequest{
++          .replacesId = m_lastSavedNotificationId,
+           .appName = "Noctalia",
+           .summary = "Screenshot saved",
+           .body = path.string(),
++          .timeout = kScreenshotSavedTimeoutMs,
+           .origin = NotificationOrigin::Internal,
+           .actions =
+-              {"open", i18n::tr("notifications.actions.open"), "reveal",
+-               i18n::tr("notifications.actions.show-in-folder")},
++              {"open", i18n::tr("notifications.actions.open"), "collapse", i18n::tr("notifications.collapse")},
+           .actionHandler = [path](const std::string& actionKey, const std::string& activationToken) {
+             if (actionKey == "open") {
+               (void)net::openFile(path, activationToken);
+-            } else if (actionKey == "reveal") {
+-              (void)net::revealFile(path, activationToken);
+             }
++            // "collapse" is a plain dismiss: toast closes itself after invoking the action.
+           },
++          .category = std::string("screenshot"),
+       }
+   );
+ }
+diff --git a/src/capture/screenshot_service.h b/src/capture/screenshot_service.h
+index 443a305..358832b 100644
+--- a/src/capture/screenshot_service.h
++++ b/src/capture/screenshot_service.h
+@@ -236,6 +236,7 @@ private:
+   FreezeTarget m_freezeTarget = FreezeTarget::Region;
+   bool m_freezeCaptureActive = false;
+   SoundPlayer* m_soundPlayer = nullptr;
++  std::uint32_t m_lastSavedNotificationId = 0;
+ };
+ 
+ struct ScreenshotIpcRequest {
 diff --git a/src/shell/bar/widgets/taskbar_widget.cpp b/src/shell/bar/widgets/taskbar_widget.cpp
 index 6ec5d43..ae4c10d 100644
 --- a/src/shell/bar/widgets/taskbar_widget.cpp
@@ -285,6 +287,361 @@ index 6ec5d43..ae4c10d 100644
            }
          }
        }
+diff --git a/src/shell/bar/widgets/taskbar_widget.h b/src/shell/bar/widgets/taskbar_widget.h
+index b413e16..4a6ab83 100644
+--- a/src/shell/bar/widgets/taskbar_widget.h
++++ b/src/shell/bar/widgets/taskbar_widget.h
+@@ -279,7 +279,6 @@ private:
+   ColorSpec m_activeIndicatorColor = colorSpecFromRole(ColorRole::Primary);
+   float m_activeOpacity = 1.0F;
+   float m_inactiveOpacity = 1.0F;
+-  float m_pinnedOpacity = 0.5F;
+   ColorSpec m_focusedColor = colorSpecFromRole(ColorRole::Primary);
+   ColorSpec m_occupiedColor = colorSpecFromRole(ColorRole::Secondary);
+   ColorSpec m_emptyColor = colorSpecFromRole(ColorRole::Secondary);
+diff --git a/src/shell/control_center/tabs/power_tab.cpp b/src/shell/control_center/tabs/power_tab.cpp
+index 56781d1..d3bcd41 100644
+--- a/src/shell/control_center/tabs/power_tab.cpp
++++ b/src/shell/control_center/tabs/power_tab.cpp
+@@ -217,7 +217,7 @@ void PowerTab::buildStatusCard(Flex& root, float scale) {
+           .out = &m_levelBar,
+           .fill = colorSpecFromRole(ColorRole::Primary),
+           .track = colorSpecFromRole(ColorRole::Surface),
+-          .radius = Style::sliderTrackHeight * scale * 0.5F,
++          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
+           .progress = 0.0F,
+           .height = Style::sliderTrackHeight * scale,
+       })
+@@ -365,7 +365,7 @@ void PowerTab::buildHealthCard(Flex& root, float scale) {
+           .out = &m_healthBar,
+           .fill = colorSpecFromRole(ColorRole::Primary),
+           .track = colorSpecFromRole(ColorRole::Surface),
+-          .radius = Style::sliderTrackHeight * scale * 0.5F,
++          .radius = Style::scaledRadius(Style::sliderTrackHeight * scale * 0.5F),
+           .progress = 0.0F,
+           .height = Style::sliderTrackHeight * scale,
+       })
+diff --git a/src/shell/notification/notification_toast.cpp b/src/shell/notification/notification_toast.cpp
+index 13d0bb3..a9d7a4c 100644
+--- a/src/shell/notification/notification_toast.cpp
++++ b/src/shell/notification/notification_toast.cpp
+@@ -332,6 +332,15 @@ namespace {
+ 
+   bool shouldShowCloseButton() { return Style::closeButtonsEnabled(); }
+ 
++  bool shouldCompactNotification(const Notification& n) {
++    return n.origin == NotificationOrigin::Internal && n.category.has_value() && *n.category == "screenshot";
++  }
++
++  float compactNotificationTextMaxWidth(float scale, float width) {
++    const float closeReserve = shouldShowCloseButton() ? closeButtonSize(scale) + Style::spaceSm * scale : 0.0F;
++    return std::max(0.0F, cardWidth(scale, width) - cardInnerPad(scale) * 2.0F - closeReserve);
++  }
++
+   std::unique_ptr<Button> makeNotificationActionButton(std::string_view label, float scale) {
+     return ui::button({
+         .text = std::string(label),
+@@ -378,15 +387,14 @@ namespace {
+   }
+ 
+   float layoutNotificationActionsRow(
+-      Renderer& renderer, Flex& container, std::vector<std::unique_ptr<Button>>& buttons, float scale, float width
++      Renderer& renderer, Flex& container, std::vector<std::unique_ptr<Button>>& buttons, float scale,
++      float maxRowWidth
+   ) {
+     container.setDirection(FlexDirection::Vertical);
+     container.setAlign(FlexAlign::Stretch);
+     container.setJustify(FlexJustify::Start);
+     container.setGap(actionGap(scale));
+ 
+-    const float maxRowWidth = notificationTextMaxWidth(scale, width, true);
+-
+     auto rows = wrapButtonsIntoRows(renderer, buttons, maxRowWidth, actionGap(scale));
+     populateRowContainer(container, std::move(rows), maxRowWidth, actionGap(scale));
+ 
+@@ -398,26 +406,27 @@ namespace {
+   float measureToastCardHeight(
+       Renderer& renderer, const ConfigService* config, std::string_view appName, std::string_view summary,
+       std::string_view body, const std::vector<std::string>& actions, Urgency urgency, int displayDurationMs,
+-      int summaryLines, int bodyLines, float scale
++      int summaryLines, int bodyLines, float scale, bool compact
+   ) {
+     const float width = notificationWidth(config);
+     const float cardW = cardWidth(scale, width);
+     const float maxCardHeight = maxToastCardHeight(scale);
+     const bool showActions = shouldShowNotificationActions(config);
+     const float iconSize = notificationIconSize(scale, showActions);
+-    const float textMaxWidth = notificationTextMaxWidth(scale, width, showActions);
++    const float textMaxWidth = compact ? compactNotificationTextMaxWidth(scale, width)
++                                      : notificationTextMaxWidth(scale, width, showActions);
+     const float topTextMaxWidth = shouldShowCloseButton()
+         ? std::max(0.0F, textMaxWidth - closeButtonSize(scale) - Style::spaceSm * scale)
+         : textMaxWidth;
+-    const bool showAppName = shouldShowNotificationAppName(config, appName);
++    const bool showAppName = !compact && shouldShowNotificationAppName(config, appName);
+ 
+     auto card = ui::column({.maxHeight = maxCardHeight, .clipChildren = true, .width = cardW});
+-    if (showToastProgressAccent(config, urgency, displayDurationMs)) {
++    if (!compact && showToastProgressAccent(config, urgency, displayDurationMs)) {
+       card->addChild(
+           ui::progressBar({
+               .fill = toastProgressFillColor(urgency),
+               .track = clearColorSpec(),
+-              .radius = progressHeight(scale) * 0.5F,
++              .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
+               .orientation = ProgressBarOrientation::HorizontalCentered,
+               .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
+               .height = progressHeight(scale),
+@@ -426,40 +435,42 @@ namespace {
+       );
+     }
+ 
+-    auto content = ui::row(
+-        {
+-            .align = FlexAlign::Start,
+-            .gap = iconTextGap(scale),
+-            .padding = cardInnerPad(scale),
+-            .width = cardW,
+-        },
+-        ui::node({
+-            .width = iconSize,
+-            .height = iconSize,
+-        })
+-    );
++    auto content = ui::row({
++        .align = FlexAlign::Start,
++        .gap = compact ? 0.0F : iconTextGap(scale),
++        .padding = cardInnerPad(scale),
++        .width = cardW,
++    });
++    if (!compact) {
++      content->addChild(ui::node({
++          .width = iconSize,
++          .height = iconSize,
++      }));
++    }
+ 
+-    auto textColumn = ui::column(
+-        {
+-            .align = FlexAlign::Stretch,
+-            .width = textMaxWidth,
+-        },
+-        ui::label({
+-            .text = StringUtils::trimLeadingBlankLines(summary),
+-            .fontSize = summaryFontSize(scale),
+-            .fontWeight = FontWeight::Bold,
+-            .color = colorSpecFromRole(ColorRole::OnSurface),
+-            .maxWidth = topTextMaxWidth,
+-            .maxLines = std::max(1, summaryLines),
+-        })
+-    );
++    auto textColumn = ui::column({
++        .align = FlexAlign::Stretch,
++        .width = textMaxWidth,
++    });
++    if (!compact) {
++      textColumn->addChild(
++          ui::label({
++              .text = StringUtils::trimLeadingBlankLines(summary),
++              .fontSize = summaryFontSize(scale),
++              .fontWeight = FontWeight::Bold,
++              .color = colorSpecFromRole(ColorRole::OnSurface),
++              .maxWidth = topTextMaxWidth,
++              .maxLines = std::max(1, summaryLines),
++          })
++      );
++    }
+ 
+     if (bodyLines > 0 && !StringUtils::isBlank(body)) {
+       textColumn->addChild(
+           ui::label({
+               .text = StringUtils::trimLeadingBlankLines(body),
+               .fontSize = bodyFontSize(scale),
+-              .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++              .color = colorSpecFromRole(compact ? ColorRole::OnSurface : ColorRole::OnSurfaceVariant),
+               .maxWidth = textMaxWidth,
+               .maxLines = std::max(1, bodyLines),
+           })
+@@ -472,7 +483,7 @@ namespace {
+       auto actionsRow = ui::column({
+           .padding = Style::spaceXs * scale,
+       });
+-      layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, width);
++      layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, textMaxWidth);
+       textColumn->addChild(std::move(actionsRow));
+     }
+ 
+@@ -715,14 +726,16 @@ void NotificationToast::onNotificationEvent(const Notification& n, NotificationE
+         const float previousHeight = m_entries[i].height;
+         const int prevToastBodyLines = m_entries[i].toastBodyLines;
+         const bool previouslyPlaced = hasPlacement(m_entries[i]);
+-        const bool prevShowAccent =
+-            showToastProgressAccent(m_config, m_entries[i].urgency, m_entries[i].displayDurationMs);
++        const bool prevCompact = m_entries[i].compact;
++        const bool prevShowAccent = !prevCompact
++            && showToastProgressAccent(m_config, m_entries[i].urgency, m_entries[i].displayDurationMs);
+         m_entries[i].appName = notificationDisplayAppName(n);
+         m_entries[i].summary = n.summary;
+         m_entries[i].body = n.body;
+         m_entries[i].actions = n.actions;
+         m_entries[i].icon = n.icon;
+         m_entries[i].iconIsAppIcon = n.iconIsAppIcon;
++        m_entries[i].compact = shouldCompactNotification(n);
+         m_entries[i].imageData = n.imageData;
+         m_entries[i].urgency = n.urgency;
+         m_entries[i].dndPolicy = n.dndPolicy;
+@@ -731,10 +744,12 @@ void NotificationToast::onNotificationEvent(const Notification& n, NotificationE
+         m_entries[i].rawTimeoutMs = n.timeout;
+         m_entries[i].remainingProgress = 1.0F;
+         refreshEntryGeometry(m_entries[i]);
+-        const bool showAccent = showToastProgressAccent(m_config, m_entries[i].urgency, m_entries[i].displayDurationMs);
++        const bool showAccent = !m_entries[i].compact
++            && showToastProgressAccent(m_config, m_entries[i].urgency, m_entries[i].displayDurationMs);
+         const bool layoutChanged = contentChanged
+             || actionSetChanged
+             || imageDataChanged
++            || prevCompact != m_entries[i].compact
+             || std::abs(previousHeight - m_entries[i].height) > 0.5F
+             || prevToastBodyLines != m_entries[i].toastBodyLines
+             || prevShowAccent != showAccent;
+@@ -953,6 +968,7 @@ void NotificationToast::addPopup(const Notification& n) {
+   entry.actions = n.actions;
+   entry.icon = n.icon;
+   entry.iconIsAppIcon = n.iconIsAppIcon;
++  entry.compact = shouldCompactNotification(n);
+   entry.imageData = n.imageData;
+   entry.urgency = n.urgency;
+   entry.dndPolicy = n.dndPolicy;
+@@ -1829,7 +1845,7 @@ void NotificationToast::refreshEntryGeometry(PopupEntry& entry) const {
+       maxToastCardHeight(scale),
+       measureToastCardHeight(
+           measureRenderer, m_config, entry.appName, entry.summary, entry.body, entry.actions, entry.urgency,
+-          entry.displayDurationMs, kMaxSummaryLines, entry.toastBodyLines, scale
++          entry.displayDurationMs, kMaxSummaryLines, entry.toastBodyLines, scale, entry.compact
+       )
+   );
+ }
+@@ -2570,17 +2586,19 @@ InputArea* NotificationToast::buildCard(
+   Renderer& renderer = outputInstance.surface->renderTarget().renderer();
+   const float scale = notificationUiScale(m_config);
+   const bool hasInlineReply = hasInlineReplyAction(entry.actions);
++  const bool compact = entry.compact;
+   const bool showActions = shouldShowNotificationActions(m_config);
+   const float iconSize = notificationIconSize(scale, showActions);
+   const float iconGlyphSize = notificationIconGlyphSize(scale, showActions);
+   const float width = notificationWidth(m_config);
+   const float cardW = cardWidth(scale, width);
+   const float maxCardHeight = maxToastCardHeight(scale);
+-  const float textMaxWidth = notificationTextMaxWidth(scale, width, showActions);
++  const float textMaxWidth = compact ? compactNotificationTextMaxWidth(scale, width)
++                                     : notificationTextMaxWidth(scale, width, showActions);
+   const float topTextMaxWidth = shouldShowCloseButton()
+       ? std::max(0.0F, textMaxWidth - closeButtonSize(scale) - Style::spaceSm * scale)
+       : textMaxWidth;
+-  const bool showAppName = shouldShowNotificationAppName(m_config, entry.appName);
++  const bool showAppName = !compact && shouldShowNotificationAppName(m_config, entry.appName);
+ 
+   auto viewport = ui::inputArea({});
+   viewport->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
+@@ -2615,13 +2633,13 @@ InputArea* NotificationToast::buildCard(
+   if (outProgress != nullptr) {
+     *outProgress = nullptr;
+   }
+-  if (showToastProgressAccent(m_config, entry.urgency, entry.displayDurationMs)) {
++  if (!compact && showToastProgressAccent(m_config, entry.urgency, entry.displayDurationMs)) {
+     foreground->addChild(
+         ui::progressBar({
+             .out = outProgress,
+             .fill = toastProgressFillColor(entry.urgency),
+             .track = clearColorSpec(),
+-            .radius = progressHeight(scale) * 0.5F,
++            .radius = Style::scaledRadius(progressHeight(scale) * 0.5F),
+             .orientation = ProgressBarOrientation::HorizontalCentered,
+             .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
+             .height = progressHeight(scale),
+@@ -2632,7 +2650,7 @@ InputArea* NotificationToast::buildCard(
+ 
+   auto contentRow = ui::row({
+       .align = FlexAlign::Start,
+-      .gap = iconTextGap(scale),
++      .gap = compact ? 0.0F : iconTextGap(scale),
+       .padding = cardInnerPad(scale),
+       .width = cardW,
+   });
+@@ -2765,24 +2783,28 @@ InputArea* NotificationToast::buildCard(
+     });
+   }
+ 
+-  contentRow->addChild(std::move(iconSlot));
++  if (!compact) {
++    contentRow->addChild(std::move(iconSlot));
++  }
+ 
+   const std::string displaySummary = StringUtils::trimLeadingBlankLines(entry.summary);
+   const std::string displayBody = StringUtils::trimLeadingBlankLines(entry.body);
+-  auto textColumn = ui::column(
+-      {
+-          .align = FlexAlign::Stretch,
+-          .width = textMaxWidth,
+-      },
+-      ui::label({
+-          .text = displaySummary,
+-          .fontSize = summaryFontSize(scale),
+-          .fontWeight = FontWeight::Bold,
+-          .color = colorSpecFromRole(ColorRole::OnSurface),
+-          .maxWidth = topTextMaxWidth,
+-          .maxLines = kMaxSummaryLines,
+-      })
+-  );
++  auto textColumn = ui::column({
++      .align = FlexAlign::Stretch,
++      .width = textMaxWidth,
++  });
++  if (!compact) {
++    textColumn->addChild(
++        ui::label({
++            .text = displaySummary,
++            .fontSize = summaryFontSize(scale),
++            .fontWeight = FontWeight::Bold,
++            .color = colorSpecFromRole(ColorRole::OnSurface),
++            .maxWidth = topTextMaxWidth,
++            .maxLines = kMaxSummaryLines,
++        })
++    );
++  }
+   std::unique_ptr<Flex> actionsRow;
+   std::unique_ptr<Flex> inlineReplyRow;
+   std::unique_ptr<Input> inlineReplyInput;
+@@ -2833,7 +2855,7 @@ InputArea* NotificationToast::buildCard(
+         actionsRow = ui::column({
+             .padding = Style::spaceXs * scale,
+         });
+-        layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, width);
++        layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, textMaxWidth);
+       }
+     }
+ 
+@@ -2927,7 +2949,7 @@ InputArea* NotificationToast::buildCard(
+   auto body = ui::label({
+       .text = displayBody,
+       .fontSize = bodyFontSize(scale),
+-      .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
++      .color = colorSpecFromRole(compact ? ColorRole::OnSurface : ColorRole::OnSurfaceVariant),
+       .maxWidth = textMaxWidth,
+       .maxLines = std::max(1, entry.toastBodyLines),
+       .visible = entry.toastBodyLines > 0 && !StringUtils::isBlank(displayBody),
+diff --git a/src/shell/notification/notification_toast.h b/src/shell/notification/notification_toast.h
+index a6cbf00..b24a37e 100644
+--- a/src/shell/notification/notification_toast.h
++++ b/src/shell/notification/notification_toast.h
+@@ -66,6 +66,7 @@ private:
+     std::vector<std::string> actions;
+     std::optional<std::string> icon;
+     bool iconIsAppIcon = false;
++    bool compact = false;
+     std::optional<NotificationImageData> imageData;
+     Urgency urgency = Urgency::Normal;
+     NotificationDndPolicy dndPolicy = NotificationDndPolicy::Respect;
 diff --git a/src/system/terminal_launch.cpp b/src/system/terminal_launch.cpp
 index 7985743..e4ef632 100644
 --- a/src/system/terminal_launch.cpp
@@ -314,13 +671,3 @@ index 7985743..e4ef632 100644
        terminal.emplace_back("--");
      } else {
        terminal.emplace_back("-e");
---- a/src/shell/bar/widgets/taskbar_widget.h
-+++ b/src/shell/bar/widgets/taskbar_widget.h
-@@ -279,7 +279,6 @@
-   ColorSpec m_activeIndicatorColor = colorSpecFromRole(ColorRole::Primary);
-   float m_activeOpacity = 1.0F;
-   float m_inactiveOpacity = 1.0F;
--  float m_pinnedOpacity = 0.5F;
-   ColorSpec m_focusedColor = colorSpecFromRole(ColorRole::Primary);
-   ColorSpec m_occupiedColor = colorSpecFromRole(ColorRole::Secondary);
-   ColorSpec m_emptyColor = colorSpecFromRole(ColorRole::Secondary);
