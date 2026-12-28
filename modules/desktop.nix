@@ -6,7 +6,7 @@
 }:
 let
   # greet98 — консольный greeter на C вместо tuigreet (Rust): собирается
-  # за секунды, рисует Win98-рамку +--+ и ASCII-снежинку NixOS.
+  # за секунды, рисует Win98-рамку +--+ и ASCII-фон (стили 4/6/10).
   greet98 = pkgs.callPackage ../pkgs/greet98.nix {
     sessionCommand = "${config.programs.niri.package}/bin/niri-session";
   };

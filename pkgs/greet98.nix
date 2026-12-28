@@ -1,7 +1,7 @@
 { lib, stdenv, sessionCommand ? "/run/current-system/sw/bin/niri-session" }:
 
 # greet98 — лёгкий консольный greeter для greetd на чистом C (без Rust):
-# Win98-рамка +--+, Monocraft TTY-шрифт, часы и ASCII-снежинка NixOS.
+# Win98-рамка +--+, Monocraft TTY-шрифт, часы и ASCII-фон (стили 4/6/10).
 # Собирается одним вызовом cc за секунды и не тянет cargo/rustc.
 stdenv.mkDerivation {
   pname = "greet98";

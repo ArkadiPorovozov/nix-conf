@@ -3,7 +3,7 @@
  *
  * Replaces tuigreet (Rust) with a single C program that renders directly on
  * the Linux text console: +--+ frame, NixOS title, Monocraft TTY font, clock
- * and the static ASCII NixOS snowflake from the Win98 login theme.
+ * and the selectable Win98 login styles (snowflake, DOS, animated stars).
  *
  * Protocol: greetd IPC over GREETD_SOCK (AF_UNIX, u32 native length + JSON).
  * No external libraries are required.
@@ -34,7 +34,7 @@
 
 /* Login visual style: 4 = Win98 snowflake, 6 = DOS terminal, 10 = animation. */
 #ifndef GREET98_STYLE
-#define GREET98_STYLE 6
+#define GREET98_STYLE 10
 #endif
 
 #define LAST_USER_FILE "/var/cache/greet98/last-user"
@@ -965,6 +965,24 @@ static void draw_dashes(struct Frame *f, int y, int x, int count,
   emit_at(f, y, x, color, buf);
 }
 
+static void emit_blanks(struct Frame *f, int y, int x, int count)
+{
+  int i;
+
+  if (!f->cells || y < 0 || y >= f->rows)
+    return;
+  for (i = 0; i < count; i++) {
+    int cx = x + i;
+    struct Cell *cell;
+    if (cx < 0 || cx >= f->cols)
+      continue;
+    cell = &f->cells[(size_t)y * (size_t)f->cols + (size_t)cx];
+    cell->ch[0] = ' ';
+    cell->ch[1] = '\0';
+    cell->color = COL_TEXT;
+  }
+}
+
 /* Output only cells that changed since the previous frame.  This avoids the
  * full-screen clear (\x1b[2J) on every keypress/clock tick that made the
  * console flash and erased parts of the frame. */
@@ -1470,6 +1488,399 @@ static void draw_app_dos(const struct App *app)
   frame_end(&fr);
 }
 
+#define ANIM_MAX 128
+#define ANIM_FRAME_MS 125
+
+struct AnimParticle {
+  int x, y;
+  int kind; /* 0 = static twinkling star, 1 = falling pixel */
+  int delay;
+  int speed;
+  char glyph;
+  unsigned char color;
+};
+
+static struct AnimParticle g_anim[ANIM_MAX];
+static int g_anim_count = 0;
+static int g_anim_cols = 0;
+static int g_anim_rows = 0;
+static uint32_t g_anim_tick = 0;
+static uint32_t g_anim_rng = 0x98d0f3a1u;
+
+static uint32_t anim_rand(void)
+{
+  uint32_t x = g_anim_rng;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  g_anim_rng = x ? x : 0x98d0f3a1u;
+  return g_anim_rng;
+}
+
+static char anim_fall_glyph(void)
+{
+  static const char glyphs[] = "*..+*,+.'";
+  return glyphs[anim_rand() % (sizeof glyphs - 1)];
+}
+
+static void anim_seed_particles(int cols, int rows)
+{
+  int n, i;
+
+  g_anim_cols = cols;
+  g_anim_rows = rows;
+  g_anim_tick = 0;
+  n = (cols * rows) / 80;
+  if (n < 10)
+    n = 10;
+  if (n > ANIM_MAX)
+    n = ANIM_MAX;
+  if (n > cols * rows)
+    n = cols * rows;
+  if (n < 0)
+    n = 0;
+  g_anim_count = n;
+  for (i = 0; i < n; i++) {
+    struct AnimParticle *p = &g_anim[i];
+    p->x = (int)(anim_rand() % (uint32_t)(cols > 0 ? cols : 1));
+    p->y = (int)(anim_rand() % (uint32_t)(rows > 0 ? rows : 1));
+    if ((anim_rand() % 5u) == 0u) {
+      p->kind = 0;
+      p->delay = 0;
+      p->speed = 0;
+      p->glyph = '.';
+      p->color = COL_BORDER;
+    } else {
+      p->kind = 1;
+      p->glyph = anim_fall_glyph();
+      p->color = (anim_rand() % 3u) == 0u ? COL_LOGO : COL_BORDER;
+      p->speed = 2 + (int)(anim_rand() % 6u); /* 1-4 cells/sec at 8 FPS */
+      p->delay = 1 + (int)(anim_rand() % (uint32_t)p->speed);
+    }
+  }
+}
+
+static void anim_step(void)
+{
+  int i;
+
+  if (g_anim_cols <= 0 || g_anim_rows <= 0 || g_anim_count <= 0)
+    return;
+  g_anim_tick++;
+  for (i = 0; i < g_anim_count; i++) {
+    struct AnimParticle *p = &g_anim[i];
+    if (p->kind == 0)
+      continue;
+    if (--p->delay > 0)
+      continue;
+    p->delay = p->speed;
+    p->y++;
+    if (p->y >= g_anim_rows) {
+      p->y = 0;
+      p->x = (int)(anim_rand() % (uint32_t)g_anim_cols);
+      p->glyph = anim_fall_glyph();
+      p->color = (anim_rand() % 3u) == 0u ? COL_LOGO : COL_BORDER;
+      p->speed = 2 + (int)(anim_rand() % 6u);
+      p->delay = 1 + (int)(anim_rand() % (uint32_t)p->speed);
+    }
+  }
+}
+
+static void anim_draw_background(struct Frame *f)
+{
+  int i;
+
+  if (!f->cells)
+    return;
+  if (f->cols != g_anim_cols || f->rows != g_anim_rows || g_anim_count == 0)
+    anim_seed_particles(f->cols, f->rows);
+  for (i = 0; i < g_anim_count; i++) {
+    const struct AnimParticle *p = &g_anim[i];
+    const char *glyph = NULL;
+    unsigned char color = COL_BORDER;
+    char one[2];
+
+    if (p->kind == 0) {
+      unsigned phase =
+          (unsigned)((g_anim_tick / (5u + (unsigned)(i % 4)) +
+                      (unsigned)i) % 4u);
+      if (phase == 0) {
+        glyph = ".";
+        color = COL_BORDER;
+      } else if (phase == 1) {
+        glyph = ".";
+        color = COL_LOGO;
+      } else if (phase == 2) {
+        glyph = "+";
+        color = COL_BORDER;
+      } else {
+        continue;
+      }
+    } else {
+      one[0] = p->glyph;
+      one[1] = '\0';
+      glyph = one;
+      color = p->color;
+    }
+    emit_at(f, p->y, p->x, color, glyph);
+  }
+}
+
+static void draw_app_animation(const struct App *app)
+{
+  int cols, rows;
+  int clock_y;
+  int use_box;
+  int box_w = 0, box_h = 7, box_x = 0, box_y = 0;
+  int show_cursor = 0;
+  int cursor_y = 0, cursor_x = 0;
+  char clockbuf[64];
+  struct Frame fr;
+
+  get_size(&cols, &rows);
+  if (cols < 1)
+    cols = 1;
+  if (rows < 1)
+    rows = 1;
+  frame_begin(&fr, rows, cols);
+  if (!fr.cells)
+    return;
+
+  anim_draw_background(&fr);
+  format_clock(clockbuf, sizeof clockbuf);
+
+  box_w = cols - 4;
+  if (box_w > 52)
+    box_w = 52;
+  use_box = rows >= 11 && box_w >= 26;
+  clock_y = use_box && rows >= 3 ? 1 : 0;
+  if (clock_y < rows)
+    emit_centered(&fr, clock_y, COL_TEXT, clockbuf);
+
+  if (use_box) {
+    int main_y = 2;
+    int main_h = rows - 4;
+    int label_x;
+    int inner_right;
+    int yy;
+
+    if (main_h < box_h) {
+      main_y = 0;
+      main_h = rows;
+    }
+    box_x = (cols - box_w) / 2;
+    box_y = main_y + (main_h - box_h) / 2;
+    if (box_y < 0)
+      box_y = 0;
+    if (box_y + box_h > rows)
+      box_y = rows - box_h;
+    if (box_y < 0)
+      box_y = 0;
+
+    /* Opaque login window over the animated background. */
+    for (yy = box_y; yy < box_y + box_h; yy++)
+      emit_blanks(&fr, yy, box_x, box_w);
+
+    emit_at(&fr, box_y, box_x, COL_BORDER, "+");
+    if (box_w >= 11) {
+      emit_at(&fr, box_y, box_x + 1, COL_WHITE, " NixOS ");
+      draw_dashes(&fr, box_y, box_x + 8, box_w - 9, COL_BORDER);
+    } else {
+      draw_dashes(&fr, box_y, box_x + 1, box_w - 2, COL_BORDER);
+    }
+    emit_at(&fr, box_y, box_x + box_w - 1, COL_BORDER, "+");
+    emit_at(&fr, box_y + box_h - 1, box_x, COL_BORDER, "+");
+    draw_dashes(&fr, box_y + box_h - 1, box_x + 1, box_w - 2, COL_BORDER);
+    emit_at(&fr, box_y + box_h - 1, box_x + box_w - 1, COL_BORDER, "+");
+    for (yy = box_y + 1; yy < box_y + box_h - 1; yy++) {
+      emit_at(&fr, yy, box_x, COL_BORDER, "|");
+      emit_at(&fr, yy, box_x + box_w - 1, COL_BORDER, "|");
+    }
+
+    label_x = box_x + 3;
+    inner_right = box_x + box_w - 4;
+
+    /* Username row. */
+    emit_at(&fr, box_y + 2, label_x, COL_TEXT, "Username:");
+    {
+      int vx = label_x + 10;
+      int maxw = inner_right - vx + 1;
+      emit_clipped(&fr, box_y + 2, vx, maxw, COL_WHITE, app->username);
+      if (app->state == ST_USERNAME) {
+        size_t vlen = utf8_count(app->username);
+        int col = vx + (int)(vlen > (size_t)maxw ? (size_t)maxw : vlen);
+        if (col > inner_right + 1)
+          col = inner_right + 1;
+        show_cursor = 1;
+        cursor_y = box_y + 2;
+        cursor_x = col;
+      }
+    }
+
+    /* Password row. */
+    if (app->state == ST_PASSWORD ||
+        (app->state == ST_WORKING && app->prompt[0])) {
+      const char *plabel = app->prompt[0] ? app->prompt : "Password:";
+      char plabel_disp[64];
+      int label_room = inner_right - label_x + 1;
+      int shown = (int)strlen(plabel);
+      int vx;
+      int maxw;
+      char masked[MAX_PASS + 1];
+      size_t i;
+      size_t mlen = 0;
+
+      if (label_room < 2)
+        label_room = 2;
+      if (shown > label_room - 8)
+        shown = label_room - 8;
+      if (shown < 1)
+        shown = 1;
+      if (shown > (int)sizeof plabel_disp - 1)
+        shown = (int)sizeof plabel_disp - 1;
+      memcpy(plabel_disp, plabel, (size_t)shown);
+      plabel_disp[shown] = '\0';
+      vx = label_x + shown + 1;
+      maxw = inner_right - vx + 1;
+      if (maxw < 1) {
+        vx = inner_right;
+        maxw = 1;
+      }
+
+      emit_clipped(&fr, box_y + 4, label_x, label_room, COL_TEXT, plabel_disp);
+      if (app->ask_secret) {
+        size_t stars = utf8_count(app->password);
+        if (stars > MAX_PASS)
+          stars = MAX_PASS;
+        for (i = 0; i < stars; i++)
+          masked[mlen++] = '*';
+        masked[mlen] = '\0';
+      } else {
+        copy_str(masked, sizeof masked, app->password);
+      }
+      emit_clipped(&fr, box_y + 4, vx, maxw, COL_WHITE, masked);
+      if (app->state == ST_PASSWORD) {
+        size_t vlen = utf8_count(masked);
+        int col = vx + (int)(vlen > (size_t)maxw ? (size_t)maxw : vlen);
+        if (col > inner_right + 1)
+          col = inner_right + 1;
+        show_cursor = 1;
+        cursor_y = box_y + 4;
+        cursor_x = col;
+      }
+    }
+
+    /* Message / working status under the window. */
+    {
+      int my = box_y + box_h + 1;
+      const char *msg = app->message;
+      unsigned char color = app->message_error ? COL_ERROR : COL_TEXT;
+      if (my >= rows)
+        my = rows - 1;
+      if (my <= box_y + box_h - 1)
+        my = rows > 0 ? rows - 1 : 0;
+      if (app->state == ST_WORKING && !msg[0]) {
+        msg = "Please wait...";
+        color = COL_TEXT;
+      }
+      if (msg[0] && my >= 0 && my < rows) {
+        emit_blanks(&fr, my, 0, cols);
+        emit_centered(&fr, my, color, msg);
+      }
+    }
+  } else {
+    /* Tiny terminal fallback. */
+    int y = 0;
+    int vx;
+
+    y = rows >= 3 ? 2 : 1;
+    if (y < rows) {
+      const char *label = "Username: ";
+      int lw = (int)strlen(label);
+      emit_blanks(&fr, y, 0, cols);
+      emit_clipped(&fr, y, 0, cols, COL_TEXT, label);
+      vx = lw;
+      if (vx < cols)
+        emit_clipped(&fr, y, vx, cols - vx, COL_WHITE, app->username);
+      if (app->state == ST_USERNAME) {
+        size_t vlen = utf8_count(app->username);
+        int col = vx + (int)(vlen > (size_t)(cols - vx) ?
+                             (size_t)(cols - vx) : vlen);
+        if (col >= cols)
+          col = cols - 1;
+        show_cursor = 1;
+        cursor_y = y;
+        cursor_x = col;
+      }
+    }
+    y++;
+    if (y < rows &&
+        (app->state == ST_PASSWORD ||
+         (app->state == ST_WORKING && app->prompt[0]))) {
+      const char *plabel = app->prompt[0] ? app->prompt : "Password:";
+      int lw = (int)strlen(plabel);
+      char masked[MAX_PASS + 1];
+      size_t i;
+      size_t mlen = 0;
+      emit_blanks(&fr, y, 0, cols);
+      emit_clipped(&fr, y, 0, cols, COL_TEXT, plabel);
+      if (app->ask_secret) {
+        size_t stars = utf8_count(app->password);
+        if (stars > MAX_PASS)
+          stars = MAX_PASS;
+        for (i = 0; i < stars; i++)
+          masked[mlen++] = '*';
+        masked[mlen] = '\0';
+      } else {
+        copy_str(masked, sizeof masked, app->password);
+      }
+      vx = lw + 1;
+      if (vx < cols)
+        emit_clipped(&fr, y, vx, cols - vx, COL_WHITE, masked);
+      if (app->state == ST_PASSWORD) {
+        size_t vlen = utf8_count(masked);
+        int col = vx + (int)(vlen > (size_t)(cols - vx) ?
+                             (size_t)(cols - vx) : vlen);
+        if (col >= cols)
+          col = cols - 1;
+        show_cursor = 1;
+        cursor_y = y;
+        cursor_x = col;
+      }
+      y++;
+    }
+    if (rows > 0) {
+      const char *msg = app->message;
+      unsigned char color = app->message_error ? COL_ERROR : COL_TEXT;
+      if (app->state == ST_WORKING && !msg[0]) {
+        msg = "Please wait...";
+        color = COL_TEXT;
+      }
+      if (msg[0]) {
+        emit_blanks(&fr, rows - 1, 0, cols);
+        emit_centered(&fr, rows - 1, color, msg);
+      }
+    }
+  }
+
+  {
+    int cur_visible = 0;
+    if (show_cursor && rows > 0 && cols > 0) {
+      if (cursor_y < 0)
+        cursor_y = 0;
+      if (cursor_y >= rows)
+        cursor_y = rows - 1;
+      if (cursor_x < 0)
+        cursor_x = 0;
+      if (cursor_x >= cols)
+        cursor_x = cols - 1;
+      cur_visible = 1;
+    }
+    flush_frame(&fr, cur_visible, cursor_y, cursor_x);
+  }
+  frame_end(&fr);
+}
+
 static void draw_app(const struct App *app)
 {
   switch (GREET98_STYLE) {
@@ -1477,8 +1888,11 @@ static void draw_app(const struct App *app)
     draw_app_snowflake(app);
     break;
   case 6:
-  default:
     draw_app_dos(app);
+    break;
+  case 10:
+  default:
+    draw_app_animation(app);
     break;
   }
 }
@@ -1959,6 +2373,7 @@ int main(void)
   while (app.running && !g_stop) {
     struct pollfd pfd;
     int pr;
+    int poll_ms = (GREET98_STYLE == 10) ? ANIM_FRAME_MS : 500;
 
     if (g_winch) {
       g_winch = 0;
@@ -1969,7 +2384,7 @@ int main(void)
     pfd.fd = STDIN_FILENO;
     pfd.events = POLLIN;
     pfd.revents = 0;
-    pr = poll(&pfd, 1, 500);
+    pr = poll(&pfd, 1, poll_ms);
     if (pr < 0) {
       if (errno == EINTR)
         continue;
@@ -1977,11 +2392,18 @@ int main(void)
     }
     if (pr == 0) {
       char clk[64];
+      int redraw = 0;
+      if (GREET98_STYLE == 10) {
+        anim_step();
+        redraw = 1;
+      }
       format_clock(clk, sizeof clk);
       if (strcmp(clk, last_clock) != 0) {
         copy_str(last_clock, sizeof last_clock, clk);
-        draw_app(&app);
+        redraw = 1;
       }
+      if (redraw)
+        draw_app(&app);
       continue;
     }
     if (pfd.revents & (POLLIN | POLLHUP | POLLERR)) {
