@@ -4,7 +4,8 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.69"
+# Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
+INSTALLER_BUILD="2026-12-28.1"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
