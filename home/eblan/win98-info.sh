@@ -129,7 +129,9 @@ if [ -f "$kdl" ]; then
       row "Niri config:" "ERROR (niri validate failed, niri keeps old config)"
     fi
   fi
-  if grep -q 'focus-window-down' "$kdl" 2>/dev/null; then
+  if grep -q 'win98-wheel-flip' "$kdl" 2>/dev/null; then
+    row "Mod+wheel:" "win98-wheel-flip (Niri tabs / app tabs via wtype)"
+  elif grep -q 'focus-window-down' "$kdl" 2>/dev/null; then
     row "Mod+wheel:" "native Niri tabs (focus-window-down/up)"
   else
     row "Mod+wheel:" "not found in config.kdl"

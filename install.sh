@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.64"
+INSTALLER_BUILD="2026-12-25.65"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -421,6 +421,16 @@ if [ "$SRC" != "$DEST" ]; then
   fi
   chmod -R u+w "$DEST"
   rm -rf "$DEST/.git"
+fi
+
+# Входы флейка теперь закреплены на commit SHA (без refs/heads/). Старый
+# flake.lock от веток один раз сбрасываем: Nix пересоздаст его из
+# закреплённых URL, и обновление конфига на VM больше не двигает nixpkgs.
+if [ -f "$DEST/flake.lock" ] \
+   && ! grep -q 'refs/heads/' "$DEST/flake.nix" 2>/dev/null \
+   && grep -q 'refs/heads/' "$DEST/flake.lock" 2>/dev/null; then
+  say INFO "Resetting branch flake.lock; flake inputs are pinned to commits" "LOCK"
+  rm -f "$DEST/flake.lock"
 fi
 
 if [ -z "${REMOTE_REV:-}" ] && [ -n "${REV_TMP:-}" ]; then

@@ -5,20 +5,25 @@
     # Входы тянем тарболлами с codeload, а не через github:.
     # github:-фечинг резолвит ветки через api.github.com, а на VM с общим
     # IP хостинга этот API постоянно отдаёт 403 "rate limit exceeded".
-    # codeload отдаёт тот же архив без API; flake.lock фиксирует narHash.
-    nixpkgs.url = "tarball+https://codeload.github.com/NixOS/nixpkgs/tar.gz/refs/heads/nixos-26.11";
+    # codeload отдаёт тот же архив без API.
+    #
+    # Входы закреплены на конкретных commit SHA, а не на ветках: обновление
+    # конфига (install.sh/rebuild) не тянет новый nixpkgs и не запускает
+    # массовую пересборку на VM с диском 20 ГБ. Обновлять NixOS-пакеты нужно
+    # осознанно — вручную заменив SHA ниже.
+    nixpkgs.url = "tarball+https://codeload.github.com/NixOS/nixpkgs/tar.gz/6aa7b2cef3e53e8098d6f01a7dc8f54b350f4957";
 
     home-manager = {
-      url = "tarball+https://codeload.github.com/nix-community/home-manager/tar.gz/refs/heads/release-26.11";
+      url = "tarball+https://codeload.github.com/nix-community/home-manager/tar.gz/c122f642a321c80f75ddc9d0748c347c5c77b03c";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     # Spotify со Spicetify: собирает пропатченный Spotify в home-manager.
     spicetify-nix = {
-      url = "tarball+https://codeload.github.com/Gerg-L/spicetify-nix/tar.gz/refs/heads/master";
+      url = "tarball+https://codeload.github.com/Gerg-L/spicetify-nix/tar.gz/b2b934c6e904ef3dfb7096f5f3be625f5fe579f5";
       inputs.nixpkgs.follows = "nixpkgs";
       # у spicetify-nix свой github:-инпут systems — тоже уводим с API.
-      inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/refs/heads/main";
+      inputs.systems.url = "tarball+https://codeload.github.com/nix-systems/default/tar.gz/d36eeed142f88b5a636f2e3856a53c61654cf29b";
     };
   };
 
