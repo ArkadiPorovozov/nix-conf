@@ -65,22 +65,24 @@ in
   # чтобы в логине не было синих оттенков.
   console.packages = [ monocraftConsole ];
   console.font = "${monocraftConsole}/share/consolefonts/monocraft-12x24.psfu";
+  # Слоты 5, 6, 12, 13 и 14 — оттенки серого/белого для снежинок
+  # greet98 (от #ffffff до #555555), без синего.
   console.colors = [
     "000000"
     "aa0000"
     "00a800"
     "a0a000"
     "555555"
-    "a0a0a0"
-    "a0a0a0"
+    "8a8a8a"
+    "bdbdbd"
     "a0a0a0"
     "3a3a3a"
     "ff5555"
     "55ff55"
     "ffff55"
-    "555555"
-    "ffffff"
-    "ffffff"
+    "6f6f6f"
+    "d8d8d8"
+    "f0f0f0"
     "ffffff"
   ];
 

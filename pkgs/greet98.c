@@ -44,11 +44,16 @@
 
 /* Cell colours mapped to ANSI SGR through NixOS console.colors (Win98Dark). */
 enum {
-  COL_TEXT = 0,
-  COL_LOGO,   /* console slot 4  = #555555 grey */
-  COL_BORDER, /* bright black    = #000000 */
-  COL_WHITE,  /* bright white    = #ffffff */
-  COL_ERROR,  /* bright red      = #a80000 */
+  COL_TEXT = 0,    /* normal white     = #a0a0a0 */
+  COL_LOGO,        /* normal blue      = #555555 grey */
+  COL_BORDER,      /* bright black     = #3a3a3a */
+  COL_WHITE,       /* bright white     = #ffffff */
+  COL_ERROR,       /* bright red       = #ff5555 */
+  COL_SNOW_SOFT,   /* normal magenta   = #8a8a8a */
+  COL_SNOW_MID,    /* normal cyan      = #bdbdbd */
+  COL_SNOW_DARK,   /* bright blue      = #6f6f6f */
+  COL_SNOW_LIGHT,  /* bright magenta   = #d8d8d8 */
+  COL_SNOW_BRIGHT, /* bright cyan      = #f0f0f0 */
 };
 
 /* ASCII art copied from tuigreet's nixos background module. */
@@ -843,6 +848,16 @@ static const char *color_sgr(unsigned char color)
     return "\x1b[0;1;37;40m";
   case COL_ERROR:
     return "\x1b[0;1;31;40m";
+  case COL_SNOW_SOFT:
+    return "\x1b[0;35;40m";
+  case COL_SNOW_MID:
+    return "\x1b[0;36;40m";
+  case COL_SNOW_DARK:
+    return "\x1b[0;1;34;40m";
+  case COL_SNOW_LIGHT:
+    return "\x1b[0;1;35;40m";
+  case COL_SNOW_BRIGHT:
+    return "\x1b[0;1;36;40m";
   case COL_TEXT:
   default:
     return "\x1b[0;37;40m";
@@ -1519,8 +1534,18 @@ static uint32_t anim_rand(void)
 
 static char anim_fall_glyph(void)
 {
-  static const char glyphs[] = "*..+*,+.'";
+  static const char glyphs[] = "*+x.*+.x*.";
   return glyphs[anim_rand() % (sizeof glyphs - 1)];
+}
+
+static unsigned char anim_shade(void)
+{
+  static const unsigned char shades[] = {
+    COL_WHITE, COL_WHITE, COL_SNOW_BRIGHT, COL_SNOW_BRIGHT,
+    COL_SNOW_LIGHT, COL_SNOW_LIGHT, COL_SNOW_MID,
+    COL_SNOW_SOFT, COL_SNOW_DARK, COL_LOGO
+  };
+  return shades[anim_rand() % (sizeof shades / sizeof shades[0])];
 }
 
 static void anim_seed_particles(int cols, int rows)
@@ -1553,7 +1578,7 @@ static void anim_seed_particles(int cols, int rows)
     } else {
       p->kind = 1;
       p->glyph = anim_fall_glyph();
-      p->color = (anim_rand() % 3u) == 0u ? COL_LOGO : COL_BORDER;
+      p->color = anim_shade();
       p->speed = 2 + (int)(anim_rand() % 6u); /* 1-4 cells/sec at 8 FPS */
       p->delay = 1 + (int)(anim_rand() % (uint32_t)p->speed);
     }
@@ -1579,7 +1604,7 @@ static void anim_step(void)
       p->y = 0;
       p->x = (int)(anim_rand() % (uint32_t)g_anim_cols);
       p->glyph = anim_fall_glyph();
-      p->color = (anim_rand() % 3u) == 0u ? COL_LOGO : COL_BORDER;
+      p->color = anim_shade();
       p->speed = 2 + (int)(anim_rand() % 6u);
       p->delay = 1 + (int)(anim_rand() % (uint32_t)p->speed);
     }
@@ -1605,16 +1630,17 @@ static void anim_draw_background(struct Frame *f)
           (unsigned)((g_anim_tick / (5u + (unsigned)(i % 4)) +
                       (unsigned)i) % 4u);
       if (phase == 0) {
-        glyph = ".";
-        color = COL_BORDER;
-      } else if (phase == 1) {
-        glyph = ".";
-        color = COL_LOGO;
-      } else if (phase == 2) {
         glyph = "+";
-        color = COL_BORDER;
+        color = COL_WHITE;
+      } else if (phase == 1) {
+        glyph = "*";
+        color = COL_SNOW_BRIGHT;
+      } else if (phase == 2) {
+        glyph = ".";
+        color = COL_SNOW_MID;
       } else {
-        continue;
+        glyph = "+";
+        color = COL_SNOW_SOFT;
       }
     } else {
       one[0] = p->glyph;
@@ -1676,6 +1702,57 @@ static void draw_app_animation(const struct App *app)
       box_y = rows - box_h;
     if (box_y < 0)
       box_y = 0;
+
+    /* White NixOS ASCII icon above the login box. */
+    {
+      int avail_h = box_y - 2;
+      if (avail_h > 0) {
+        const struct {
+          const char *const *lines;
+          size_t n;
+        } logos[] = {
+          { LOGO_LARGE, LOGO_LARGE_COUNT },
+          { LOGO_MEDIUM, LOGO_MEDIUM_COUNT },
+          { LOGO_COMPACT, LOGO_COMPACT_COUNT },
+          { LOGO_MID, LOGO_MID_COUNT },
+          { LOGO_SMALL, LOGO_SMALL_COUNT },
+        };
+        const char *const *chosen = NULL;
+        size_t chosen_n = 0;
+        int chosen_w = 0;
+        size_t li;
+
+        for (li = 0; li < sizeof logos / sizeof logos[0]; li++) {
+          int w = 0;
+          size_t k;
+          if ((int)logos[li].n > avail_h)
+            continue;
+          for (k = 0; k < logos[li].n; k++) {
+            int lw = (int)strlen(logos[li].lines[k]);
+            if (lw > w)
+              w = lw;
+          }
+          if (w <= cols) {
+            chosen = logos[li].lines;
+            chosen_n = logos[li].n;
+            chosen_w = w;
+            break;
+          }
+        }
+        if (chosen) {
+          int y0 = 2 + (avail_h - (int)chosen_n) / 2;
+          int x0 = (cols - chosen_w) / 2;
+          size_t k;
+          if (x0 < 0)
+            x0 = 0;
+          for (k = 0; k < chosen_n; k++)
+            emit_clipped(&fr, y0 + (int)k, x0, cols - x0, COL_WHITE,
+                         chosen[k]);
+        } else if (avail_h >= 1 && cols >= 5) {
+          emit_centered(&fr, box_y - 1, COL_WHITE, "NixOS");
+        }
+      }
+    }
 
     /* Opaque login window over the animated background. */
     for (yy = box_y; yy < box_y + box_h; yy++)
