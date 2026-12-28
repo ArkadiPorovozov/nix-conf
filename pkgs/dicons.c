@@ -32,9 +32,11 @@
 
 #define ITEM_W 96
 #define ITEM_TOP 4
-#define ICON_SIZE 48
+#define ICON_SIZE 32
 #define ITEM_GAP 4
-#define ITEM_MIN_H 80
+#define ITEM_MIN_H 64
+#define ITEM_STEP_X 104
+#define ITEM_STEP_Y 88
 
 static GtkTargetEntry targets[] =
 {
@@ -542,7 +544,7 @@ static void canvas_place_pending(DCanvas *c)
             changed = TRUE;
         }
     }
-    gint rows = MAX(1, (ch - 48) / 96);
+    gint rows = MAX(1, (ch - 48) / ITEM_STEP_Y);
     for (guint i = 0; i < c->items->len; i++) {
         DItem *it = g_ptr_array_index(c->items, i);
         if (it->placed)
@@ -550,8 +552,8 @@ static void canvas_place_pending(DCanvas *c)
         gboolean found = FALSE;
         for (gint col = 0; col < 64 && !found; col++) {
             for (gint row = 0; row < rows && !found; row++) {
-                gint x = 12 + col * 104;
-                gint y = 24 + row * 96;
+                gint x = 12 + col * ITEM_STEP_X;
+                gint y = 24 + row * ITEM_STEP_Y;
                 if (x + it->w > cw)
                     continue;
                 gboolean overlap = FALSE;

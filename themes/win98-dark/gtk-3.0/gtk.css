@@ -280,6 +280,18 @@ iconview:selected:focus {
   box-shadow: none;
 }
 
+/* PCManFM/libfm ExoIconView — это не GtkIconView, его CSS-узел называется
+   widget с классом .view. Фон выделения оставляем прозрачным, а пунктирную
+   рамку вокруг выбранного элемента рисует патч libfm (как у dicons). */
+.view:selected,
+.view:selected:focus {
+  background-color: transparent;
+  color: @fg;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
 /* Рамка выделения мышью (rubberband) в PCManFM и на рабочем столе. */
 .rubberband,
 rubberband {

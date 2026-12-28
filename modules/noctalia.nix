@@ -44,17 +44,25 @@
           mesonFlags = [ "-Dtests=disabled" "-Doptimization=2" ];
           doCheck = false;
         });
+        # libfm 1.4.1: ExoIconView в PCManFM не рисует рамку выделения
+        # (используется только background-color рендерера текста). Патч
+        # рисует Win98Dark-пунктирную белую рамку вокруг выбранного элемента.
+        libfm = prev.libfm.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            (builtins.toFile "libfm-selection.patch" (builtins.readFile ../pkgs/libfm-selection.patch))
+          ];
+        });
         # PCManFM 1.4.0 не умеет выделять файл из командной строки и не
         # поддерживает org.freedesktop.FileManager1. Патч добавляет
         # --select-file=FILE: открыть папку файла и выделить сам файл.
-        pcmanfm = prev.pcmanfm.overrideAttrs (old: {
+        pcmanfm = (prev.pcmanfm.override { inherit libfm; }).overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             (builtins.toFile "pcmanfm-select.patch" (builtins.readFile ../pkgs/pcmanfm-select.patch))
           ];
         });
       in
       {
-        inherit noctalia pcmanfm;
+        inherit libfm noctalia pcmanfm;
       }
     )
   ];

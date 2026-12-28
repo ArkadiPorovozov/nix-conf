@@ -1,0 +1,27 @@
+diff --git a/src/gtk/exo/exo-icon-view.c b/src/gtk/exo/exo-icon-view.c
+--- a/src/gtk/exo/exo-icon-view.c
++++ b/src/gtk/exo/exo-icon-view.c
+@@ -4266,6 +4266,23 @@ exo_icon_view_paint_item (ExoIconView     *icon_view,
+                                 flags);
+ 
+     }
++
++#if GTK_CHECK_VERSION(3, 0, 0)
++  if (item->selected && item->area.width > 3 && item->area.height > 3)
++    {
++      const gdouble dashes[] = { 4.0, 4.0 };
++
++      cairo_save (drawable);
++      cairo_set_source_rgba (drawable, 1.0, 1.0, 1.0, 0.95);
++      cairo_set_line_width (drawable, 1.0);
++      cairo_set_dash (drawable, dashes, 2, 0.0);
++      cairo_rectangle (drawable,
++                       x + 1.5, y + 1.5,
++                       item->area.width - 3.0, item->area.height - 3.0);
++      cairo_stroke (drawable);
++      cairo_restore (drawable);
++    }
++#endif
+ }
+ 
+ 
