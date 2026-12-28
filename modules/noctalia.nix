@@ -25,8 +25,8 @@
           # Квадратит слайдеры, тоглы, скроллбары и прогресс-бары:
           # их радиусы были захардкожены как «пилюли» и игнорировали
           # corner_radius_scale = 0 (upstream issue #5322).
-          # Плюс компактное уведомление о скриншоте: только путь и кнопки
-          # «Открыть»/«Свернуть», таймер 3 с, замена прошлого такого же.
+          # Плюс компактное уведомление о скриншоте: только путь и кнопка
+          # «Открыть» (PCManFM с выделенным файлом), таймер 3 с, замена прошлого.
           #
           # Патч заворачиваем в builtins.toFile: путь внутри flake-source меняется
           # от любого коммита в репозитории, и тогда Nix считал derivation новой и
@@ -44,9 +44,17 @@
           mesonFlags = [ "-Dtests=disabled" "-Doptimization=2" ];
           doCheck = false;
         });
+        # PCManFM 1.4.0 не умеет выделять файл из командной строки и не
+        # поддерживает org.freedesktop.FileManager1. Патч добавляет
+        # --select-file=FILE: открыть папку файла и выделить сам файл.
+        pcmanfm = prev.pcmanfm.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            (builtins.toFile "pcmanfm-select.patch" (builtins.readFile ../pkgs/pcmanfm-select.patch))
+          ];
+        });
       in
       {
-        inherit noctalia;
+        inherit noctalia pcmanfm;
       }
     )
   ];

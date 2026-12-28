@@ -2445,7 +2445,12 @@ int main(void)
 
   load_last_user(&app);
   format_clock(last_clock, sizeof last_clock);
-  draw_app(&app);
+  /* If the last user is known, start greetd auth immediately so the cursor
+   * lands on Password instead of waiting for Enter on Username. */
+  if (app.username[0])
+    submit_username(&app);
+  else
+    draw_app(&app);
 
   while (app.running && !g_stop) {
     struct pollfd pfd;

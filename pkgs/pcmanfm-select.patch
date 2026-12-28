@@ -1,0 +1,150 @@
+diff --git a/src/pcmanfm.c b/src/pcmanfm.c
+index 08a7fc3..56ca3c7 100644
+--- a/src/pcmanfm.c
++++ b/src/pcmanfm.c
+@@ -70,6 +70,7 @@ static gboolean find_files = FALSE;
+ #endif
+ static char* ipc_cwd = NULL;
+ static char* window_role = NULL;
++static char* select_file = NULL;
+ 
+ static int n_pcmanfm_ref = 0;
+ 
+@@ -90,6 +91,7 @@ static GOptionEntry opt_entries[] =
+     { "wallpaper-mode", '\0', 0, G_OPTION_ARG_STRING, &wallpaper_mode, N_("Set mode of desktop wallpaper. MODE=(color|stretch|fit|crop|center|tile|screen)"), N_("MODE") },
+     { "show-pref", '\0', 0, G_OPTION_ARG_INT, &show_pref, N_("Open Preferences dialog on the page N"), N_("N") },
+     { "new-win", 'n', 0, G_OPTION_ARG_NONE, &new_win, N_("Open new window"), NULL },
++    { "select-file", 's', 0, G_OPTION_ARG_FILENAME, &select_file, N_("Open containing folder and select FILE"), N_("FILE") },
+ #if FM_CHECK_VERSION(1, 0, 2)
+     { "find-files", 'f', 0, G_OPTION_ARG_NONE, &find_files, N_("Open a Find Files window"), NULL },
+ #endif
+@@ -329,17 +331,78 @@ static gboolean reset_options(void)
+ #endif
+     g_free(window_role);
+     window_role = NULL;
++    g_free(select_file);
++    select_file = NULL;
+     g_strfreev(files_to_open);
+     files_to_open = NULL;
+     return TRUE;
+ }
+ 
++static void pcmanfm_select_file(const char* filename)
++{
++    char* cwd = NULL;
++    const char* base = ipc_cwd;
++    char* full_path;
++    FmPath* path;
++    FmPath* parent;
++    FmMainWin* win;
++
++    if (!base)
++    {
++        cwd = g_get_current_dir();
++        base = cwd;
++    }
++    full_path = fm_canonicalize_filename(filename, base);
++    g_free(cwd);
++    if (!full_path || !full_path[0])
++    {
++        g_free(full_path);
++        return;
++    }
++
++    path = fm_path_new_for_path(full_path);
++    if (g_file_test(full_path, G_FILE_TEST_IS_DIR))
++    {
++        win = fm_main_win_get_last_active();
++        if (!win || new_win)
++            win = fm_main_win_add_win(NULL, path);
++        else
++            fm_main_win_add_tab(win, path);
++        gtk_window_present(GTK_WINDOW(win));
++        fm_path_unref(path);
++        g_free(full_path);
++        return;
++    }
++
++    parent = fm_path_get_parent(path);
++    if (!parent)
++    {
++        fm_path_unref(path);
++        g_free(full_path);
++        return;
++    }
++    parent = fm_path_ref(parent);
++    win = fm_main_win_get_last_active();
++    if (!win || new_win)
++        win = fm_main_win_add_win(NULL, parent);
++    else
++        fm_main_win_add_tab(win, parent);
++#if FM_CHECK_VERSION(1, 2, 0)
++    if (win->current_page)
++        fm_tab_page_set_focus_path(win->current_page, path);
++#endif
++    gtk_window_present(GTK_WINDOW(win));
++    fm_path_unref(parent);
++    fm_path_unref(path);
++    g_free(full_path);
++}
++
+ gboolean pcmanfm_run(gint screen_num)
+ {
+     FmMainWin *win = NULL;
+     gboolean ret = TRUE;
+ 
+-    if(!files_to_open)
++    if(!files_to_open && !select_file)
+     {
+         /* FIXME: use screen number from client and pointer position */
+         FmDesktop *desktop = fm_desktop_get(screen_num, 0);
+@@ -428,7 +491,12 @@ gboolean pcmanfm_run(gint screen_num)
+         }
+     }
+ 
+-    if(files_to_open)
++    if(select_file)
++    {
++        pcmanfm_select_file(select_file);
++        ret = (n_pcmanfm_ref >= 1);
++    }
++    else if(files_to_open)
+     {
+         char** filename;
+         FmPath* cwd = NULL;
+diff --git a/src/tab-page.c b/src/tab-page.c
+index 5c98dc6..0cbb666 100644
+--- a/src/tab-page.c
++++ b/src/tab-page.c
+@@ -1156,6 +1156,16 @@ void fm_tab_page_chdir(FmTabPage* page, FmPath* path)
+     fm_tab_page_chdir_without_history(page, path);
+ }
+ 
++#if FM_CHECK_VERSION(1, 2, 0)
++void fm_tab_page_set_focus_path(FmTabPage* page, FmPath* path)
++{
++    g_return_if_fail(FM_IS_TAB_PAGE(page));
++    if (page->want_focus)
++        fm_path_unref(page->want_focus);
++    page->want_focus = path ? fm_path_ref(path) : NULL;
++}
++#endif
++
+ void fm_tab_page_set_show_hidden(FmTabPage* page, gboolean show_hidden)
+ {
+     fm_folder_view_set_show_hidden(page->folder_view, show_hidden);
+diff --git a/src/tab-page.h b/src/tab-page.h
+index ef863c0..cc6caec 100644
+--- a/src/tab-page.h
++++ b/src/tab-page.h
+@@ -102,6 +102,10 @@ FmTabPage* fm_tab_page_new(FmPath* path);
+ 
+ void fm_tab_page_chdir(FmTabPage* page, FmPath* path);
+ 
++#if FM_CHECK_VERSION(1, 2, 0)
++void fm_tab_page_set_focus_path(FmTabPage* page, FmPath* path);
++#endif
++
+ void fm_tab_page_set_show_hidden(FmTabPage* page, gboolean show_hidden);
+ 
+ FmPath* fm_tab_page_get_cwd(FmTabPage* page);
