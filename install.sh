@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
-INSTALLER_BUILD="2026-12-25.58"
+INSTALLER_BUILD="2026-12-25.59"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -65,10 +65,12 @@ fmt_line() {
   fi
 }
 
-# Все строки печатаются только целиком с переводом строки: без \r и
-# очистки строки на месте. Иначе при изменении размера терминала
-# перерисовка/перенос строк сдвигает и ломает все сообщения установщика.
+# Все строки печатаются целиком с переводом строки, без \r. Строка прогресса
+# текущего пакета может обновляться на месте через ANSI (курсор вверх +
+# очистка строки), но только если она последняя на экране, относится к тому же
+# пакету и ширина терминала не изменилась; иначе печатается новая строка.
 say() {
+  LAST_PROGRESS_ERASABLE=0
   fmt_line "$@"
 }
 
@@ -168,14 +170,46 @@ count_build_derivations() {
 }
 
 LAST_PROGRESS_KEY=""
+LAST_PROGRESS_LINE_KEY=""
+LAST_PROGRESS_WIDTH=""
+LAST_PROGRESS_ERASABLE=0
+
+term_cols() {
+  local cols=""
+  cols="$(stty size < /dev/tty 2>/dev/null | awk '{ print $2 }' || true)"
+  if [ -z "$cols" ] || ! [ "$cols" -gt 0 ] 2>/dev/null; then
+    cols="$(tput cols 2>/dev/null || true)"
+  fi
+  if [ -z "$cols" ] || ! [ "$cols" -gt 0 ] 2>/dev/null; then
+    cols="${COLUMNS:-}"
+  fi
+  if [ -n "$cols" ] && [ "$cols" -gt 0 ] 2>/dev/null; then
+    printf '%s' "$cols"
+  fi
+}
+
+# Ключ "пакета" для строки прогресса: имя выхода/производной из /nix/store
+# или имя файла из URL. По нему решаем, можно ли переписать прошлую строку.
+progress_pkg() {
+  local line="$1" pkg=""
+  if [[ "$line" =~ /nix/store/[a-z0-9]+-([^/\'\"[:space:]]+) ]]; then
+    pkg="${BASH_REMATCH[1]%.drv}"
+    printf '%s' "$pkg"
+  elif [[ "$line" =~ https?://[^[:space:]\'\"]*/([^/[:space:]\'\"]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    printf '%s' "$line"
+  fi
+}
 
 print_progress() {
   local label="$1" log="$2" rx0="$3" start="$4"
   local el last rx_now done_mb total_mb progress key left
+  local pkg line_key msg cols overhead max_res
   el=$((SECONDS - start))
   last="$(tr '\r' '\n' <"$log" 2>/dev/null \
     | grep -E '(downloading|copying path|building |unpacking|evaluating|fetching)' \
-    | tail -n 1 | cut -c1-64 || true)"
+    | tail -n 1 | cut -c1-160 || true)"
   rx_now="$(net_rx)"
   done_mb=$(((rx_now - rx0) / 1048576))
   [ "$done_mb" -ge 0 ] || done_mb=0
@@ -197,14 +231,38 @@ print_progress() {
     fi
   fi
   # Не спамим одинаковым прогрессом каждые 5 секунд: печатаем при
-  # изменении состояния или раз в 30 секунд. Каждая строка — обычная
-  # новая строка (без \r), поэтому resize терминала её не ломает.
+  # изменении состояния или раз в 30 секунд.
   key="$label|$last|$done_mb|$total_mb|$BUILD_DONE_COUNT|$BUILD_TOTAL_COUNT|$((el / 30))"
   if [ "$key" = "$LAST_PROGRESS_KEY" ]; then
     return 0
   fi
   LAST_PROGRESS_KEY="$key"
-  status INFO "$label ($((el / 60))m $((el % 60))s$progress)" "${last:-WORKING}"
+  pkg="$(progress_pkg "${last:-WORKING}")"
+  line_key="$label|$pkg"
+  msg="$label ($((el / 60))m $((el % 60))s$progress)"
+  if [ -z "$last" ]; then last="WORKING"; fi
+  cols="$(term_cols)"
+  # Обрезаем строку под ширину терминала (оставляя колонку до автопереноса),
+  # чтобы курсор вверх никогда не попадал на перенесённую часть строки.
+  if [ -n "$cols" ]; then
+    overhead=$((12 + ${#msg}))
+    max_res=$((cols - 1 - overhead))
+    if [ "$max_res" -lt 8 ]; then max_res=8; fi
+    if [ "${#last}" -gt "$max_res" ]; then
+      last="${last:0:max_res}"
+    fi
+  fi
+  # Переписываем прошлую строку только если она последняя на экране,
+  # относится к тому же пакету и ширина терминала не поменялась.
+  if [ "$line_key" = "$LAST_PROGRESS_LINE_KEY" ] \
+     && [ "$LAST_PROGRESS_ERASABLE" -eq 1 ] \
+     && [ -n "$cols" ] && [ "$cols" = "$LAST_PROGRESS_WIDTH" ]; then
+    printf '\033[1A\033[2K\033[G'
+  fi
+  fmt_line INFO "$msg" "$last"
+  LAST_PROGRESS_LINE_KEY="$line_key"
+  LAST_PROGRESS_WIDTH="$cols"
+  LAST_PROGRESS_ERASABLE=1
 }
 
 run_step() {
@@ -217,7 +275,10 @@ run_step() {
   LAST_STEP_LOG="$log"
   donef="$log.done"
   LAST_PROGRESS_KEY=""
-  ( "$@" >"$log" 2>&1; printf '%s\n' "$?" >"$donef" ) &
+  LAST_PROGRESS_LINE_KEY=""
+  LAST_PROGRESS_WIDTH=""
+  LAST_PROGRESS_ERASABLE=0
+  ( code=0; "$@" >"$log" 2>&1 || code=$?; printf '%s\n' "$code" >"$donef" ) &
   pid=$!
   start="$SECONDS"
   rx0="$(net_rx)"
@@ -576,57 +637,90 @@ rm -f "$HOME/.config/user-dirs.dirs.bak" "$HOME/.config/user-dirs.conf.bak" 2>/d
 say INFO "Building and switching system (profile: $HOST)" "STARTED"
 sudo -v
 REBUILD_LOG="$(mktemp)"
+BUILD_LOG_OFF=0
+
+# Печатает в терминал новые строки лога сборки. Пока идёт вывод сборки,
+# строка прогресса не последняя на экране, поэтому её нельзя стирать.
+flush_build_log() {
+  local log="$1" final="${2:-0}" chunk complete line
+  [ -f "$log" ] || return 0
+  chunk="$(tail -c +$((BUILD_LOG_OFF + 1)) "$log" 2>/dev/null; printf x)"
+  chunk="${chunk%x}"
+  [ -n "$chunk" ] || return 0
+  if [[ "$chunk" == *$'\n'* ]]; then
+    complete="${chunk%$'\n'*}"$'\n'
+  elif [ "$final" -eq 1 ]; then
+    complete="$chunk"
+  else
+    return 0
+  fi
+  BUILD_LOG_OFF=$((BUILD_LOG_OFF + $(printf '%s' "$complete" | wc -c)))
+  while IFS= read -r line || [ -n "$line" ]; do
+    # В выводе сборки бывают CR (прогресс-бары): на экран — без них,
+    # обычными строками, чтобы resize терминала не ломал вывод.
+    printf '%s\n' "${line//$'\r'/}"
+    LAST_PROGRESS_ERASABLE=0
+  done < <(printf '%s' "$complete")
+}
 
 rebuild_system() {
-  local rx0 start watcher rc
+  local rx0 start donef rc pid
+  local now size rx last_size last_rx last_chg warned lastline tick
   sudo -v 2>/dev/null || true
   : >"$REBUILD_LOG"
+  donef="$REBUILD_LOG.done"
+  rm -f "$donef"
   rx0="$(net_rx)"
   start="$SECONDS"
   LAST_PROGRESS_KEY=""
+  LAST_PROGRESS_LINE_KEY=""
+  LAST_PROGRESS_WIDTH=""
+  LAST_PROGRESS_ERASABLE=0
+  BUILD_LOG_OFF=0
+  last_size=0
+  last_rx="$rx0"
+  last_chg="$start"
+  warned=0
+  tick=0
   (
-    last_size=0
-    last_rx="$rx0"
-    last_chg="$start"
-    warned=0
-    while :; do
-      sleep 5
-      now="$SECONDS"
-      size="$(wc -c <"$REBUILD_LOG" 2>/dev/null || printf '0')"
-      rx="$(net_rx)"
-      if [ "$size" -gt "$last_size" ] || [ "$rx" -gt "$last_rx" ]; then
-        last_size="$size"
-        last_rx="$rx"
-        last_chg="$now"
-      fi
-      print_progress "Building system" "$REBUILD_LOG" "$rx0" "$start"
-      if [ $((now - last_chg)) -ge "$DOWNLOAD_TIMEOUT" ] && [ "$warned" -eq 0 ]; then
-        lastline="$(tr '\r' '\n' <"$REBUILD_LOG" 2>/dev/null \
-          | grep -E '(downloading|copying path|fetching|unpacking)' \
-          | tail -n 1 | cut -c1-80 || true)"
-        if [ -n "$lastline" ]; then
-          say ALERT "No download progress for ${DOWNLOAD_TIMEOUT}s: $lastline" "TIMEOUT"
-          sudo -n pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
-          pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
-          warned=1
-        fi
-      fi
-    done
+    code=0
+    sudo env NIX_CONFIG="$NIX_CONF" \
+      nixos-rebuild switch --flake "$DEST#$HOST" >"$REBUILD_LOG" 2>&1 || code=$?
+    printf '%s\n' "$code" >"$donef"
   ) &
-  watcher=$!
-  sudo env NIX_CONFIG="$NIX_CONF" \
-    nixos-rebuild switch --flake "$DEST#$HOST" 2>&1 \
-    | while IFS= read -r line || [ -n "$line" ]; do
-        line="${line%$'\r'}"
-        # В выводе сборки тоже бывают CR (прогресс-бары): на экран — без
-        # них, обычными строками, чтобы resize терминала не ломал вывод.
-        printf '%s\n' "${line//$'\r'/}"
-        printf '%s\n' "$line" >>"$REBUILD_LOG"
-      done
-  rc="${PIPESTATUS[0]}"
-  kill "$watcher" 2>/dev/null || true
-  wait "$watcher" 2>/dev/null || true
-  return "$rc"
+  pid=$!
+  while [ ! -s "$donef" ]; do
+    sleep 1
+    tick=$((tick + 1))
+    flush_build_log "$REBUILD_LOG" 0
+    now="$SECONDS"
+    size="$(wc -c <"$REBUILD_LOG" 2>/dev/null || printf '0')"
+    rx="$(net_rx)"
+    if [ "$size" -gt "$last_size" ] || [ "$rx" -gt "$last_rx" ]; then
+      last_size="$size"
+      last_rx="$rx"
+      last_chg="$now"
+    fi
+    if [ $((tick % 5)) -eq 0 ]; then
+      print_progress "Building system" "$REBUILD_LOG" "$rx0" "$start"
+    fi
+    if [ $((now - last_chg)) -ge "$DOWNLOAD_TIMEOUT" ] && [ "$warned" -eq 0 ]; then
+      lastline="$(tr '\r' '\n' <"$REBUILD_LOG" 2>/dev/null \
+        | grep -E '(downloading|copying path|fetching|unpacking)' \
+        | tail -n 1 | cut -c1-80 || true)"
+      if [ -n "$lastline" ]; then
+        say ALERT "No download progress for ${DOWNLOAD_TIMEOUT}s: $lastline" "TIMEOUT"
+        sudo -n pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
+        pkill -TERM -f "nixos-rebuild switch --flake $DEST" 2>/dev/null || true
+        warned=1
+      fi
+    fi
+  done
+  wait "$pid" 2>/dev/null || true
+  rc="$(cat "$donef" 2>/dev/null || echo 1)"
+  rm -f "$donef"
+  flush_build_log "$REBUILD_LOG" 1
+  return "${rc:-1}"
 }
 
 ATTEMPT_DB="$(mktemp)"
