@@ -152,27 +152,45 @@ index 0cd42b0..622a071 100644
    thumbStyle.borderWidth = focused ? Style::focusRingWidth : Style::borderWidth;
    m_thumb->setStyle(thumbStyle);
 diff --git a/lib/ui/controls/toggle.cpp b/lib/ui/controls/toggle.cpp
-index 182610e..677f237 100644
+index 182610e..c680006 100644
 --- a/lib/ui/controls/toggle.cpp
 +++ b/lib/ui/controls/toggle.cpp
-@@ -168,7 +168,7 @@ void Toggle::applySize() {
+@@ -58,18 +58,10 @@ void Toggle::setChecked(bool checked) {
+   m_checked = checked;
+-
+-  if (animationManager() != nullptr) {
+-    if (m_animId != 0) {
+-      animationManager()->cancel(m_animId);
+-    }
+-    float from = m_checked ? 0.0F : 1.0F;
+-    float to = m_checked ? 1.0F : 0.0F;
+-    m_animId = animationManager()->animate(
+-        from, to, Style::animFast, Easing::EaseOutCubic, [this](float t) { applyAnimatedState(t); },
+-        [this] { m_animId = 0; }, this
+-    );
+-    // Mark dirty so the surface's frame loop restarts and ticks the animation
+-    markPaintDirty();
+-  } else {
+-    applyState();
++  if (m_animId != 0 && animationManager() != nullptr) {
++    animationManager()->cancel(m_animId);
++    m_animId = 0;
    }
- 
++  // Win98: apply the new state immediately instead of waiting for an animation
++  // frame, so settings toggles never look stuck until the window is reopened.
++  applyState();
++  markPaintDirty();
+ }
+@@ -170,3 +162,3 @@ void Toggle::applySize() {
    m_thumb->setFrameSize(m_thumbSize, m_thumbSize);
 -  setRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
 +  setStyleRadius((m_thumbSize + (m_inset * 2.0F)) * 0.5F);
  }
- 
- void Toggle::applyState() { applyAnimatedState(m_checked ? 1.0F : 0.0F); }
-@@ -196,7 +196,7 @@ void Toggle::applyAnimatedState(float t) {
- 
-   auto thumbStyle = m_thumb->style();
+@@ -198,3 +190,3 @@ void Toggle::applyAnimatedState(float t) {
    thumbStyle.fillMode = FillMode::Solid;
 -  thumbStyle.radius = m_thumbSize * 0.5F;
 +  thumbStyle.radius = Style::scaledRadius(m_thumbSize * 0.5F);
    thumbStyle.softness = 1.0F;
-   thumbStyle.borderWidth = 0.0F;
-   thumbStyle.fill = thumbColor;
 diff --git a/src/capture/screenshot_service.cpp b/src/capture/screenshot_service.cpp
 index c3c3cbf..1699af0 100644
 --- a/src/capture/screenshot_service.cpp
@@ -681,3 +699,23 @@ index 7985743..e4ef632 100644
        terminal.emplace_back("--");
      } else {
        terminal.emplace_back("-e");
+diff --git a/src/shell/settings/settings_window_mutations.cpp b/src/shell/settings/settings_window_mutations.cpp
+index 5bee3a5..72caeaa 100644
+--- a/src/shell/settings/settings_window_mutations.cpp
++++ b/src/shell/settings/settings_window_mutations.cpp
+@@ -94,9 +94,10 @@ void SettingsWindow::finishSettingsWrite(
+   const bool hadPendingReset = !m_pendingResetPageScope.empty() || !m_pendingResetSettingPaths.empty();
++  (void) pageResetPathsChanged;
++  (void) registryAlreadyCurrent;
+   markSettingsWriteSuccess(false);
+-  if (forceSceneRebuild || hadStatus || hadPendingReset) {
++  // Win98: rebuild the whole settings scene from the freshly loaded config on
++  // every successful write, so toggles/checkboxes and dependent controls update
++  // immediately instead of only after reopening the settings window.
++  if (forceSceneRebuild || hadStatus || hadPendingReset || changed || rebuildWhenUnchanged) {
+     requestSceneRebuild();
+-  } else if (changed || rebuildWhenUnchanged) {
+-    requestContentRebuild(
+-        changed ? !registryAlreadyCurrent : true, pageResetPathsChanged || rebuildWhenUnchanged, true
+-    );
+   }

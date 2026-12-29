@@ -47,6 +47,7 @@
 static DesktopConfig g_cfg;
 static GFileMonitor *g_cfg_monitor = NULL;
 static gboolean g_cfg_reload_scheduled = FALSE;
+static gint64 g_cfg_stamp = -1;
 
 static gint item_width(void)
 {
@@ -1512,6 +1513,19 @@ static gboolean desktop_startup_action_cb(gpointer user_data)
     return G_SOURCE_REMOVE;
 }
 
+static gint64 desktop_config_stamp(void)
+{
+    gchar *path = desktop_config_path();
+    GStatBuf st;
+    gint64 stamp = -1;
+    if (g_stat(path, &st) == 0) {
+        stamp = (gint64) st.st_mtime * 1000000000LL
+            + (gint64) st.st_mtim.tv_nsec;
+    }
+    g_free(path);
+    return stamp;
+}
+
 static void reload_desktop_config(void)
 {
     gint old_icon = g_cfg.icon_size;
@@ -1545,6 +1559,7 @@ static void reload_desktop_config(void)
         }
     }
     handle_desktop_action();
+    g_cfg_stamp = desktop_config_stamp();
 }
 
 static gboolean desktop_config_idle_cb(gpointer user_data)
@@ -1553,6 +1568,16 @@ static gboolean desktop_config_idle_cb(gpointer user_data)
     g_cfg_reload_scheduled = FALSE;
     reload_desktop_config();
     return G_SOURCE_REMOVE;
+}
+
+/* Страховка на случай, если GFileMonitor пропустит событие атомарной
+ * перезаписи desktop.conf: раз в секунду сверяем mtime/size файла. */
+static gboolean desktop_config_poll_cb(gpointer user_data)
+{
+    (void) user_data;
+    if (desktop_config_stamp() != g_cfg_stamp)
+        reload_desktop_config();
+    return G_SOURCE_CONTINUE;
 }
 
 static void desktop_config_changed_cb(GFileMonitor *monitor, GFile *file,
@@ -3756,7 +3781,9 @@ static void activate(GtkApplication *app, gpointer user_data)
     GdkDisplay *display = gdk_display_get_default();
 
     desktop_config_load(&g_cfg);
+    g_cfg_stamp = desktop_config_stamp();
     desktop_config_watch_start();
+    g_timeout_add(1000, desktop_config_poll_cb, NULL);
 
     positions_load();
     theme = gtk_icon_theme_get_default();

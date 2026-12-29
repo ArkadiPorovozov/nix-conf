@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-29.17"
+INSTALLER_BUILD="2026-12-29.18"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -975,7 +975,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   if grep -Eq '^\[widget\.taskbar\]' "$NOCTALIA_STATE" 2>/dev/null; then
     awk '
       /^\[/ { in_taskbar = ($0 ~ /^\[widget\.taskbar\]/) }
-      in_taskbar && /^[[:space:]]*(pinned|pinned_opacity|active_opacity|inactive_opacity|show_active_indicator)[[:space:]]*=/ { next }
+      in_taskbar && /^[[:space:]]*(pinned|pinned_opacity|active_opacity|inactive_opacity|show_active_indicator|capsule(_[a-z_]+)?)[[:space:]]*=/ { next }
       { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
@@ -988,7 +988,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   if grep -Eq '^\[bar\.main\]' "$NOCTALIA_STATE" 2>/dev/null; then
     awk '
       /^\[/ { in_bar = ($0 ~ /^\[bar\.main\]/) }
-      in_bar && /^[[:space:]]*(start|center|end)[[:space:]]*=/ { next }
+      in_bar && /^[[:space:]]*(start|center|end|hover_highlight)[[:space:]]*=/ { next }
       in_bar && /^[[:space:]]*capsule(_[a-z_]+)?[[:space:]]*=/ { next }
       { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \

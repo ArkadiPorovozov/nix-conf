@@ -349,6 +349,21 @@ static void settings_save(SettingsUi *ui)
         desktop_config_save(&ui->cfg);
 }
 
+/* Принудительно перерисовать окно и изменённый контрол: состояние
+ * чекбоксов/переключателей/полей должно обновляться сразу по клику, а не
+ * только после переоткрытия окна настроек. */
+static void settings_redraw(SettingsUi *ui, GtkWidget *widget)
+{
+    if (widget)
+        gtk_widget_queue_draw(widget);
+    if (ui && ui->window) {
+        gtk_widget_queue_draw(ui->window);
+        GdkWindow *gw = gtk_widget_get_window(ui->window);
+        if (gw)
+            gdk_window_invalidate_rect(gw, NULL, TRUE);
+    }
+}
+
 static GtkWidget *section_label(const gchar *text)
 {
     GtkWidget *label = gtk_label_new(NULL);
@@ -403,6 +418,7 @@ static void icon_spin_changed_cb(GtkSpinButton *spin, gpointer data)
     else if (w == ui->grid_h_spin)
         ui->cfg.grid_h = v;
     settings_save(ui);
+    settings_redraw(ui, w);
 }
 
 static void icon_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
@@ -419,6 +435,7 @@ static void icon_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
     else if (w == ui->labels_check)
         ui->cfg.show_labels = active;
     settings_save(ui);
+    settings_redraw(ui, w);
 }
 
 static void action_button_clicked_cb(GtkButton *button, gpointer data)
@@ -438,6 +455,7 @@ static void action_button_clicked_cb(GtkButton *button, gpointer data)
     else
         gtk_label_set_text(GTK_LABEL(ui->icons_status),
             "Не удалось передать команду dicons.");
+    settings_redraw(ui, NULL);
 }
 
 static gboolean hex_to_rgba(const gchar *hex, GdkRGBA *rgba)
@@ -480,6 +498,7 @@ static void update_wp_sensitivity(SettingsUi *ui)
     /* «Без звука» и «Аппаратное декодирование» остаются кликабельными всегда:
      * они сохраняются для анимированных обоев, даже если сейчас выбран
      * статичный фон. */
+    settings_redraw(ui, NULL);
 }
 
 static void apply_wallpaper_ui(SettingsUi *ui)
@@ -497,6 +516,7 @@ static void apply_wallpaper_ui(SettingsUi *ui)
         g_free(msg);
     }
     g_free(err);
+    settings_redraw(ui, NULL);
 }
 
 static void wp_mode_changed_cb(GtkComboBox *combo, gpointer data)
@@ -513,6 +533,7 @@ static void wp_mode_changed_cb(GtkComboBox *combo, gpointer data)
     update_wp_sensitivity(ui);
     gtk_label_set_text(GTK_LABEL(ui->wp_status),
         "Нажмите «Применить обои», чтобы переключить фон.");
+    settings_redraw(ui, NULL);
 }
 
 static void wp_color_set_cb(GtkColorButton *button, gpointer data)
@@ -530,6 +551,7 @@ static void wp_color_set_cb(GtkColorButton *button, gpointer data)
     gtk_label_set_text(GTK_LABEL(ui->wp_color_label), disp);
     g_free(disp);
     settings_save(ui);
+    settings_redraw(ui, GTK_WIDGET(button));
 }
 
 static void wp_entry_changed_cb(GtkEditable *editable, gpointer data)
@@ -547,6 +569,7 @@ static void wp_entry_changed_cb(GtkEditable *editable, gpointer data)
         ui->cfg.wp_video = g_strdup(text ? text : "");
     }
     settings_save(ui);
+    settings_redraw(ui, w);
 }
 
 static void wp_fill_changed_cb(GtkComboBox *combo, gpointer data)
@@ -560,6 +583,7 @@ static void wp_fill_changed_cb(GtkComboBox *combo, gpointer data)
     g_free(ui->cfg.wp_fill);
     ui->cfg.wp_fill = g_strdup(id);
     settings_save(ui);
+    settings_redraw(ui, GTK_WIDGET(combo));
 }
 
 static void wp_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
@@ -573,6 +597,7 @@ static void wp_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
     else if (GTK_WIDGET(toggle) == ui->wp_hwdec_check)
         ui->cfg.wp_hwdec = active;
     settings_save(ui);
+    settings_redraw(ui, GTK_WIDGET(toggle));
 }
 
 static gchar *choose_path_dialog(SettingsUi *ui, const gchar *title,
@@ -652,6 +677,7 @@ static void wp_noctalia_clicked_cb(GtkButton *button, gpointer data)
         }
     }
     g_free(err);
+    settings_redraw(g_ui, NULL);
 }
 
 static void perlin_watch_cb(GPid pid, gint wait_status, gpointer data)
@@ -688,6 +714,7 @@ static void wp_perlin_regen_cb(GtkButton *button, gpointer data)
         return;
     gtk_widget_set_sensitive(ui->wp_perlin_button, FALSE);
     gtk_label_set_text(GTK_LABEL(ui->wp_status), "Генерация Perlin-обоев...");
+    settings_redraw(ui, NULL);
     const gchar *argv[] = { PERLIN_WALLPAPER_BIN, "--force", NULL };
     GPid pid = 0;
     GError *err = NULL;
@@ -701,6 +728,7 @@ static void wp_perlin_regen_cb(GtkButton *button, gpointer data)
         g_free(msg);
         if (err)
             g_error_free(err);
+        settings_redraw(ui, NULL);
         return;
     }
     PerlinJob *job = g_new0(PerlinJob, 1);
