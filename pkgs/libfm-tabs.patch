@@ -1,0 +1,28 @@
+diff --git a/src/gtk/fm-tab-label.c b/src/gtk/fm-tab-label.c
+--- a/src/gtk/fm-tab-label.c
++++ b/src/gtk/fm-tab-label.c
+@@ -72,6 +72,6 @@ static void on_close_btn_style_set(GtkWidget *btn, GtkRcStyle *prev, gpointer dat
+ static void on_close_btn_style_set(GtkWidget *btn, GtkRcStyle *prev, gpointer data)
+ {
+-    gint w, h;
+-    gtk_icon_size_lookup_for_settings(gtk_widget_get_settings(btn), GTK_ICON_SIZE_MENU, &w, &h);
+-    gtk_widget_set_size_request(btn, w + 2, h + 2);
++    (void) prev;
++    (void) data;
++    gtk_widget_set_size_request(btn, 12, 12);
+ }
+@@ -109,4 +109,4 @@ static void fm_tab_label_init(FmTabLabel *self)
+     self->label = (GtkLabel*)gtk_label_new("");
+     gtk_widget_set_has_tooltip((GtkWidget*)self->label, TRUE);
+-    gtk_box_pack_start(hbox, (GtkWidget*)self->label, FALSE, FALSE, 4 );
++    gtk_box_pack_start(hbox, (GtkWidget*)self->label, FALSE, FALSE, 2 );
+     g_signal_connect(self->label, "query-tooltip", G_CALLBACK(on_query_tooltip), self);
+@@ -114,7 +114,5 @@ static void fm_tab_label_init(FmTabLabel *self)
+     self->close_btn = (GtkButton*)gtk_button_new();
+     gtk_button_set_focus_on_click(self->close_btn, FALSE);
+     gtk_button_set_relief(self->close_btn, GTK_RELIEF_NONE );
+-    gtk_container_add ( GTK_CONTAINER ( self->close_btn ),
+-                        gtk_image_new_from_stock(GTK_STOCK_CLOSE, GTK_ICON_SIZE_MENU));
+     gtk_container_set_border_width(GTK_CONTAINER(self->close_btn), 0);
+     gtk_widget_set_name((GtkWidget*)self->close_btn, "tab-close-btn");
+     g_signal_connect(self->close_btn, "style-set", G_CALLBACK(on_close_btn_style_set), NULL);

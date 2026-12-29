@@ -11,6 +11,7 @@
  *     Delete, Properties;
  *   - transparent BOTTOM layer over the wallpaper, icons from ~/Desktop;
  *   - drag icon onto a folder icon to move it into that folder;
+ *   - drag files from desktop into other apps (text/uri-list);
  *   - external drop of files from PCManFM etc. onto desktop/folder;
  *   - inline rename over the icon (Enter/Esc/click outside);
  *   - duplicate-safe file monitoring.
@@ -41,6 +42,13 @@
 static GtkTargetEntry targets[] =
 {
     { "text/uri-list", 0, 0 }
+};
+
+static GtkTargetEntry drag_targets[] =
+{
+    { "text/uri-list", 0, 0 },
+    { "text/plain;charset=utf-8", 0, 1 },
+    { "UTF8_STRING", 0, 2 }
 };
 
 static GtkIconTheme *theme;
@@ -124,6 +132,8 @@ typedef struct {
     gint menu_x;
     gint menu_y;
     gboolean have_menu_pos;
+    gboolean gtk_dragging;
+    gchar **drag_uris;
 } DCanvas;
 
 static gchar *unique_dest_in_dir(const gchar *dir, const gchar *name);
@@ -354,6 +364,8 @@ static void canvas_free(gpointer data)
         g_array_free(c->drag_start, TRUE);
     if (c->rub_init)
         g_array_free(c->rub_init, TRUE);
+    if (c->drag_uris)
+        g_strfreev(c->drag_uris);
     g_free(c);
 }
 
@@ -1235,13 +1247,8 @@ static void canvas_cancel_drag(GtkWidget *widget)
     DCanvas *c = canvas_data(widget);
     if (!c)
         return;
-    if (c->dragging) {
-        for (guint i = 0; i < c->drag_start->len; i++) {
-            DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
-            ds->item->x = ds->x;
-            ds->item->y = ds->y;
-        }
-    }
+    if (c->gtk_dragging)
+        return;
     c->press_active = FALSE;
     c->dragging = FALSE;
     c->press_item = NULL;
@@ -1249,8 +1256,129 @@ static void canvas_cancel_drag(GtkWidget *widget)
     g_array_set_size(c->drag_start, 0);
     if (c->rub_init)
         g_array_set_size(c->rub_init, 0);
+    if (c->drag_uris) {
+        g_strfreev(c->drag_uris);
+        c->drag_uris = NULL;
+    }
     drag_cursor_set(widget, NULL);
     gtk_widget_queue_draw(widget);
+}
+
+static void drag_begin_cb(GtkWidget *widget, GdkDragContext *context,
+    gpointer user_data)
+{
+    (void) user_data;
+    DCanvas *c = canvas_data(widget);
+    if (!c || !c->drag_start || c->drag_start->len == 0) {
+        gtk_drag_set_icon_default(context);
+        return;
+    }
+    DItem *drag_item = c->press_item;
+    if (!drag_item || !drag_item->pixbuf) {
+        DragStart *ds = &g_array_index(c->drag_start, DragStart, 0);
+        drag_item = ds->item;
+    }
+    if (drag_item && drag_item->pixbuf)
+        gtk_drag_set_icon_pixbuf(context, drag_item->pixbuf, 16, 16);
+    else
+        gtk_drag_set_icon_default(context);
+}
+
+static void drag_data_get_cb(GtkWidget *widget, GdkDragContext *context,
+    GtkSelectionData *data, guint info, guint time, gpointer user_data)
+{
+    (void) context;
+    (void) time;
+    (void) user_data;
+    DCanvas *c = canvas_data(widget);
+    if (!c || !c->drag_uris)
+        return;
+    if (info == 0) {
+        gtk_selection_data_set_uris(data, c->drag_uris);
+        return;
+    }
+    GString *text = g_string_new(NULL);
+    for (gchar **uri = c->drag_uris; *uri; uri++) {
+        gchar *path = g_filename_from_uri(*uri, NULL, NULL);
+        if (path) {
+            g_string_append(text, path);
+            g_free(path);
+        } else {
+            g_string_append(text, *uri);
+        }
+        g_string_append_c(text, '\n');
+    }
+    gtk_selection_data_set_text(data, text->str, (gint) text->len);
+    g_string_free(text, TRUE);
+}
+
+static void drag_end_cb(GtkWidget *widget, GdkDragContext *context,
+    gpointer user_data)
+{
+    (void) context;
+    (void) user_data;
+    DCanvas *c = canvas_data(widget);
+    if (!c)
+        return;
+    c->gtk_dragging = FALSE;
+    c->press_active = FALSE;
+    c->dragging = FALSE;
+    c->press_item = NULL;
+    c->rub_active = FALSE;
+    g_array_set_size(c->drag_start, 0);
+    if (c->rub_init)
+        g_array_set_size(c->rub_init, 0);
+    if (c->drag_uris) {
+        g_strfreev(c->drag_uris);
+        c->drag_uris = NULL;
+    }
+    drag_cursor_set(widget, NULL);
+    gtk_widget_queue_draw(widget);
+}
+
+static gboolean canvas_start_drag(GtkWidget *widget, GdkEvent *event,
+    gint x, gint y)
+{
+    DCanvas *c = canvas_data(widget);
+    if (!c || c->drag_start->len == 0)
+        return FALSE;
+
+    GPtrArray *uris = g_ptr_array_new_with_free_func(g_free);
+    for (guint i = 0; i < c->drag_start->len; i++) {
+        DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
+        if (ds->item && ds->item->file)
+            g_ptr_array_add(uris, g_file_get_uri(ds->item->file));
+    }
+    if (uris->len == 0) {
+        g_ptr_array_free(uris, TRUE);
+        return FALSE;
+    }
+    g_ptr_array_add(uris, NULL);
+    if (c->drag_uris)
+        g_strfreev(c->drag_uris);
+    c->drag_uris = (gchar **) g_ptr_array_free(uris, FALSE);
+
+    c->gtk_dragging = TRUE;
+    c->dragging = TRUE;
+    c->cur_x = x;
+    c->cur_y = y;
+
+    GtkTargetList *list = gtk_target_list_new(drag_targets,
+        G_N_ELEMENTS(drag_targets));
+    GdkDragContext *context = gtk_drag_begin_with_coordinates(widget, list,
+        GDK_ACTION_COPY | GDK_ACTION_MOVE, 1, event, x, y);
+    gtk_target_list_unref(list);
+    if (!context) {
+        c->gtk_dragging = FALSE;
+        c->dragging = FALSE;
+        c->press_active = FALSE;
+        g_array_set_size(c->drag_start, 0);
+        g_strfreev(c->drag_uris);
+        c->drag_uris = NULL;
+        drag_cursor_set(widget, NULL);
+        return FALSE;
+    }
+    return TRUE;
 }
 
 static void rubberband_update(DCanvas *c)
@@ -1472,21 +1600,23 @@ static gboolean canvas_motion_cb(GtkWidget *widget, GdkEventMotion *event,
     }
     if (!c->press_active)
         return FALSE;
-    if (!c->dragging) {
-        gint dx = x - c->press_x;
-        gint dy = y - c->press_y;
-        if (dx * dx + dy * dy < 25)
-            return FALSE;
-        c->dragging = TRUE;
-        drag_cursor_set(widget, "grabbing");
-        g_printerr("dicons: drag start at %d,%d\n", x, y);
-    }
     gint dx = x - c->press_x;
     gint dy = y - c->press_y;
-    for (guint i = 0; i < c->drag_start->len; i++) {
-        DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
-        ds->item->x = ds->x + dx;
-        ds->item->y = ds->y + dy;
+    if (dx * dx + dy * dy < 25)
+        return FALSE;
+    c->press_active = FALSE;
+    c->cur_x = x;
+    c->cur_y = y;
+    if (!canvas_start_drag(widget, (GdkEvent *) event, x, y)) {
+        c->dragging = FALSE;
+        g_array_set_size(c->drag_start, 0);
+        drag_cursor_set(widget, NULL);
+        gtk_widget_queue_draw(widget);
+        return TRUE;
+    }
+    if (c->gtk_dragging) {
+        g_printerr("dicons: drag start at %d,%d\n", x, y);
+        drag_cursor_set(widget, "grabbing");
     }
     gtk_widget_queue_draw(widget);
     return TRUE;
@@ -1509,9 +1639,6 @@ static gboolean canvas_button_release_cb(GtkWidget *widget,
     }
     if (!c->press_active)
         return FALSE;
-    gint x = (gint) event->x;
-    gint y = (gint) event->y;
-    gboolean was_dragging = c->dragging;
     DItem *press_item = c->press_item;
     gboolean ctrl = c->press_ctrl;
 
@@ -1519,65 +1646,6 @@ static gboolean canvas_button_release_cb(GtkWidget *widget,
     c->dragging = FALSE;
     c->press_item = NULL;
     drag_cursor_set(widget, NULL);
-
-    if (was_dragging) {
-        DItem *drop_dir = canvas_drop_dir_at(c, x, y);
-        if (drop_dir) {
-            GList *files = NULL;
-            for (guint i = 0; i < c->drag_start->len; i++) {
-                DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
-                if (ds->item == drop_dir)
-                    continue;
-                files = g_list_prepend(files, g_object_ref(ds->item->file));
-            }
-            g_printerr("dicons: drop at %d,%d into folder %s\n", x, y,
-                drop_dir->basename ? drop_dir->basename : "?");
-            g_array_set_size(c->drag_start, 0);
-            if (files)
-                move_files_into_dir(widget, files, drop_dir->file);
-            g_list_free_full(files, g_object_unref);
-        } else {
-            gint cw = gtk_widget_get_allocated_width(widget);
-            gint ch = gtk_widget_get_allocated_height(widget);
-            UndoAction *act = undo_action_new();
-            for (guint i = 0; i < c->drag_start->len; i++) {
-                DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
-                DItem *it = ds->item;
-                if (cw > it->w) {
-                    if (it->x > cw - it->w)
-                        it->x = cw - it->w;
-                } else {
-                    it->x = 0;
-                }
-                if (ch > it->h) {
-                    if (it->y > ch - it->h)
-                        it->y = ch - it->h;
-                } else {
-                    it->y = 0;
-                }
-                if (it->x < 0)
-                    it->x = 0;
-                if (it->y < 0)
-                    it->y = 0;
-                positions_set(it->basename, it->x, it->y);
-                if (it->x != ds->x || it->y != ds->y) {
-                    UndoOp *op = undo_action_add(act, 'p');
-                    op->base = g_strdup(it->basename);
-                    op->x1 = ds->x;
-                    op->y1 = ds->y;
-                    op->x2 = it->x;
-                    op->y2 = it->y;
-                }
-            }
-            positions_save();
-            undo_push(act);
-            g_printerr("dicons: drop at %d,%d\n", x, y);
-            g_array_set_size(c->drag_start, 0);
-            gtk_widget_queue_draw(widget);
-        }
-        return TRUE;
-    }
-
     if (press_item && !ctrl)
         canvas_select_only(c, press_item);
     g_array_set_size(c->drag_start, 0);
@@ -1817,6 +1885,84 @@ static void move_files_into_dir(GtkWidget *widget, GList *files,
     }
 }
 
+/* --- internal drop of desktop icons (same canvas) ------------------------- */
+
+static void canvas_internal_drop(GtkWidget *widget, gint x, gint y)
+{
+    DCanvas *c = canvas_data(widget);
+    if (!c || !c->drag_start || c->drag_start->len == 0)
+        return;
+
+    DItem *drop_dir = canvas_drop_dir_at(c, x, y);
+    if (drop_dir) {
+        GList *files = NULL;
+        for (guint i = 0; i < c->drag_start->len; i++) {
+            DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
+            if (ds->item == drop_dir)
+                continue;
+            files = g_list_prepend(files, g_object_ref(ds->item->file));
+        }
+        g_printerr("dicons: drop at %d,%d into folder %s\n", x, y,
+            drop_dir->basename ? drop_dir->basename : "?");
+        GFile *dest = g_object_ref(drop_dir->file);
+        g_array_set_size(c->drag_start, 0);
+        if (files)
+            move_files_into_dir(widget, files, dest);
+        g_object_unref(dest);
+        g_list_free_full(files, g_object_unref);
+        return;
+    }
+
+    gint cw = gtk_widget_get_allocated_width(widget);
+    gint ch = gtk_widget_get_allocated_height(widget);
+    gint dx = x - c->press_x;
+    gint dy = y - c->press_y;
+    UndoAction *act = undo_action_new();
+    for (guint i = 0; i < c->drag_start->len; i++) {
+        DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
+        DItem *it = ds->item;
+        gint nx = ds->x + dx;
+        gint ny = ds->y + dy;
+        if (cw > it->w) {
+            if (nx > cw - it->w)
+                nx = cw - it->w;
+        } else {
+            nx = 0;
+        }
+        if (ch > it->h) {
+            if (ny > ch - it->h)
+                ny = ch - it->h;
+        } else {
+            ny = 0;
+        }
+        if (nx < 0)
+            nx = 0;
+        if (ny < 0)
+            ny = 0;
+        it->x = nx;
+        it->y = ny;
+        positions_set(it->basename, nx, ny);
+        if (nx != ds->x || ny != ds->y) {
+            UndoOp *op = undo_action_add(act, 'p');
+            op->base = g_strdup(it->basename);
+            op->x1 = ds->x;
+            op->y1 = ds->y;
+            op->x2 = nx;
+            op->y2 = ny;
+        }
+    }
+    positions_save();
+    if (act->ops->len)
+        undo_push(act);
+    else
+        undo_action_free(act);
+    g_printerr("dicons: drop at %d,%d\n", x, y);
+    g_array_set_size(c->drag_start, 0);
+    c->cur_x = -1;
+    c->cur_y = -1;
+    gtk_widget_queue_draw(widget);
+}
+
 /* --- external drop (PCManFM etc. -> desktop / folder) --------------------- */
 
 static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
@@ -1834,6 +1980,17 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
     }
     g_object_set_data(G_OBJECT(widget), "drop-x", NULL);
     g_object_set_data(G_OBJECT(widget), "drop-y", NULL);
+
+    if (c && c->gtk_dragging) {
+        canvas_internal_drop(widget, x, y);
+        gtk_drag_finish(context, TRUE, FALSE, time);
+        return;
+    }
+    GtkWidget *source = gtk_drag_get_source_widget(context);
+    if (source && g_object_get_data(G_OBJECT(source), "canvas")) {
+        gtk_drag_finish(context, TRUE, FALSE, time);
+        return;
+    }
 
     DItem *target = c ? canvas_item_at(c, x, y) : NULL;
     gboolean into_dir = target && target->is_dir;
@@ -1941,10 +2098,15 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
 static gboolean drag_motion_cb(GtkWidget *widget, GdkDragContext *context,
     gint x, gint y, guint time, gpointer user_data)
 {
-    (void) widget;
-    (void) x;
-    (void) y;
     (void) user_data;
+    DCanvas *c = canvas_data(widget);
+    if (c && c->gtk_dragging) {
+        c->cur_x = x;
+        c->cur_y = y;
+        gtk_widget_queue_draw(widget);
+        gdk_drag_status(context, GDK_ACTION_MOVE, time);
+        return TRUE;
+    }
     GdkDragAction action = gdk_drag_context_get_suggested_action(context);
     if (action != GDK_ACTION_MOVE && action != GDK_ACTION_COPY)
         action = GDK_ACTION_COPY;
@@ -1967,6 +2129,21 @@ static gboolean drag_drop_cb(GtkWidget *widget, GdkDragContext *context,
     g_object_set_data(G_OBJECT(widget), "drop-y", GINT_TO_POINTER(y + 1));
     gtk_drag_get_data(widget, context, target, time);
     return TRUE;
+}
+
+static void drag_leave_cb(GtkWidget *widget, GdkDragContext *context,
+    guint time, gpointer user_data)
+{
+    (void) context;
+    (void) time;
+    (void) user_data;
+    DCanvas *c = canvas_data(widget);
+    if (!c)
+        return;
+    c->cur_x = -1;
+    c->cur_y = -1;
+    if (c->gtk_dragging)
+        gtk_widget_queue_draw(widget);
 }
 
 /* --- inline rename (no dialog windows, Win98-like) ------------------------ */
@@ -2787,7 +2964,12 @@ static GtkWidget *window_new(GtkApplication *app)
         G_CALLBACK(canvas_key_press_cb), NULL);
     g_signal_connect(canvas, "size-allocate",
         G_CALLBACK(canvas_size_allocate_cb), NULL);
+    g_signal_connect(canvas, "drag-begin", G_CALLBACK(drag_begin_cb), NULL);
+    g_signal_connect(canvas, "drag-data-get",
+        G_CALLBACK(drag_data_get_cb), NULL);
+    g_signal_connect(canvas, "drag-end", G_CALLBACK(drag_end_cb), NULL);
     g_signal_connect(canvas, "drag-motion", G_CALLBACK(drag_motion_cb), NULL);
+    g_signal_connect(canvas, "drag-leave", G_CALLBACK(drag_leave_cb), NULL);
     g_signal_connect(canvas, "drag-drop", G_CALLBACK(drag_drop_cb), NULL);
     g_signal_connect(canvas, "drag-data-received",
         G_CALLBACK(drop_data_cb), NULL);

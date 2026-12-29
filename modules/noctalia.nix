@@ -47,9 +47,12 @@
         # libfm 1.4.1: ExoIconView в PCManFM не рисует рамку выделения
         # (используется только background-color рендерера текста). Патч
         # рисует Win98Dark-пунктирную белую рамку вокруг выбранного элемента.
+        # Второй патч делает компактнее подпись вкладки и её кнопку закрытия
+        # (тонкий x рисует тема Win98Dark).
         libfm = prev.libfm.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             (builtins.toFile "libfm-selection.patch" (builtins.readFile ../pkgs/libfm-selection.patch))
+            (builtins.toFile "libfm-tabs.patch" (builtins.readFile ../pkgs/libfm-tabs.patch))
           ];
         });
         # PCManFM 1.4.0 не умеет выделять файл из командной строки и не

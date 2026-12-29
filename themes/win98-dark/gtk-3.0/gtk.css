@@ -239,16 +239,83 @@ notebook > header {
 }
 
 notebook > header > tabs > tab {
-  padding: 3px 12px;
+  min-height: 0;
+  min-width: 0;
+  padding: 1px 5px;
+  margin: 0;
   background-color: @bg2;
   color: @fg;
   border: 1px solid @blight;
   box-shadow: inset 1px 1px 0 @blight, inset -1px -1px 0 @bdark;
-  outline: 1px dotted @line;
-  outline-offset: -4px;
+  outline: none;
+}
+
+notebook > header > tabs > tab:hover {
+  background-color: @bg3;
 }
 
 notebook > header > tabs > tab:checked {
+  background-color: @bg3;
+}
+
+notebook > header > tabs > tab label {
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  font-weight: 400;
+}
+
+/* Кнопка закрытия вкладки PCManFM (#tab-close-btn из libfm): тонкий x,
+   квадратная, без рамки и без синего; при наведении — Win98-подсветка. */
+tab #tab-close-btn,
+notebook > header > tabs > tab button#tab-close-btn {
+  min-width: 12px;
+  min-height: 12px;
+  padding: 0;
+  margin: 0 0 0 2px;
+  background-color: transparent;
+  background-image: url("close-x-red.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 10px 10px;
+  color: @red2;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  -gtk-icon-shadow: none;
+}
+
+tab #tab-close-btn image,
+notebook > header > tabs > tab button#tab-close-btn image {
+  opacity: 0;
+  -gtk-icon-transform: scale(0);
+}
+
+tab #tab-close-btn:hover,
+notebook > header > tabs > tab button#tab-close-btn:hover {
+  background-color: @close;
+  background-image: url("close-x-white.svg");
+  color: @fg;
+}
+
+tab #tab-close-btn:active,
+notebook > header > tabs > tab button#tab-close-btn:active {
+  background-color: @close_hover;
+  background-image: url("close-x-white.svg");
+}
+
+notebook > header > tabs > arrow {
+  min-width: 12px;
+  min-height: 0;
+  padding: 0 2px;
+  background-color: @bg2;
+  color: @fg;
+  border: 1px solid @blight;
+  box-shadow: none;
+  outline: none;
+}
+
+notebook > header > tabs > arrow:hover {
   background-color: @bg3;
 }
 
