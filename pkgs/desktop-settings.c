@@ -360,6 +360,18 @@ static void settings_redraw(SettingsUi *ui, GtkWidget *widget)
     }
 }
 
+static void settings_set_apply_status(SettingsUi *ui, const gchar *text,
+    gboolean highlight)
+{
+    if (!ui || !ui->apply_status)
+        return;
+    gchar *markup = g_markup_printf_escaped(
+        "<span foreground=\"%s\">%s</span>",
+        highlight ? "#ffffff" : "#a0a0a0", text ? text : "");
+    gtk_label_set_markup(GTK_LABEL(ui->apply_status), markup);
+    g_free(markup);
+}
+
 static void settings_mark_dirty(SettingsUi *ui, gboolean wallpaper)
 {
     if (!ui || ui->loading)
@@ -367,9 +379,8 @@ static void settings_mark_dirty(SettingsUi *ui, gboolean wallpaper)
     ui->dirty = TRUE;
     if (wallpaper)
         ui->wp_dirty = TRUE;
-    if (ui->apply_status)
-        gtk_label_set_text(GTK_LABEL(ui->apply_status),
-            "Есть неприменённые изменения — нажмите «Применить».");
+    settings_set_apply_status(ui,
+        "Есть неприменённые изменения — нажмите «Применить».", TRUE);
 }
 
 static GtkWidget *section_label(const gchar *text)
@@ -514,15 +525,11 @@ static void apply_wallpaper_ui(SettingsUi *ui)
     if (!ui)
         return;
     if (!desktop_config_save(&ui->cfg)) {
-        if (ui->apply_status)
-            gtk_label_set_text(GTK_LABEL(ui->apply_status),
-                "Не удалось сохранить настройки.");
+        settings_set_apply_status(ui, "Не удалось сохранить настройки.", TRUE);
         settings_redraw(ui, NULL);
         return;
     }
     ui->dirty = FALSE;
-    if (ui->apply_status)
-        gtk_label_set_text(GTK_LABEL(ui->apply_status), "Настройки сохранены.");
     if (ui->wp_dirty) {
         gtk_label_set_text(GTK_LABEL(ui->wp_status), "Применение обоев...");
         settings_redraw(ui, NULL);
@@ -531,22 +538,18 @@ static void apply_wallpaper_ui(SettingsUi *ui)
         if (ok) {
             gtk_label_set_text(GTK_LABEL(ui->wp_status), "Обои применены.");
             ui->wp_dirty = FALSE;
-            if (ui->apply_status)
-                gtk_label_set_text(GTK_LABEL(ui->apply_status),
-                    "Настройки применены.");
+            settings_set_apply_status(ui, "Настройки применены.", FALSE);
         } else {
             gchar *msg = g_strdup_printf("Ошибка: %s",
                 err ? err : "не удалось применить обои");
             gtk_label_set_text(GTK_LABEL(ui->wp_status), msg);
             g_free(msg);
-            if (ui->apply_status)
-                gtk_label_set_text(GTK_LABEL(ui->apply_status),
-                    "Настройки сохранены, но обои не применены.");
+            settings_set_apply_status(ui,
+                "Настройки сохранены, но обои не применены.", TRUE);
         }
         g_free(err);
-    } else if (ui->apply_status) {
-        gtk_label_set_text(GTK_LABEL(ui->apply_status),
-            "Настройки применены.");
+    } else {
+        settings_set_apply_status(ui, "Настройки применены.", FALSE);
     }
     settings_redraw(ui, NULL);
 }

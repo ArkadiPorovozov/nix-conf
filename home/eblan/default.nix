@@ -27,8 +27,10 @@ let
     cp ${../../themes/win98-dark/index.theme} $out/share/themes/Win98Dark/index.theme
     cp ${../../themes/win98-dark/close-x-red.svg} $out/share/themes/Win98Dark/gtk-3.0/close-x-red.svg
     cp ${../../themes/win98-dark/close-x-white.svg} $out/share/themes/Win98Dark/gtk-3.0/close-x-white.svg
+    cp ${../../themes/win98-dark/check-dark.svg} $out/share/themes/Win98Dark/gtk-3.0/check-dark.svg
     cp ${../../themes/win98-dark/close-x-red.svg} $out/share/themes/Win98Dark/gtk-4.0/close-x-red.svg
     cp ${../../themes/win98-dark/close-x-white.svg} $out/share/themes/Win98Dark/gtk-4.0/close-x-white.svg
+    cp ${../../themes/win98-dark/check-dark.svg} $out/share/themes/Win98Dark/gtk-4.0/check-dark.svg
     cat >"$out/share/themes/Win98Dark/gtk-3.0/gtk.css" <<'WIN98_GTK3_CSS'
     ${renderCss (builtins.readFile ../../themes/win98-dark/gtk-3.0/gtk.css)}
     WIN98_GTK3_CSS

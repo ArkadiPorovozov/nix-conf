@@ -250,10 +250,26 @@ radio {
   box-shadow: inset 1px 1px 0 @bdark, inset -1px -1px 0 @blight;
 }
 
+checkbutton:hover check,
+checkbutton:focus check,
+radiobutton:hover radio,
+radiobutton:focus radio {
+  border-color: @fg;
+}
+
 check:checked,
 radio:checked {
-  background-color: @bg;
-  border-color: @blight;
+  background-color: @fg;
+  background-image: url("check-dark.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 10px 10px;
+  border-color: @fg;
+  color: @bdark;
+  -gtk-icon-source: none;
+}
+
+checkbutton:checked label {
   color: @fg;
 }
 
