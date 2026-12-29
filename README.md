@@ -154,61 +154,10 @@ exit 1
 `# WIN98_INSTALLER_EOF` и только потом запускает.
 
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
-PhotoCraft, LuaTools для Steam, VSCord) ставятся тем же способом с `EXTRAS=1` перед
-`bash -c '...'`:
-
-```bash
-EXTRAS=1 bash -c '
-set -u
-f="$(mktemp)"
-for u in \
-  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://github.com/ArkadiPorovozov/nix-conf/raw/main/get.sh \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
-do
-  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
-     && bash -n "$f" \
-     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_GET_EOF" ]
-  then exec bash "$f"; fi
-done
-echo "Не удалось скачать get.sh — проверь сеть и повтори." >&2
-exit 1
-'
-```
-
-или без загрузчика:
-
-```bash
-EXTRAS=1 bash -c '
-set -u
-f="$(mktemp)"
-for u in \
-  https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://github.com/ArkadiPorovozov/nix-conf/raw/main/install.sh \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
-do
-  if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-       --connect-timeout 15 --max-time 120 "$u" -o "$f" \
-     && bash -n "$f" \
-     && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
-  then exec bash "$f"; fi
-done
-echo "Не удалось скачать install.sh — проверь сеть и повтори." >&2
-exit 1
-'
-```
-
-Выбор запоминается: повторный запуск установщика без `EXTRAS` и команда
-`rebuild` остаются на профиле с extras. Чтобы убрать их, запусти один раз
-`EXTRAS=0 bash ~/nixos-config/install.sh`.
+PhotoCraft, LuaTools для Steam, VSCord) включаются автоматически: установщик
+смотрит объём RAM — если больше 10 ГиБ, ставится полный профиль `extras`,
+если 10 ГиБ или меньше — базовый без них. `EXTRAS=1` / `EXTRAS=0` перед
+командой по-прежнему можно указать вручную, чтобы переопределить авто-выбор.
 
 `raw.githubusercontent.com` — основной источник свежего файла (без долгого
 кэша), `github.com/.../raw` и `raw.githack.com`, а также gh-прокси
@@ -606,7 +555,8 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 ### Необязательные приложения (extras)
 
-Профиль `nixos-extras` / `vm-extras` добавляет:
+Профиль `nixos-extras` / `vm-extras` выбирается автоматически при RAM > 10 ГиБ
+(или вручную `EXTRAS=1`) и добавляет:
 
 * **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
 * **Discord** — обычный клиент из nixpkgs;

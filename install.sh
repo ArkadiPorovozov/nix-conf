@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-29.22"
+INSTALLER_BUILD="2026-12-29.23"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -18,6 +18,9 @@ cleanup_src() {
 }
 trap cleanup_src EXIT
 
+MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
+MEM_MB="${MEM_MB:-0}"
+
 EXTRAS_STATE="$HOME/.config/nixos-config/extras"
 EXTRAS="${EXTRAS:-}"
 case "$EXTRAS" in
@@ -28,7 +31,9 @@ case "$EXTRAS" in
     EXTRAS=0
     ;;
   *)
-    if [ -f "$EXTRAS_STATE" ]; then EXTRAS=1; else EXTRAS=0; fi
+    # Полная версия (extras с PhotoCraft, Steam, Discord и т.д.) выбирается
+    # автоматически по объёму RAM: больше 10 ГиБ — ставим, иначе база.
+    if [ "$MEM_MB" -gt 10240 ]; then EXTRAS=1; else EXTRAS=0; fi
     ;;
 esac
 
@@ -89,8 +94,6 @@ http-connections = 50
 substituters = https://cache.nixos.org https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store https://mirrors.ustc.edu.cn/nix-channels/store https://mirrors.bfsu.edu.cn/nix-channels/store"
 DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-240}"
 
-MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
-MEM_MB="${MEM_MB:-0}"
 LOW_MEM=0
 BUILD_THROTTLE=""
 if [ "$MEM_MB" -gt 0 ] && [ "$MEM_MB" -lt 3072 ]; then
