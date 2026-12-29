@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-29.11"
+INSTALLER_BUILD="2026-12-29.12"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -989,6 +989,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
     awk '
       /^\[/ { in_bar = ($0 ~ /^\[bar\.main\]/) }
       in_bar && /^[[:space:]]*(start|center|end)[[:space:]]*=/ { next }
+      in_bar && /^[[:space:]]*capsule(_[a-z_]+)?[[:space:]]*=/ { next }
       { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \

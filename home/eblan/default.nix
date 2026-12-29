@@ -686,11 +686,8 @@ in
     shadow = false
     auto_hide = false
     reserve_space = true
-    capsule = true
-    capsule_fill = "surface_container"
-    capsule_radius = 0.0
-    capsule_border = "#333333"
-    capsule_border_width = 0.0
+    # Без подложек-капсул у виджетов: панель плоская, без рамки вокруг иконок.
+    capsule = false
     start = ["taskbar"]
     # Центр нижнего бара пустой: номера рабочих столов в баре не показываем.
     center = []
