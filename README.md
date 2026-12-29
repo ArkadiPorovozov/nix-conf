@@ -500,10 +500,15 @@ systemctl --user restart noctalia   # перезапустить вручную
 
 Spotify идёт со Spicetify-темой `Win98` и принудительно через XWayland:
 рамка квадратная от Niri, без синих Wayland-CSD; весь интерфейс на Monocraft
-(включая Encore-токены `SpotifyMixUI`/`CircularSp`), всё квадратное, палитра
-и токены Encore ч/б/серый/красный, тёмная основа без белых вспышек. Белая
-CEF-полоса заголовка `Spotify Premium` (её рисует сам CEF на тайловых WM,
-а не GTK/DOM) убрана LD_PRELOAD-шимом `cef_noframe` из `modules/packages.nix`.
+(включая Encore-токены `SpotifyMixUI`/`CircularSp` и Shadow DOM), всё
+квадратное, палитра и токены Encore ч/б/серый/красный, тёмная основа без
+белых вспышек. Белая CEF-полоса заголовка `Spotify Premium` (её рисует сам
+CEF на тайловых WM, а не GTK/DOM) убрана LD_PRELOAD-шимом `cef_noframe` из
+`modules/packages.nix`, а вместо неё расширение Spicetify
+`spicetify/win98-titlebar.js` добавляет стандартный 26px Win98-заголовок
+окна (Monocraft, «Spotify» по центру, кнопки свернуть/развернуть/закрыть).
+Шрифт Monocraft задан и через системный `local()`-алиас `Win98Mono`, и
+жёстко для всех элементов/Encore-переменных.
 Размер окна:
 `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,

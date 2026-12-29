@@ -827,6 +827,16 @@ in
       src = ./spicetify;
     };
 
+    # Расширение Spicetify: рисует 26px Win98-заголовок окна Spotify
+    # (centered title + minimize/maximize/close) и принудительно держит
+    # Monocraft во всём UI/Shadow DOM.
+    enabledExtensions = [
+      {
+        src = ./spicetify;
+        name = "win98-titlebar.js";
+      }
+    ];
+
     customColorScheme = {
       text = "FFFFFF";
       subtext = "A0A0A0";

@@ -72,52 +72,83 @@
 }
 
 /* Шрифт Monocraft во всём интерфейсе Spotify, включая новые Encore-токены.
-   Spotify подключает свои SpotifyMixUI/CircularSp через @font-face, поэтому
-   подменяем и сами семейства локальным Monocraft, и font-family всех
-   элементов (кнопки, поля, подписи, списки, шапки). */
+   local() ищет полное/PostScript-имя шрифта, поэтому перечисляем варианты
+   (Monocraft Regular / Nerd Font), плюс отдельное семейство Win98Mono и
+   прямое Monocraft как системный fallback. */
+@font-face {
+  font-family: "Win98Mono";
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular"), local("Monocraft No Ligatures"),
+       local("Monocraft Nerd Font"), local("Monocraft NL"),
+       local("Monocraft-Light");
+  font-weight: 100 900;
+  font-style: normal;
+}
+
 @font-face {
   font-family: "SpotifyMixUI";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular"), local("Monocraft Nerd Font");
   font-weight: 100 900;
 }
 
 @font-face {
   font-family: "SpotifyMixUITitle";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular"), local("Monocraft Nerd Font");
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: "SpotifyMix";
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular"), local("Monocraft Nerd Font");
   font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular"), local("Monocraft Nerd Font");
   font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp-Arab";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular");
+  font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp-Hebr";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular");
+  font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp-Cyrl";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular");
+  font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp-Grek";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular");
+  font-weight: 100 900;
 }
 
 @font-face {
   font-family: "CircularSp-Deva";
-  src: local("Monocraft");
+  src: local("Monocraft"), local("Monocraft Regular"),
+       local("Monocraft-Regular");
+  font-weight: 100 900;
 }
 
+html,
 body,
 body *,
 body *::before,
@@ -125,8 +156,50 @@ body *::after,
 button,
 input,
 select,
-textarea {
-  font-family: "Monocraft", monospace !important;
+textarea,
+[role="button"],
+[role="menuitem"],
+.main-contextMenu-menuItemButton,
+.main-contextMenu-menu,
+.main-userWidget-box,
+.main-nowPlayingBar-container,
+.main-globalNav-searchInputContainer input {
+  font-family: "Win98Mono", "Monocraft", monospace !important;
+}
+
+* {
+  --encore-font-family: "Win98Mono", "Monocraft", monospace !important;
+  --encore-font-family-body: "Win98Mono", "Monocraft", monospace !important;
+  --encore-font-family-title: "Win98Mono", "Monocraft", monospace !important;
+  --encore-body-font-stack: "Win98Mono", "Monocraft", monospace !important;
+  --encore-title-font-stack: "Win98Mono", "Monocraft", monospace !important;
+  --font-family: "Win98Mono", "Monocraft", monospace !important;
+  --fallback-fonts: "Win98Mono", "Monocraft", monospace !important;
+}
+
+/* Место под 26px Win98-заголовок окна (его DOM/кнопки добавляет расширение
+   win98-titlebar.js). */
+html,
+body {
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+body {
+  padding-top: 26px !important;
+  box-sizing: border-box !important;
+}
+
+#main,
+.Root {
+  height: 100% !important;
+  max-height: 100% !important;
+}
+
+.Root__top-container {
+  height: calc(100vh - 26px) !important;
+  max-height: calc(100vh - 26px) !important;
 }
 
 /* Тёмная основа окна: никакого белого фона/вспышек при старте. */
@@ -175,13 +248,13 @@ body,
   --border-subdued: #3a3a3a !important;
   --encore-border-radius: 0px !important;
   --encore-border-width: 1px !important;
-  --encore-font-family: "Monocraft", monospace !important;
-  --encore-font-family-body: "Monocraft", monospace !important;
-  --encore-font-family-title: "Monocraft", monospace !important;
-  --encore-body-font-stack: "Monocraft", monospace !important;
-  --encore-title-font-stack: "Monocraft", monospace !important;
-  --font-family: "Monocraft", monospace !important;
-  --fallback-fonts: "Monocraft", monospace !important;
+  --encore-font-family: "Win98Mono", "Monocraft", monospace !important;
+  --encore-font-family-body: "Win98Mono", "Monocraft", monospace !important;
+  --encore-font-family-title: "Win98Mono", "Monocraft", monospace !important;
+  --encore-body-font-stack: "Win98Mono", "Monocraft", monospace !important;
+  --encore-title-font-stack: "Win98Mono", "Monocraft", monospace !important;
+  --font-family: "Win98Mono", "Monocraft", monospace !important;
+  --fallback-fonts: "Win98Mono", "Monocraft", monospace !important;
 }
 
 /* Кнопки окна Spotify, если рисуются в DOM — квадратные, close красный. */
