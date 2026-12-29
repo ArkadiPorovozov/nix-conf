@@ -3,7 +3,8 @@
  *
  * GTK3 + gtk-layer-shell (layer TOP, centred on the monitor, never takes
  * keyboard focus). Reads the Niri IPC event stream and shows a compact card
- * with the focused workspace header and the windows of that workspace.
+ * with the focused workspace header and the windows of that workspace as a
+ * two-column grid of tiles with application icons and titles.
  *
  * Interaction is classic Alt+Tab: hold Alt, press Tab to cycle windows in
  * most-recently-used order (Shift+Tab goes backwards, Esc cancels), release
@@ -25,6 +26,7 @@
 
 #include <gtk/gtk.h>
 #include <gtk-layer-shell/gtk-layer-shell.h>
+#include <gio/gdesktopappinfo.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 
@@ -41,16 +43,22 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define HUD_MIN_W 160
-#define HUD_MAX_W 340
-#define HUD_MAX_TEXT_W 300
+#define HUD_MIN_W 320
+#define HUD_MAX_W 520
 #define HUD_BORDER 1
 #define HUD_PAD_X 8
 #define HUD_PAD_Y 6
 #define HUD_HEADER_H 22
 #define HUD_ROW_H 22
-#define HUD_ROW_GAP 2
 #define HUD_SEP_GAP 4
+#define TILE_COLS 2
+#define TILE_MIN_W 148
+#define TILE_MAX_W 232
+#define TILE_H 28
+#define TILE_GAP 4
+#define TILE_PAD_X 6
+#define ICON_SIZE 16
+#define ICON_GAP 6
 #define SHOW_MS 1800
 #define RECONNECT_MS 2000
 #define RESCAN_MS 2000
@@ -104,6 +112,7 @@ typedef struct {
 
     GPtrArray *workspaces;
     GPtrArray *windows;
+    GHashTable *icons;
 
     GPtrArray *input_devs;
     guint rescan_id;
@@ -455,6 +464,102 @@ static char *win_count_label(guint n)
     return g_strdup_printf("%u windows", n);
 }
 
+/* --- application icons ---------------------------------------------------- */
+
+static void icon_cache_free(gpointer data)
+{
+    if (data && data != GINT_TO_POINTER(1))
+        g_object_unref(data);
+}
+
+static GdkPixbuf *icon_try_name(GtkIconTheme *theme, const char *name)
+{
+    if (!name || name[0] == '\0')
+        return NULL;
+    return gtk_icon_theme_load_icon(theme, name, ICON_SIZE,
+        GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
+}
+
+static GdkPixbuf *icon_try_gicon(GtkIconTheme *theme, GIcon *icon)
+{
+    if (!icon)
+        return NULL;
+    GdkPixbuf *pix = NULL;
+    if (G_IS_THEMED_ICON(icon)) {
+        const gchar *const *names =
+            g_themed_icon_get_names(G_THEMED_ICON(icon));
+        for (guint i = 0; names && names[i] && !pix; i++)
+            pix = icon_try_name(theme, names[i]);
+    } else if (G_IS_FILE_ICON(icon)) {
+        GFile *file = g_file_icon_get_file(G_FILE_ICON(icon));
+        char *path = file ? g_file_get_path(file) : NULL;
+        if (path)
+            pix = gdk_pixbuf_new_from_file_at_size(path, ICON_SIZE,
+                ICON_SIZE, NULL);
+        g_free(path);
+    }
+    return pix;
+}
+
+static GdkPixbuf *window_icon(Switcher *s, const char *app_id)
+{
+    if (!s->icons || !app_id || app_id[0] == '\0')
+        return NULL;
+    gpointer cached = NULL;
+    if (g_hash_table_lookup_extended(s->icons, app_id, NULL, &cached)) {
+        if (cached == GINT_TO_POINTER(1))
+            return NULL;
+        return GDK_PIXBUF(cached);
+    }
+
+    GtkIconTheme *theme = gtk_icon_theme_get_default();
+    GdkPixbuf *pix = NULL;
+    char *lower = g_ascii_strdown(app_id, -1);
+    const char *desktop_ids[2] = { app_id, NULL };
+    if (g_strcmp0(lower, app_id) != 0)
+        desktop_ids[1] = lower;
+
+    /* app_id normally equals the .desktop file id. */
+    for (int i = 0; i < 2 && !pix; i++) {
+        if (!desktop_ids[i] || desktop_ids[i][0] == '\0')
+            continue;
+        char *desk = g_strconcat(desktop_ids[i], ".desktop", NULL);
+        GDesktopAppInfo *info = g_desktop_app_info_new(desk);
+        g_free(desk);
+        if (!info)
+            continue;
+        pix = icon_try_gicon(theme, g_app_info_get_icon(G_APP_INFO(info)));
+        g_object_unref(info);
+    }
+
+    if (!pix) {
+        const char *dot = strrchr(app_id, '.');
+        const char *short_name = (dot && dot[1]) ? dot + 1 : NULL;
+        char *short_lower = short_name ? g_ascii_strdown(short_name, -1)
+                                       : NULL;
+        const char *names[5];
+        int n = 0;
+        names[n++] = app_id;
+        if (desktop_ids[1])
+            names[n++] = desktop_ids[1];
+        if (short_name)
+            names[n++] = short_name;
+        if (short_lower)
+            names[n++] = short_lower;
+        names[n++] = "application-x-executable";
+        for (int i = 0; i < n && !pix; i++)
+            pix = icon_try_name(theme, names[i]);
+        g_free(short_lower);
+    }
+    g_free(lower);
+
+    if (pix)
+        g_hash_table_insert(s->icons, g_strdup(app_id), pix);
+    else
+        g_hash_table_insert(s->icons, g_strdup(app_id), GINT_TO_POINTER(1));
+    return pix;
+}
+
 /* ------------------------------------------------------------------------- */
 /* drawing                                                                   */
 /* ------------------------------------------------------------------------- */
@@ -504,14 +609,22 @@ static void compute_layout(Switcher *s, int *out_w, int *out_h)
     measure_text(s->canvas, header, FONT_WS, &hw, &hh);
     measure_text(s->canvas, count, FONT_WS, &cw, &ch);
     int inner_need = hw + 16 + cw;
-    for (guint i = 0; i < wins->len; i++) {
+
+    guint n = wins->len;
+    int cols = n > 1 ? TILE_COLS : 1;
+    int tile_w = TILE_MIN_W;
+    for (guint i = 0; i < n; i++) {
         WinInfo *win = g_ptr_array_index(wins, i);
         measure_text(s->canvas, window_display_title(win), FONT_WS, &tw, &th);
-        if (tw > HUD_MAX_TEXT_W)
-            tw = HUD_MAX_TEXT_W;
-        if (tw > inner_need)
-            inner_need = tw;
+        int need = tw + 2 * TILE_PAD_X + ICON_SIZE + ICON_GAP;
+        if (need > tile_w)
+            tile_w = need;
     }
+    if (tile_w > TILE_MAX_W)
+        tile_w = TILE_MAX_W;
+    int tiles_w = cols * tile_w + (cols - 1) * TILE_GAP;
+    if (tiles_w > inner_need)
+        inner_need = tiles_w;
     g_free(header);
     g_free(count);
 
@@ -521,10 +634,13 @@ static void compute_layout(Switcher *s, int *out_w, int *out_h)
     if (w > HUD_MAX_W)
         w = HUD_MAX_W;
 
-    guint n = wins->len;
-    int rows_h = n > 0
-        ? (int) n * HUD_ROW_H + ((int) n - 1) * HUD_ROW_GAP
-        : HUD_ROW_H;
+    int rows_h;
+    if (n == 0) {
+        rows_h = HUD_ROW_H;
+    } else {
+        int rows = ((int) n + cols - 1) / cols;
+        rows_h = rows * TILE_H + (rows - 1) * TILE_GAP;
+    }
     int h = 2 * HUD_BORDER + 2 * HUD_PAD_Y + HUD_HEADER_H
         + 2 * HUD_SEP_GAP + 1 + rows_h;
     g_ptr_array_unref(wins);
@@ -586,7 +702,8 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     y += 1 + HUD_SEP_GAP;
 
     int tw = 0, th = 0;
-    if (wins->len == 0) {
+    guint n = wins->len;
+    if (n == 0) {
         set_rgb(cr, COL_BG3);
         cairo_rectangle(cr, inner_x, y, inner_w, HUD_ROW_H);
         cairo_fill(cr);
@@ -601,35 +718,75 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
             y + (HUD_ROW_H - th) / 2, COL_DIM, 0);
     }
 
-    for (guint i = 0; i < wins->len; i++) {
+    int cols = n > 1 ? TILE_COLS : 1;
+    int tile_w = cols > 1
+        ? (inner_w - (cols - 1) * TILE_GAP) / cols
+        : inner_w;
+    if (tile_w < 1)
+        tile_w = 1;
+    int text_w = MAX(0, tile_w - 2 * TILE_PAD_X - ICON_SIZE - ICON_GAP);
+
+    for (guint i = 0; i < n; i++) {
         WinInfo *win = g_ptr_array_index(wins, i);
         gboolean active = s->switching ? (win->id == selected_id)
                                        : win->is_focused;
         gboolean urgent = win->is_urgent;
+        int col = (int) (i % (guint) cols);
+        int row = (int) (i / (guint) cols);
+        int x = inner_x + col * (tile_w + TILE_GAP);
+        int ty = y + row * (TILE_H + TILE_GAP);
 
-        /* Focused window row is inverted (white); no blue. */
+        /* Focused tile is inverted (white); no blue. */
         set_rgb(cr, active ? COL_FG : COL_BG3);
-        cairo_rectangle(cr, inner_x, y, inner_w, HUD_ROW_H);
+        cairo_rectangle(cr, x, ty, tile_w, TILE_H);
         cairo_fill(cr);
         if (!active) {
             set_rgb(cr, COL_BLIGHT);
             cairo_set_line_width(cr, 1.0);
-            cairo_rectangle(cr, inner_x + 0.5, y + 0.5,
-                inner_w - 1.0, HUD_ROW_H - 1.0);
+            cairo_rectangle(cr, x + 0.5, ty + 0.5,
+                tile_w - 1.0, TILE_H - 1.0);
             cairo_stroke(cr);
         }
         if (urgent) {
             set_rgb(cr, COL_RED);
-            cairo_rectangle(cr, inner_x, y, 3, HUD_ROW_H);
+            cairo_rectangle(cr, x, ty, 3, TILE_H);
             cairo_fill(cr);
+        }
+
+        GdkPixbuf *icon = window_icon(s, win->app_id);
+        if (icon) {
+            int iw = gdk_pixbuf_get_width(icon);
+            int ih = gdk_pixbuf_get_height(icon);
+            if (iw > ICON_SIZE || ih > ICON_SIZE) {
+                double scale = MIN((double) ICON_SIZE / iw,
+                    (double) ICON_SIZE / ih);
+                iw = MAX(1, (int) (iw * scale));
+                ih = MAX(1, (int) (ih * scale));
+                GdkPixbuf *small = gdk_pixbuf_scale_simple(icon, iw, ih,
+                    GDK_INTERP_BILINEAR);
+                if (small) {
+                    gdk_cairo_set_source_pixbuf(cr, small,
+                        x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
+                        ty + (TILE_H - ih) / 2);
+                    cairo_paint(cr);
+                    g_object_unref(small);
+                    ih = 0;
+                }
+            }
+            if (ih > 0) {
+                gdk_cairo_set_source_pixbuf(cr, icon,
+                    x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
+                    ty + (TILE_H - ih) / 2);
+                cairo_paint(cr);
+            }
         }
 
         const char *title = window_display_title(win);
         measure_text(widget, title, FONT_WS, &tw, &th);
         guint32 color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
-        draw_text(widget, cr, title, FONT_WS, inner_x + 8,
-            y + (HUD_ROW_H - th) / 2, color, MAX(0, inner_w - 16));
-        y += HUD_ROW_H + HUD_ROW_GAP;
+        draw_text(widget, cr, title, FONT_WS,
+            x + TILE_PAD_X + ICON_SIZE + ICON_GAP,
+            ty + (TILE_H - th) / 2, color, text_w);
     }
     g_ptr_array_unref(wins);
 
@@ -1756,6 +1913,8 @@ static Switcher *switcher_new(void)
     s->fd = -1;
     s->workspaces = g_ptr_array_new_with_free_func(ws_free);
     s->windows = g_ptr_array_new_with_free_func(win_free);
+    s->icons = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
+        icon_cache_free);
     s->input_devs = g_ptr_array_new_with_free_func(input_dev_free);
     s->mru = g_array_new(FALSE, FALSE, sizeof(guint64));
     s->switch_ids = g_array_new(FALSE, FALSE, sizeof(guint64));
@@ -1826,7 +1985,7 @@ static Switcher *switcher_new(void)
     s->window = window;
     s->canvas = canvas;
     gtk_widget_show(canvas);
-    /* Stay hidden until Mod is held (or a workspace switch in fallback). */
+    /* Stay hidden until Alt+Tab (or a workspace switch in fallback). */
     gtk_widget_hide(window);
     return s;
 }
@@ -1852,6 +2011,7 @@ int main(int argc, char **argv)
     g_array_unref(s->switch_ids);
     g_ptr_array_unref(s->workspaces);
     g_ptr_array_unref(s->windows);
+    g_hash_table_unref(s->icons);
     g_byte_array_unref(s->inbuf);
     g_free(s);
     return 0;
