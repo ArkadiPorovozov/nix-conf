@@ -2887,10 +2887,8 @@ static const unsigned char png_1x1[] = {
 
 static const gchar md_content[] = "# New document\n";
 static const gchar json_content[] = "{}\n";
-static const gchar html_content[] =
-    "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n"
-    "<title>New page</title>\n</head>\n<body>\n</body>\n</html>\n";
-static const gchar css_content[] = "/* New stylesheet */\n";
+static const gchar js_content[] = "// New script\n";
+static const gchar lua_content[] = "-- New script\n";
 static const gchar sh_content[] = "#!/usr/bin/env bash\n\n";
 
 static const CreateFileSpec create_specs[] = {
@@ -2898,8 +2896,8 @@ static const CreateFileSpec create_specs[] = {
     { "PNG Image (.png)", "New Image", ".png", png_1x1, sizeof(png_1x1) },
     { "Markdown (.md)", "New Document", ".md", (const unsigned char *) md_content, sizeof(md_content) - 1 },
     { "JSON (.json)", "New File", ".json", (const unsigned char *) json_content, sizeof(json_content) - 1 },
-    { "HTML (.html)", "New Page", ".html", (const unsigned char *) html_content, sizeof(html_content) - 1 },
-    { "CSS (.css)", "New Stylesheet", ".css", (const unsigned char *) css_content, sizeof(css_content) - 1 },
+    { "JavaScript (.js)", "New Script", ".js", (const unsigned char *) js_content, sizeof(js_content) - 1 },
+    { "Lua (.lua)", "New Script", ".lua", (const unsigned char *) lua_content, sizeof(lua_content) - 1 },
     { "Shell Script (.sh)", "New Script", ".sh", (const unsigned char *) sh_content, sizeof(sh_content) - 1 },
 };
 

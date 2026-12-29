@@ -101,18 +101,8 @@ let
     : > "$out/New Text.txt"
     printf '%s\n' '{}' > "$out/New File.json"
     printf '%s\n' '# New document' "" > "$out/New Document.md"
-    cat > "$out/New Page.html" <<'HTML'
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta charset="utf-8">
-    <title>New page</title>
-    </head>
-    <body>
-    </body>
-    </html>
-    HTML
-    printf '%s\n' '/* New stylesheet */' > "$out/New Stylesheet.css"
+    printf '%s\n' '// New script' > "$out/New Script.js"
+    printf '%s\n' '-- New script' > "$out/New Script.lua"
     printf '%s\n' '#!/usr/bin/env bash' "" > "$out/New Script.sh"
     chmod +x "$out/New Script.sh"
     printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==' | base64 -d > "$out/New Image.png"
@@ -609,9 +599,19 @@ in
   home.file."Templates/New Image.png".source = "${pcmanfmTemplates}/New Image.png";
   home.file."Templates/New Document.md".source = "${pcmanfmTemplates}/New Document.md";
   home.file."Templates/New File.json".source = "${pcmanfmTemplates}/New File.json";
-  home.file."Templates/New Page.html".source = "${pcmanfmTemplates}/New Page.html";
-  home.file."Templates/New Stylesheet.css".source = "${pcmanfmTemplates}/New Stylesheet.css";
+  home.file."Templates/New Script.js".source = "${pcmanfmTemplates}/New Script.js";
+  home.file."Templates/New Script.lua".source = "${pcmanfmTemplates}/New Script.lua";
   home.file."Templates/New Script.sh".source = "${pcmanfmTemplates}/New Script.sh";
+
+  # Убрать старые шаблоны HTML/CSS, оставшиеся от прошлых поколений.
+  home.activation.removeOldPcmanfmTemplates =
+    lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      for f in "New Page.html" "New Stylesheet.css"; do
+        if [ -L "$HOME/Templates/$f" ]; then
+          rm -f "$HOME/Templates/$f"
+        fi
+      done
+    '';
 
   # Noctalia: тёмная тема, квадратные углы, панель снизу как в Win98.
   # Пользовательские настройки из GUI пишутся в ~/.local/state/noctalia
