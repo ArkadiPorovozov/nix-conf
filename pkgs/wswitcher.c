@@ -1,17 +1,19 @@
 /*
- * wswitcher - Win98-style Alt+Tab HUD for Niri windows.
+ * wswitcher - Win98-style Alt+Tab / Mod+Tab HUD for Niri.
  *
  * GTK3 + gtk-layer-shell (layer TOP, centred on the monitor, never takes
  * keyboard focus). Reads the Niri IPC event stream and shows a compact card
- * with the focused workspace header and the windows of that workspace as a
- * two-column grid of tiles with application icons and titles.
+ * with the focused workspace header and a vertical list of tiles.
  *
- * Interaction is classic Alt+Tab: hold Alt, press Tab to cycle windows in
- * most-recently-used order (Shift+Tab goes backwards, Esc cancels), release
- * Alt to focus the selected window and hide the HUD immediately. Modifier
- * and key state is read from /dev/input/event*; Niri binds Alt+Tab and
- * Alt+Shift+Tab to a no-op so the keys never reach applications. Window
- * focus is committed through the Niri IPC socket. If evdev is not readable,
+ * Alt+Tab cycles windows of the current workspace in most-recently-used
+ * order (Shift+Tab goes backwards, Esc cancels), release Alt to focus the
+ * selected window. Mod+Tab cycles workspaces of the current output in index
+ * order (Shift+Tab goes backwards, Esc cancels), release Mod to focus the
+ * selected workspace. Both lists are vertical (one tile per row) with
+ * application icons and titles for windows. Modifier and key state is read
+ * from /dev/input/event*; Niri binds Alt+Tab/Alt+Shift+Tab and
+ * Mod+Tab/Mod+Shift+Tab to a no-op so the keys never reach applications.
+ * Focus is committed through the Niri IPC socket. If evdev is not readable,
  * falls back to showing the HUD for ~1.8 s after a workspace switch.
  *
  * The earlier hold-Mod HUD variant is preserved in branch
@@ -50,9 +52,6 @@
 #define HUD_HEADER_H 22
 #define HUD_ROW_H 22
 #define HUD_SEP_GAP 4
-#define TILE_COLS 2
-#define TILE_MIN_W 148
-#define TILE_MAX_W 232
 #define TILE_H 28
 #define TILE_GAP 4
 #define TILE_PAD_X 6
@@ -103,6 +102,12 @@ typedef struct {
     gint64 pos_row;
 } WinInfo;
 
+typedef enum {
+    SWITCH_NONE = 0,
+    SWITCH_WINDOWS,
+    SWITCH_WORKSPACES,
+} SwitchMode;
+
 typedef struct {
     GtkWidget *window;
     GtkWidget *canvas;
@@ -121,6 +126,7 @@ typedef struct {
     GArray *mru;
     GArray *switch_ids;
     gboolean switching;
+    SwitchMode switch_mode;
     int switch_index;
     guint repeat_id;
 
@@ -143,6 +149,8 @@ typedef struct {
     guint watch_id;
     gboolean alt_l;
     gboolean alt_r;
+    gboolean meta_l;
+    gboolean meta_r;
     gboolean shift_l;
     gboolean shift_r;
     gboolean tab;
@@ -307,8 +315,15 @@ static WsInfo *hud_workspace(Switcher *s)
     return id ? find_workspace(s, id) : NULL;
 }
 
+static gboolean hud_workspace_mode(Switcher *s)
+{
+    return s->switching && s->switch_mode == SWITCH_WORKSPACES;
+}
+
 static gboolean has_hud_content(Switcher *s)
 {
+    if (hud_workspace_mode(s))
+        return s->workspaces && s->workspaces->len > 0;
     return hud_workspace(s) != NULL;
 }
 
@@ -367,6 +382,45 @@ static GPtrArray *visible_workspaces(Switcher *s)
     }
     g_ptr_array_sort(out, ws_cmp);
     return out;
+}
+
+static guint workspace_window_count(Switcher *s, guint64 workspace_id)
+{
+    guint n = 0;
+    if (!s->windows || workspace_id == 0)
+        return 0;
+    for (guint i = 0; i < s->windows->len; i++) {
+        WinInfo *win = g_ptr_array_index(s->windows, i);
+        if (win->has_workspace && win->workspace_id == workspace_id)
+            n++;
+    }
+    return n;
+}
+
+static char *workspace_count_label(guint n)
+{
+    if (n == 1)
+        return g_strdup("1 workspace");
+    return g_strdup_printf("%u workspaces", n);
+}
+
+/* Workspaces shown by the Mod+Tab list (switch order), or visible ones when
+ * no workspace switcher is active. Returned array holds pointers owned by
+ * Switcher: unref only. */
+static GPtrArray *hud_display_workspaces(Switcher *s)
+{
+    if (hud_workspace_mode(s) && s->switch_ids
+        && s->switch_ids->len > 0) {
+        GPtrArray *out = g_ptr_array_new();
+        for (guint i = 0; i < s->switch_ids->len; i++) {
+            guint64 id = g_array_index(s->switch_ids, guint64, i);
+            WsInfo *ws = find_workspace(s, id);
+            if (ws)
+                g_ptr_array_add(out, ws);
+        }
+        return out;
+    }
+    return visible_workspaces(s);
 }
 
 static guint workspace_position(Switcher *s, WsInfo *ws)
@@ -433,7 +487,8 @@ static GPtrArray *hud_windows(Switcher *s, guint64 workspace_id)
 
 static GPtrArray *hud_display_windows(Switcher *s)
 {
-    if (s->switching && s->switch_ids->len > 0) {
+    if (s->switching && s->switch_mode == SWITCH_WINDOWS
+        && s->switch_ids->len > 0) {
         GPtrArray *out = g_ptr_array_new();
         for (guint i = 0; i < s->switch_ids->len; i++) {
             guint64 id = g_array_index(s->switch_ids, guint64, i);
@@ -606,37 +661,63 @@ static void draw_text(GtkWidget *widget, cairo_t *cr, const char *text,
 
 static void compute_layout(Switcher *s, int *out_w, int *out_h)
 {
-    WsInfo *ws = hud_workspace(s);
-    GPtrArray *wins = hud_display_windows(s);
+    gboolean ws_mode = hud_workspace_mode(s);
+    char *header = NULL;
+    char *count = NULL;
+    guint n = 0;
+    int row_need = 0;
 
-    char *label = ws ? workspace_label(ws, workspace_position(s, ws))
-                     : g_strdup("?");
-    char *header = g_strdup_printf("Workspace %s", label);
-    char *count = win_count_label(wins->len);
-    g_free(label);
+    if (ws_mode) {
+        GPtrArray *wss = hud_display_workspaces(s);
+        n = wss->len;
+        header = g_strdup("Workspaces");
+        count = workspace_count_label(n);
+        for (guint i = 0; i < n; i++) {
+            WsInfo *ws = g_ptr_array_index(wss, i);
+            char *label = workspace_label(ws, workspace_position(s, ws));
+            char *row = g_strdup_printf("Workspace %s", label);
+            g_free(label);
+            int lw = 0, lh = 0, wcw = 0, wch = 0;
+            measure_text(s->canvas, row, FONT_WS, &lw, &lh);
+            char *wc = win_count_label(workspace_window_count(s, ws->id));
+            measure_text(s->canvas, wc, FONT_WS, &wcw, &wch);
+            g_free(row);
+            g_free(wc);
+            int need = lw + 16 + wcw + 2 * TILE_PAD_X;
+            if (need > row_need)
+                row_need = need;
+        }
+        g_ptr_array_unref(wss);
+    } else {
+        WsInfo *ws = hud_workspace(s);
+        GPtrArray *wins = hud_display_windows(s);
+        n = wins->len;
+        char *label = ws ? workspace_label(ws, workspace_position(s, ws))
+                         : g_strdup("?");
+        header = g_strdup_printf("Workspace %s", label);
+        g_free(label);
+        count = win_count_label(n);
+        for (guint i = 0; i < n; i++) {
+            WinInfo *win = g_ptr_array_index(wins, i);
+            int tw = 0, th = 0;
+            measure_text(s->canvas, window_display_title(win), FONT_WS,
+                &tw, &th);
+            int need = tw + 2 * TILE_PAD_X + ICON_SIZE + ICON_GAP;
+            if (need > row_need)
+                row_need = need;
+        }
+        g_ptr_array_unref(wins);
+    }
 
-    int hw = 0, hh = 0, cw = 0, ch = 0, tw = 0, th = 0;
+    int hw = 0, hh = 0, cw = 0, ch = 0;
     measure_text(s->canvas, header, FONT_WS, &hw, &hh);
     measure_text(s->canvas, count, FONT_WS, &cw, &ch);
-    int inner_need = hw + 16 + cw;
-
-    guint n = wins->len;
-    int cols = n > 1 ? TILE_COLS : 1;
-    int tile_w = TILE_MIN_W;
-    for (guint i = 0; i < n; i++) {
-        WinInfo *win = g_ptr_array_index(wins, i);
-        measure_text(s->canvas, window_display_title(win), FONT_WS, &tw, &th);
-        int need = tw + 2 * TILE_PAD_X + ICON_SIZE + ICON_GAP;
-        if (need > tile_w)
-            tile_w = need;
-    }
-    if (tile_w > TILE_MAX_W)
-        tile_w = TILE_MAX_W;
-    int tiles_w = cols * tile_w + (cols - 1) * TILE_GAP;
-    if (tiles_w > inner_need)
-        inner_need = tiles_w;
     g_free(header);
     g_free(count);
+
+    int inner_need = hw + 16 + cw;
+    if (row_need > inner_need)
+        inner_need = row_need;
 
     int w = inner_need + 2 * (HUD_BORDER + HUD_PAD_X);
     if (w < HUD_MIN_W)
@@ -648,12 +729,10 @@ static void compute_layout(Switcher *s, int *out_w, int *out_h)
     if (n == 0) {
         rows_h = HUD_ROW_H;
     } else {
-        int rows = ((int) n + cols - 1) / cols;
-        rows_h = rows * TILE_H + (rows - 1) * TILE_GAP;
+        rows_h = (int) n * TILE_H + ((int) n - 1) * TILE_GAP;
     }
     int h = 2 * HUD_BORDER + 2 * HUD_PAD_Y + HUD_HEADER_H
         + 2 * HUD_SEP_GAP + 1 + rows_h;
-    g_ptr_array_unref(wins);
 
     *out_w = w;
     *out_h = h;
@@ -677,19 +756,34 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
-    WsInfo *ws = hud_workspace(s);
-    GPtrArray *wins = hud_display_windows(s);
+    gboolean ws_mode = hud_workspace_mode(s);
+    GPtrArray *wins = NULL;
+    GPtrArray *wss = NULL;
+    char *header = NULL;
+    char *count = NULL;
+    guint n = 0;
+    if (ws_mode) {
+        wss = hud_display_workspaces(s);
+        n = wss->len;
+        header = g_strdup("Workspaces");
+        count = workspace_count_label(n);
+    } else {
+        wins = hud_display_windows(s);
+        n = wins->len;
+        WsInfo *ws = hud_workspace(s);
+        char *label = ws ? workspace_label(ws, workspace_position(s, ws))
+                         : g_strdup("?");
+        header = g_strdup_printf("Workspace %s", label);
+        g_free(label);
+        count = win_count_label(n);
+    }
+
     guint64 selected_id = switcher_selected_id(s);
     int inner_x = HUD_BORDER + HUD_PAD_X;
     int inner_w = w - 2 * inner_x;
     int y = HUD_BORDER + HUD_PAD_Y;
 
-    /* Header: grey non-bold workspace label + window count. */
-    char *label = ws ? workspace_label(ws, workspace_position(s, ws))
-                     : g_strdup("?");
-    char *header = g_strdup_printf("Workspace %s", label);
-    g_free(label);
-    char *count = win_count_label(wins->len);
+    /* Header: grey non-bold label + count. */
     int cw = 0, ch = 0, hw = 0, hh = 0;
     measure_text(widget, count, FONT_WS, &cw, &ch);
     measure_text(widget, header, FONT_WS, &hw, &hh);
@@ -712,7 +806,6 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     y += 1 + HUD_SEP_GAP;
 
     int tw = 0, th = 0;
-    guint n = wins->len;
     if (n == 0) {
         set_rgb(cr, COL_BG3);
         cairo_rectangle(cr, inner_x, y, inner_w, HUD_ROW_H);
@@ -722,79 +815,115 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
         cairo_rectangle(cr, inner_x + 0.5, y + 0.5,
             inner_w - 1.0, HUD_ROW_H - 1.0);
         cairo_stroke(cr);
-        const char *empty = "No windows";
+        const char *empty = ws_mode ? "No workspaces" : "No windows";
         measure_text(widget, empty, FONT_WS, &tw, &th);
         draw_text(widget, cr, empty, FONT_WS, inner_x + (inner_w - tw) / 2,
             y + (HUD_ROW_H - th) / 2, COL_DIM, 0);
     }
 
-    int cols = n > 1 ? TILE_COLS : 1;
-    int tile_w = cols > 1
-        ? (inner_w - (cols - 1) * TILE_GAP) / cols
-        : inner_w;
+    int tile_w = inner_w;
     if (tile_w < 1)
         tile_w = 1;
     int text_w = MAX(0, tile_w - 2 * TILE_PAD_X - ICON_SIZE - ICON_GAP);
-
     for (guint i = 0; i < n; i++) {
-        WinInfo *win = g_ptr_array_index(wins, i);
-        gboolean active = s->switching ? (win->id == selected_id)
-                                       : win->is_focused;
-        gboolean urgent = win->is_urgent;
-        int col = (int) (i % (guint) cols);
-        int row = (int) (i / (guint) cols);
-        int x = inner_x + col * (tile_w + TILE_GAP);
-        int ty = y + row * (TILE_H + TILE_GAP);
-
-        /* Focused tile is inverted (white); no blue. */
-        set_rgb(cr, active ? COL_FG : COL_BG3);
-        cairo_rectangle(cr, x, ty, tile_w, TILE_H);
-        cairo_fill(cr);
-        if (!active) {
-            set_rgb(cr, COL_BLIGHT);
-            cairo_set_line_width(cr, 1.0);
-            cairo_rectangle(cr, x + 0.5, ty + 0.5,
-                tile_w - 1.0, TILE_H - 1.0);
-            cairo_stroke(cr);
-        }
-        if (urgent) {
-            set_rgb(cr, COL_RED);
-            cairo_rectangle(cr, x, ty, 3, TILE_H);
+        int ty = y + (int) i * (TILE_H + TILE_GAP);
+        if (ws_mode) {
+            WsInfo *ws = g_ptr_array_index(wss, i);
+            gboolean active = ws->id == selected_id;
+            gboolean urgent = ws->is_urgent;
+            /* Focused tile is inverted (white); no blue. */
+            set_rgb(cr, active ? COL_FG : COL_BG3);
+            cairo_rectangle(cr, inner_x, ty, tile_w, TILE_H);
             cairo_fill(cr);
-        }
-
-        GdkPixbuf *icon = window_icon(s, win->app_id);
-        if (icon) {
-            int iw = gdk_pixbuf_get_width(icon);
-            int ih = gdk_pixbuf_get_height(icon);
-            GdkPixbuf *scaled = NULL;
-            if (iw > ICON_SIZE || ih > ICON_SIZE) {
-                double scale = MIN((double) ICON_SIZE / iw,
-                    (double) ICON_SIZE / ih);
-                iw = MAX(1, (int) (iw * scale));
-                ih = MAX(1, (int) (ih * scale));
-                scaled = gdk_pixbuf_scale_simple(icon, iw, ih,
-                    GDK_INTERP_BILINEAR);
+            if (!active) {
+                set_rgb(cr, COL_BLIGHT);
+                cairo_set_line_width(cr, 1.0);
+                cairo_rectangle(cr, inner_x + 0.5, ty + 0.5,
+                    tile_w - 1.0, TILE_H - 1.0);
+                cairo_stroke(cr);
             }
-            GdkPixbuf *draw = scaled ? scaled : icon;
-            iw = gdk_pixbuf_get_width(draw);
-            ih = gdk_pixbuf_get_height(draw);
-            gdk_cairo_set_source_pixbuf(cr, draw,
-                x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
-                ty + (TILE_H - ih) / 2);
-            cairo_paint(cr);
-            if (scaled)
-                g_object_unref(scaled);
-        }
+            if (urgent) {
+                set_rgb(cr, COL_RED);
+                cairo_rectangle(cr, inner_x, ty, 3, TILE_H);
+                cairo_fill(cr);
+            }
 
-        const char *title = window_display_title(win);
-        measure_text(widget, title, FONT_WS, &tw, &th);
-        guint32 color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
-        draw_text(widget, cr, title, FONT_WS,
-            x + TILE_PAD_X + ICON_SIZE + ICON_GAP,
-            ty + (TILE_H - th) / 2, color, text_w);
+            char *label = workspace_label(ws, workspace_position(s, ws));
+            char *row = g_strdup_printf("Workspace %s", label);
+            g_free(label);
+            char *wc = win_count_label(workspace_window_count(s, ws->id));
+            int lw = 0, lh = 0, wcw = 0, wch = 0;
+            measure_text(widget, row, FONT_WS, &lw, &lh);
+            measure_text(widget, wc, FONT_WS, &wcw, &wch);
+            guint32 color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
+            draw_text(widget, cr, row, FONT_WS,
+                inner_x + TILE_PAD_X, ty + (TILE_H - lh) / 2, color,
+                MAX(0, tile_w - 2 * TILE_PAD_X - wcw - 12));
+            draw_text(widget, cr, wc, FONT_WS,
+                inner_x + tile_w - TILE_PAD_X - wcw,
+                ty + (TILE_H - wch) / 2,
+                active ? COL_BLACK : COL_DIM, 0);
+            g_free(row);
+            g_free(wc);
+        } else {
+            WinInfo *win = g_ptr_array_index(wins, i);
+            gboolean active = s->switching
+                && s->switch_mode == SWITCH_WINDOWS
+                ? (win->id == selected_id) : win->is_focused;
+            gboolean urgent = win->is_urgent;
+            /* Focused tile is inverted (white); no blue. */
+            set_rgb(cr, active ? COL_FG : COL_BG3);
+            cairo_rectangle(cr, inner_x, ty, tile_w, TILE_H);
+            cairo_fill(cr);
+            if (!active) {
+                set_rgb(cr, COL_BLIGHT);
+                cairo_set_line_width(cr, 1.0);
+                cairo_rectangle(cr, inner_x + 0.5, ty + 0.5,
+                    tile_w - 1.0, TILE_H - 1.0);
+                cairo_stroke(cr);
+            }
+            if (urgent) {
+                set_rgb(cr, COL_RED);
+                cairo_rectangle(cr, inner_x, ty, 3, TILE_H);
+                cairo_fill(cr);
+            }
+
+            GdkPixbuf *icon = window_icon(s, win->app_id);
+            if (icon) {
+                int iw = gdk_pixbuf_get_width(icon);
+                int ih = gdk_pixbuf_get_height(icon);
+                GdkPixbuf *scaled = NULL;
+                if (iw > ICON_SIZE || ih > ICON_SIZE) {
+                    double scale = MIN((double) ICON_SIZE / iw,
+                        (double) ICON_SIZE / ih);
+                    iw = MAX(1, (int) (iw * scale));
+                    ih = MAX(1, (int) (ih * scale));
+                    scaled = gdk_pixbuf_scale_simple(icon, iw, ih,
+                        GDK_INTERP_BILINEAR);
+                }
+                GdkPixbuf *draw = scaled ? scaled : icon;
+                iw = gdk_pixbuf_get_width(draw);
+                ih = gdk_pixbuf_get_height(draw);
+                gdk_cairo_set_source_pixbuf(cr, draw,
+                    inner_x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
+                    ty + (TILE_H - ih) / 2);
+                cairo_paint(cr);
+                if (scaled)
+                    g_object_unref(scaled);
+            }
+
+            const char *title = window_display_title(win);
+            measure_text(widget, title, FONT_WS, &tw, &th);
+            guint32 color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
+            draw_text(widget, cr, title, FONT_WS,
+                inner_x + TILE_PAD_X + ICON_SIZE + ICON_GAP,
+                ty + (TILE_H - th) / 2, color, text_w);
+        }
     }
-    g_ptr_array_unref(wins);
+    if (wins)
+        g_ptr_array_unref(wins);
+    if (wss)
+        g_ptr_array_unref(wss);
 
     /* Thin Win98Dark outer border (no solid white frame). */
     set_rgb(cr, COL_BLIGHT);
@@ -890,7 +1019,7 @@ static void show_popup(Switcher *s, gboolean timed)
         s->hide_id = g_timeout_add(SHOW_MS, hide_popup_cb, s);
 }
 
-/* --- Alt+Tab switcher state ----------------------------------------------- */
+/* --- Alt+Tab / Mod+Tab switcher state ------------------------------------- */
 
 static gboolean input_any_alt(Switcher *s)
 {
@@ -899,6 +1028,18 @@ static gboolean input_any_alt(Switcher *s)
     for (guint i = 0; i < s->input_devs->len; i++) {
         InputDev *dev = g_ptr_array_index(s->input_devs, i);
         if (dev->alt_l || dev->alt_r)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean input_any_meta(Switcher *s)
+{
+    if (!s->input_devs)
+        return FALSE;
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (dev->meta_l || dev->meta_r)
             return TRUE;
     }
     return FALSE;
@@ -925,6 +1066,17 @@ static gboolean input_any_tab(Switcher *s)
         if (dev->tab)
             return TRUE;
     }
+    return FALSE;
+}
+
+static gboolean switch_modifier_held(Switcher *s)
+{
+    if (!s->switching)
+        return FALSE;
+    if (s->switch_mode == SWITCH_WORKSPACES)
+        return input_any_meta(s);
+    if (s->switch_mode == SWITCH_WINDOWS)
+        return input_any_alt(s);
     return FALSE;
 }
 
@@ -993,6 +1145,16 @@ static int switch_ids_index(Switcher *s, guint64 id)
 static void switch_build_list(Switcher *s)
 {
     g_array_set_size(s->switch_ids, 0);
+    if (s->switch_mode == SWITCH_WORKSPACES) {
+        GPtrArray *vis = visible_workspaces(s);
+        for (guint i = 0; i < vis->len; i++) {
+            WsInfo *ws = g_ptr_array_index(vis, i);
+            switch_ids_add(s, ws->id);
+        }
+        g_ptr_array_unref(vis);
+        return;
+    }
+
     WsInfo *ws = hud_workspace(s);
     guint64 ws_id = ws ? ws->id : 0;
 
@@ -1034,9 +1196,9 @@ static void switch_build_list(Switcher *s)
     }
 }
 
-static void niri_focus_window(guint64 id)
+static void niri_send_action(const char *req, size_t total)
 {
-    if (id == 0)
+    if (!req || total == 0)
         return;
     const char *path = g_getenv("NIRI_SOCKET");
     if (!path || path[0] == '\0')
@@ -1056,41 +1218,62 @@ static void niri_focus_window(guint64 id)
         close(fd);
         return;
     }
-    char req[160];
-    int len = g_snprintf(req, sizeof(req),
-        "{\"Action\":{\"FocusWindow\":{\"id\":%" G_GUINT64_FORMAT "}}}\n",
-        id);
-    if (len > 0 && (gsize) len < sizeof(req)) {
-        size_t off = 0;
-        size_t total = (size_t) len;
-        while (off < total) {
-            ssize_t n = send(fd, req + off, total - off, MSG_NOSIGNAL);
-            if (n > 0) {
-                off += (size_t) n;
-                continue;
-            }
-            if (n < 0 && errno == EINTR)
-                continue;
-            break;
+    size_t off = 0;
+    while (off < total) {
+        ssize_t n = send(fd, req + off, total - off, MSG_NOSIGNAL);
+        if (n > 0) {
+            off += (size_t) n;
+            continue;
         }
+        if (n < 0 && errno == EINTR)
+            continue;
+        break;
     }
     close(fd);
 }
 
+static void niri_focus_window(guint64 id)
+{
+    if (id == 0)
+        return;
+    char req[160];
+    int len = g_snprintf(req, sizeof(req),
+        "{\"Action\":{\"FocusWindow\":{\"id\":%" G_GUINT64_FORMAT "}}}\n",
+        id);
+    if (len > 0 && (gsize) len < sizeof(req))
+        niri_send_action(req, (size_t) len);
+}
+
+static void niri_focus_workspace(guint64 id)
+{
+    if (id == 0)
+        return;
+    char req[200];
+    int len = g_snprintf(req, sizeof(req),
+        "{\"Action\":{\"FocusWorkspace\":{\"reference\":{\"Id\":%"
+        G_GUINT64_FORMAT "}}}}\n", id);
+    if (len > 0 && (gsize) len < sizeof(req))
+        niri_send_action(req, (size_t) len);
+}
+
 static void tab_repeat_stop(Switcher *s);
 
-static void switcher_cycle(Switcher *s, gboolean backward)
+static void switcher_cycle(Switcher *s, gboolean backward, SwitchMode mode)
 {
     if (!s->switching) {
         s->switching = TRUE;
+        s->switch_mode = mode;
         switch_build_list(s);
         if (s->switch_ids->len == 0) {
             s->switching = FALSE;
+            s->switch_mode = SWITCH_NONE;
             hide_popup_now(s);
             return;
         }
         guint64 cur = 0;
-        if (s->windows) {
+        if (mode == SWITCH_WORKSPACES) {
+            cur = current_focused_id(s);
+        } else if (s->windows) {
             for (guint i = 0; i < s->windows->len; i++) {
                 WinInfo *win = g_ptr_array_index(s->windows, i);
                 if (win->is_focused) {
@@ -1101,6 +1284,8 @@ static void switcher_cycle(Switcher *s, gboolean backward)
         }
         int idx = switch_ids_index(s, cur);
         s->switch_index = idx >= 0 ? idx : 0;
+    } else if (s->switch_mode != mode) {
+        return;
     }
     int n = (int) s->switch_ids->len;
     if (n > 1) {
@@ -1114,19 +1299,28 @@ static void switcher_cycle(Switcher *s, gboolean backward)
 
 static void switcher_commit(Switcher *s)
 {
+    SwitchMode mode = s->switch_mode;
     gboolean was = s->switching;
     guint64 id = switcher_selected_id(s);
     s->switching = FALSE;
+    s->switch_mode = SWITCH_NONE;
     s->switch_index = 0;
     tab_repeat_stop(s);
     hide_popup_now(s);
-    if (was && id != 0 && find_window(s, id))
-        niri_focus_window(id);
+    if (was && id != 0) {
+        if (mode == SWITCH_WORKSPACES) {
+            if (find_workspace(s, id))
+                niri_focus_workspace(id);
+        } else if (mode == SWITCH_WINDOWS && find_window(s, id)) {
+            niri_focus_window(id);
+        }
+    }
 }
 
 static void switcher_cancel(Switcher *s)
 {
     s->switching = FALSE;
+    s->switch_mode = SWITCH_NONE;
     s->switch_index = 0;
     tab_repeat_stop(s);
     hide_popup_now(s);
@@ -1135,11 +1329,11 @@ static void switcher_cancel(Switcher *s)
 static gboolean tab_repeat_fast_cb(gpointer data)
 {
     Switcher *s = data;
-    if (!s->switching || !input_any_alt(s) || !input_any_tab(s)) {
+    if (!s->switching || !switch_modifier_held(s) || !input_any_tab(s)) {
         s->repeat_id = 0;
         return G_SOURCE_REMOVE;
     }
-    switcher_cycle(s, input_any_shift(s));
+    switcher_cycle(s, input_any_shift(s), s->switch_mode);
     return G_SOURCE_CONTINUE;
 }
 
@@ -1147,9 +1341,9 @@ static gboolean tab_repeat_delay_cb(gpointer data)
 {
     Switcher *s = data;
     s->repeat_id = 0;
-    if (!s->switching || !input_any_alt(s) || !input_any_tab(s))
+    if (!s->switching || !switch_modifier_held(s) || !input_any_tab(s))
         return G_SOURCE_REMOVE;
-    switcher_cycle(s, input_any_shift(s));
+    switcher_cycle(s, input_any_shift(s), s->switch_mode);
     s->repeat_id = g_timeout_add(ALT_TAB_REPEAT_MS,
         tab_repeat_fast_cb, s);
     return G_SOURCE_REMOVE;
@@ -1207,6 +1401,12 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
                     case KEY_RIGHTALT:
                         dev->alt_r = down;
                         break;
+                    case KEY_LEFTMETA:
+                        dev->meta_l = down;
+                        break;
+                    case KEY_RIGHTMETA:
+                        dev->meta_r = down;
+                        break;
                     case KEY_LEFTSHIFT:
                         dev->shift_l = down;
                         break;
@@ -1226,7 +1426,13 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
                     if (ev.code == KEY_TAB) {
                         if (down) {
                             if (input_any_alt(s)) {
-                                switcher_cycle(s, input_any_shift(s));
+                                switcher_cycle(s, input_any_shift(s),
+                                    SWITCH_WINDOWS);
+                                if (s->switching)
+                                    tab_repeat_start(s);
+                            } else if (input_any_meta(s)) {
+                                switcher_cycle(s, input_any_shift(s),
+                                    SWITCH_WORKSPACES);
                                 if (s->switching)
                                     tab_repeat_start(s);
                             }
@@ -1235,7 +1441,15 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
                         }
                     } else if (ev.code == KEY_LEFTALT
                                || ev.code == KEY_RIGHTALT) {
-                        if (!down && !input_any_alt(s) && s->switching)
+                        if (!down && s->switching
+                            && s->switch_mode == SWITCH_WINDOWS
+                            && !input_any_alt(s))
+                            switcher_commit(s);
+                    } else if (ev.code == KEY_LEFTMETA
+                               || ev.code == KEY_RIGHTMETA) {
+                        if (!down && s->switching
+                            && s->switch_mode == SWITCH_WORKSPACES
+                            && !input_any_meta(s))
                             switcher_commit(s);
                     }
                 }
@@ -1256,6 +1470,8 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
         dev->fd = -1;
         dev->alt_l = FALSE;
         dev->alt_r = FALSE;
+        dev->meta_l = FALSE;
+        dev->meta_r = FALSE;
         dev->shift_l = FALSE;
         dev->shift_r = FALSE;
         dev->tab = FALSE;
@@ -1263,8 +1479,14 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
         s->evdev_ready = s->input_devs->len > 0;
         if (!input_any_tab(s))
             tab_repeat_stop(s);
-        if (s->switching && !input_any_alt(s))
-            switcher_commit(s);
+        if (s->switching) {
+            if (s->switch_mode == SWITCH_WORKSPACES
+                && !input_any_meta(s))
+                switcher_commit(s);
+            else if (s->switch_mode == SWITCH_WINDOWS
+                && !input_any_alt(s))
+                switcher_commit(s);
+        }
         return FALSE;
     }
     return TRUE;
@@ -1291,7 +1513,9 @@ static gboolean input_dev_open(Switcher *s, const char *path)
     (((arr)[(bit) / (8 * sizeof(unsigned long))] \
       >> ((bit) % (8 * sizeof(unsigned long)))) & 1UL)
     gboolean has_keys = INPUT_BIT_ISSET(keys, KEY_LEFTALT)
-        || INPUT_BIT_ISSET(keys, KEY_RIGHTALT);
+        || INPUT_BIT_ISSET(keys, KEY_RIGHTALT)
+        || INPUT_BIT_ISSET(keys, KEY_LEFTMETA)
+        || INPUT_BIT_ISSET(keys, KEY_RIGHTMETA);
 #undef INPUT_BIT_ISSET
     if (!has_keys) {
         close(fd);

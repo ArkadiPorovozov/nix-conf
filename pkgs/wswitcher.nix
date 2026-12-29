@@ -43,7 +43,7 @@ stdenv.mkDerivation {
   '';
 
   meta = {
-    description = "Win98-style workspace switcher overlay for Niri (gtk-layer-shell)";
+    description = "Win98-style Alt+Tab / Mod+Tab switcher overlay for Niri (gtk-layer-shell)";
     license = lib.licenses.mit;
     mainProgram = "wswitcher";
     platforms = lib.platforms.linux;
