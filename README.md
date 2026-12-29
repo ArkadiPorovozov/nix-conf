@@ -20,7 +20,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/desktop.nix` | Niri, pipewire, greetd/greet98, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
-| `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, LuaTools, VSCord) |
+| `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
 | `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов) |
 | `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher — systemd user services, Mod+Shift+Delete — меню выключения) |
@@ -154,7 +154,7 @@ exit 1
 `# WIN98_INSTALLER_EOF` и только потом запускает.
 
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
-LuaTools для Steam, VSCord) ставятся тем же способом с `EXTRAS=1` перед
+PhotoCraft, LuaTools для Steam, VSCord) ставятся тем же способом с `EXTRAS=1` перед
 `bash -c '...'`:
 
 ```bash
@@ -611,6 +611,8 @@ nodejs/npm, lua 5.4, JDK, python3.
 * **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
 * **Discord** — обычный клиент из nixpkgs;
 * **PineconeMC** — форк PrismLauncher с Ely.by (пакет `pkgs.pineconemc`);
+* **PhotoCraft** — бесплатный открытый фоторедактор в духе Photoshop на Rust
+  из ArtCraft/Craft Apps (слои, маски, корректирующие слои, PSD/PSB);
 * **VSCord** — Discord Rich Presence для VSCodium (расширение ставится
   декларативно, нужен запущенный Discord);
 * **LuaTools** — установщик `luatools-moon-setup`, который ставит

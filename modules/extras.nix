@@ -31,6 +31,9 @@ in
   environment.systemPackages = pkgs.lib.filter keepPkg (with pkgs; [
     discord
     pineconemc
+    # PhotoCraft — бесплатный фоторедактор в духе Photoshop на чистом Rust
+    # (слои, маски, PSD/PSB, кисти, текст); из ArtCraft/Craft Apps.
+    photocraft
     luatoolsMoon
   ]);
 
