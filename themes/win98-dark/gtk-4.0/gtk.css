@@ -252,8 +252,9 @@ radio {
 
 check:checked,
 radio:checked {
-  background-color: @fg;
-  color: @bdark;
+  background-color: @bg;
+  border-color: @blight;
+  color: @fg;
 }
 
 switch {

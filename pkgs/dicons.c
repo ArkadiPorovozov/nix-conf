@@ -25,6 +25,9 @@
 #include <fcntl.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include "fundo.h"
 #include "desktop-config.h"
@@ -1854,6 +1857,18 @@ static GFile *first_selected_file(GtkWidget *widget)
     return NULL;
 }
 
+static gboolean canvas_has_selection(DCanvas *c)
+{
+    if (!c || !c->items)
+        return FALSE;
+    for (guint i = 0; i < c->items->len; i++) {
+        DItem *it = g_ptr_array_index(c->items, i);
+        if (it->selected)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 static void canvas_unselect_all(DCanvas *c)
 {
     for (guint i = 0; i < c->items->len; i++) {
@@ -1883,6 +1898,111 @@ static void select_file_in_view(GtkWidget *widget, GFile *file)
 
 /* --- launching files ------------------------------------------------------ */
 
+static void json_append_escaped(GString *out, const gchar *value)
+{
+    g_string_append_c(out, '"');
+    for (const unsigned char *p = (const unsigned char *) (value ? value : "");
+            *p; p++) {
+        switch (*p) {
+        case '"':
+            g_string_append(out, "\\\"");
+            break;
+        case '\\':
+            g_string_append(out, "\\\\");
+            break;
+        case '\n':
+            g_string_append(out, "\\n");
+            break;
+        case '\r':
+            g_string_append(out, "\\r");
+            break;
+        case '\t':
+            g_string_append(out, "\\t");
+            break;
+        default:
+            if (*p < 0x20)
+                g_string_append_printf(out, "\\u%04x", *p);
+            else
+                g_string_append_c(out, (gchar) *p);
+            break;
+        }
+    }
+    g_string_append_c(out, '"');
+}
+
+/* Запускает команду через Niri IPC Action::Spawn: Niri выдаёт ей activation
+ * token и открывает новое окно на текущем (сфокусированном) рабочем столе. */
+static gboolean niri_spawn_command(const gchar *const *argv)
+{
+    const gchar *sock_path = g_getenv("NIRI_SOCKET");
+    if (!sock_path || !*sock_path || !argv || !argv[0])
+        return FALSE;
+    GString *request = g_string_new("{\"Action\":{\"Spawn\":{\"command\":[");
+    for (guint i = 0; argv[i]; i++) {
+        if (i > 0)
+            g_string_append_c(request, ',');
+        json_append_escaped(request, argv[i]);
+    }
+    g_string_append(request, "]}}}\n");
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    if (strlen(sock_path) >= sizeof(addr.sun_path)) {
+        g_string_free(request, TRUE);
+        return FALSE;
+    }
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        g_string_free(request, TRUE);
+        return FALSE;
+    }
+    addr.sun_family = AF_UNIX;
+    memcpy(addr.sun_path, sock_path, strlen(sock_path) + 1);
+    gboolean ok = connect(fd, (struct sockaddr *) &addr, sizeof(addr)) == 0;
+    if (ok) {
+        const gchar *p = request->str;
+        gsize left = request->len;
+        while (left > 0) {
+            ssize_t n = send(fd, p, left, MSG_NOSIGNAL);
+            if (n < 0) {
+                if (errno == EINTR)
+                    continue;
+                ok = FALSE;
+                break;
+            }
+            p += n;
+            left -= (gsize) n;
+        }
+    }
+    if (ok) {
+        struct timeval tv = { 1, 0 };
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        char reply[512];
+        ssize_t n;
+        do {
+            n = recv(fd, reply, sizeof(reply), 0);
+        } while (n < 0 && errno == EINTR);
+        if (n < 0)
+            ok = FALSE;
+    }
+    close(fd);
+    g_string_free(request, TRUE);
+    return ok;
+}
+
+static void spawn_pcmanfm_path(const gchar *path)
+{
+    const gchar *target = (path && *path) ? path : desktop_dir();
+    const gchar *niri_cmd[] = { FILE_MANAGER_BIN, "-n", target, NULL };
+    if (niri_spawn_command(niri_cmd))
+        return;
+    gchar *argv[] = {
+        (gchar *) FILE_MANAGER_BIN, (gchar *) "-n", (gchar *) target, NULL
+    };
+    g_spawn_async(desktop_dir(), argv, NULL, G_SPAWN_SEARCH_PATH,
+        NULL, NULL, NULL, NULL);
+}
+
 static void launch_default_or_app_for_file(GFile *desktop_file)
 {
     GAppInfo *app = NULL;
@@ -1901,6 +2021,12 @@ static void launch_default_or_app_for_file(GFile *desktop_file)
             g_key_file_free(keyfile);
             return;
         }
+    }
+    if (path && g_file_test(path, G_FILE_TEST_IS_DIR)) {
+        spawn_pcmanfm_path(path);
+        g_free(path);
+        g_key_file_free(keyfile);
+        return;
     }
     gchar *uri = g_file_get_uri(desktop_file);
     g_app_info_launch_default_for_uri(uri, NULL, NULL);
@@ -2253,6 +2379,14 @@ static gboolean canvas_button_press_cb(GtkWidget *widget,
                 canvas_select_only(c, it);
                 gtk_widget_queue_draw(widget);
             }
+            show_desktop_menu(widget, TRUE, x, y);
+        } else if (canvas_has_selection(c)) {
+            /* ПКМ по пустому месту при выделенном файле: меню действий с
+             * выделенными файлами, а не меню рабочего стола. */
+            c->menu_x = x;
+            c->menu_y = y;
+            c->have_menu_pos = TRUE;
+            gtk_widget_queue_draw(widget);
             show_desktop_menu(widget, TRUE, x, y);
         } else {
             canvas_unselect_all(c);
@@ -3009,21 +3143,6 @@ static gboolean start_inline_rename(GtkWidget *canvas, GFile *file)
 
 /* --- clipboard and spawning ----------------------------------------------- */
 
-static void spawn_in_desktop(const gchar *bin, gboolean pass_dir, GtkWidget *parent)
-{
-    gchar *argv[3];
-    argv[0] = (gchar *) bin;
-    argv[1] = pass_dir ? (gchar *) desktop_dir() : NULL;
-    argv[2] = NULL;
-    GError *err = NULL;
-    if (!g_spawn_async(desktop_dir(), argv, NULL, G_SPAWN_SEARCH_PATH,
-            NULL, NULL, NULL, &err)) {
-        show_error(parent, "Failed to launch application", err ? err->message : NULL);
-        if (err)
-            g_error_free(err);
-    }
-}
-
 static GtkClipboard *desktop_clipboard(GtkWidget *widget)
 {
     return gtk_widget_get_clipboard(widget, GDK_SELECTION_CLIPBOARD);
@@ -3338,7 +3457,8 @@ static void terminal_here_cb(GtkWidget *item, gpointer data)
 static void open_fm_cb(GtkWidget *item, gpointer data)
 {
     (void) item;
-    spawn_in_desktop(FILE_MANAGER_BIN, TRUE, GTK_WIDGET(data));
+    (void) data;
+    spawn_pcmanfm_path(desktop_dir());
 }
 
 static void open_cb(GtkWidget *item, gpointer data)

@@ -5,7 +5,7 @@ index 9012b60..e339779 100644
 @@ -303,9 +303,32 @@ namespace codecs {
        return image;
      }
- 
+
 +    // Pixel-art Win98 icons (Chicago95) must stay crisp. Resampling them with
 +    // the default Mitchell filter turns 1px edges into mush, so scale them
 +    // point-by-point instead.
@@ -53,7 +53,7 @@ index 9012b60..e339779 100644
              loaded.rgba = std::move(resized);
              loaded.width = fitted.width;
 @@ -371,7 +397,9 @@ namespace codecs {
- 
+
      if (asciiStartsWithDataScheme(path)) {
        return decodeDataUri(path).and_then([&](DecodedDataUri dataUri) {
 -        return loadImageBytes(std::move(dataUri.bytes), dataUri.declaredSvg, targetSize, centerSquareCrop, {});
@@ -62,10 +62,10 @@ index 9012b60..e339779 100644
 +        );
        });
      }
- 
+
 @@ -386,9 +414,10 @@ namespace codecs {
      }
- 
+
      const auto stylesheet = iconColorSchemeStylesheetFor(path, fileData);
 +    const bool nearestScale = path.find("/icons/Chicago95/") != std::string::npos;
      return loadImageBytes(
@@ -74,7 +74,7 @@ index 9012b60..e339779 100644
 +        stylesheet != nullptr ? std::string_view(*stylesheet) : std::string_view(), nearestScale
      );
    }
- 
+
 diff --git a/lib/render/render_context.cpp b/lib/render/render_context.cpp
 index 5cbfbc4..fcd1aaa 100644
 --- a/lib/render/render_context.cpp
@@ -106,12 +106,12 @@ index a0918c0..80b0cff 100644
 @@ -379,10 +379,10 @@ void RangeSlider::applyVisualState() {
      thumbBorder = resolved(ColorRole::Hover);
    }
- 
+
 -  m_track->setStyle(solidStyle(trackColor, m_trackHeight * 0.5F));
 -  m_fill->setStyle(solidStyle(fillColor, m_trackHeight * 0.5F));
 +  m_track->setStyle(solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F)));
 +  m_fill->setStyle(solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F)));
- 
+
 -  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
 +  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
    thumbStyle.border = thumbBorder;
@@ -123,7 +123,7 @@ index d9c5bba..074591b 100644
 +++ b/lib/ui/controls/scrollbar.cpp
 @@ -236,7 +236,7 @@ void Scrollbar::applyExpansion(float expansion) {
  }
- 
+
  void Scrollbar::applyPalette() {
 -  const float radius = thickness() * 0.5F;
 +  const float radius = Style::scaledRadius(thickness() * 0.5F);
@@ -137,15 +137,15 @@ index 0cd42b0..622a071 100644
 @@ -315,13 +315,13 @@ void Slider::applyVisualState() {
      thumbBorder = resolved(ColorRole::Hover);
    }
- 
+
 -  auto trackStyle = solidStyle(trackColor, m_trackHeight * 0.5F);
 +  auto trackStyle = solidStyle(trackColor, Style::scaledRadius(m_trackHeight * 0.5F));
    m_track->setStyle(trackStyle);
- 
+
 -  auto fillStyle = solidStyle(fillColor, m_trackHeight * 0.5F);
 +  auto fillStyle = solidStyle(fillColor, Style::scaledRadius(m_trackHeight * 0.5F));
    m_fill->setStyle(fillStyle);
- 
+
 -  auto thumbStyle = solidStyle(thumbColor, m_thumbSizePx * 0.5F);
 +  auto thumbStyle = solidStyle(thumbColor, Style::scaledRadius(m_thumbSizePx * 0.5F));
    thumbStyle.border = thumbBorder;
@@ -205,7 +205,7 @@ index c3c3cbf..1699af0 100644
  #include "util/string_utils.h"
 @@ -2342,22 +2343,25 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
  }
- 
+
  void ScreenshotService::notifySaved(const std::filesystem::path& path) {
 -  m_notifications.addOrReplace(
 +  constexpr std::int32_t kScreenshotSavedTimeoutMs = 3000;
@@ -245,24 +245,18 @@ index 443a305..358832b 100644
    SoundPlayer* m_soundPlayer = nullptr;
 +  std::uint32_t m_lastSavedNotificationId = 0;
  };
- 
+
  struct ScreenshotIpcRequest {
 diff --git a/src/shell/bar/widgets/taskbar_widget.cpp b/src/shell/bar/widgets/taskbar_widget.cpp
-index 6ec5d43..ae4c10d 100644
+index 6ec5d43..ad91daf 100644
 --- a/src/shell/bar/widgets/taskbar_widget.cpp
 +++ b/src/shell/bar/widgets/taskbar_widget.cpp
-@@ -214,7 +214,7 @@ TaskbarWidget::TaskbarWidget(
-       m_focusedOutputOnly(m_configOptions.focusedOutputOnly), m_minimal(m_configOptions.minimal),
-       m_showActiveIndicator(m_configOptions.showActiveIndicator),
+@@ -216,3 +216,3 @@ TaskbarWidget::TaskbarWidget(
        m_activeIndicatorColor(m_configOptions.activeIndicatorColor), m_activeOpacity(m_configOptions.activeOpacity),
 -      m_inactiveOpacity(m_configOptions.inactiveOpacity), m_pinnedOpacity(m_configOptions.pinnedOpacity),
 +      m_inactiveOpacity(m_configOptions.inactiveOpacity),
        m_focusedColor(m_configOptions.focusedColor), m_occupiedColor(m_configOptions.occupiedColor),
-       m_emptyColor(m_configOptions.emptyColor), m_urgentColor(m_configOptions.urgentColor),
-       m_windowTitleMaxWidth(static_cast<float>(m_configOptions.windowTitleMaxWidth)),
-@@ -1008,10 +1008,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
-     auto area = ui::inputArea({});
-     area->setFrameSize(tileWidthWithTitle, tileSize);
+@@ -1010,6 +1010,4 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
      float tileOpacity = task.active ? m_activeOpacity : m_inactiveOpacity;
 -    // Pinned-but-not-running tiles are launchers, dim them so they don't read as open apps.
 -    if (task.pinned && !task.running) {
@@ -271,50 +265,83 @@ index 6ec5d43..ae4c10d 100644
 +    // Running state is shown by the indicator below; pinned launchers that
 +    // are not running stay at the same opacity as other icons.
      area->setOpacity(tileOpacity);
-     area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}));
-     auto* dragArea = area.get();
-@@ -1327,7 +1325,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
-             .height = lineThickness,
-         });
+@@ -1329,3 +1327,3 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
          indicatorPtr = indicator.get();
 -        indicator->setVisible(task.active);
 +        indicator->setVisible(task.running);
          indicator->setPosition(tilePadding, std::round(tileSize));
-         area->addChild(std::move(indicator));
-       } else {
-@@ -1338,7 +1336,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
-             .height = d,
-         });
+@@ -1340,3 +1338,3 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
          indicatorPtr = indicator.get();
 -        indicator->setVisible(task.active);
 +        indicator->setVisible(task.running);
          indicator->setPosition(std::round((tileSize - d) * 0.5F), std::round(tileSize - d - bottomInset));
-         area->addChild(std::move(indicator));
-       }
-@@ -1371,7 +1369,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
-         .activeIndicator = indicatorPtr,
-         .minimizeIndicator = minimizeIndicatorPtr,
+@@ -1373,3 +1371,3 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
      });
 -    attachHover(*area, tileWidthWithTitle, tileSize);
 +    // Taskbar icons have no hover/selection highlight; only running apps are marked.
      return area;
-   };
- 
-@@ -2960,13 +2958,10 @@ void TaskbarWidget::updateModels() {
-         if (comparison.activesChanged) {
-           if (tile.area != nullptr) {
+@@ -2962,5 +2960,2 @@ void TaskbarWidget::updateModels() {
              float opacity = task.active ? m_activeOpacity : m_inactiveOpacity;
 -            if (task.pinned && !task.running) {
 -              opacity *= m_pinnedOpacity;
 -            }
              tile.area->setOpacity(opacity);
-           }
+@@ -2968,3 +2963,3 @@ void TaskbarWidget::updateModels() {
            if (tile.activeIndicator != nullptr) {
 -            tile.activeIndicator->setVisible(task.active);
 +            tile.activeIndicator->setVisible(task.running);
            }
-         }
-       }
+@@ -3090,2 +3085,3 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area,
+
++  const bool openAvailable = menuEntry.has_value() && !menuEntry->exec.empty();
+   const bool pinAvailable = !m_groupByWorkspace && menuEntry.has_value() && !menuEntry->id.empty();
+@@ -3112,5 +3108,16 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area,
+
+-  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle.
++  // IDs 0..N-1 => desktop actions, -1 => close single, -2 => close all, -4 => pin toggle, -5 => open new window.
+   std::vector<ContextMenuControlEntry> entries;
+-  entries.reserve(entryActions.size() + 5);
++  entries.reserve(entryActions.size() + 6);
++  if (openAvailable) {
++    entries.push_back(
++        ContextMenuControlEntry{
++            .id = -5,
++            .label = i18n::tr("launcher.context-menu.open"),
++            .enabled = true,
++            .separator = false,
++            .hasSubmenu = false,
++        }
++    );
++  }
+   if (pinAvailable) {
+@@ -3200,2 +3207,27 @@ void TaskbarWidget::openTaskContextMenu(const TaskModel& task, InputArea& area,
+     }
++    if (entry.id == -5) {
++      if (menuEntry.has_value() && !menuEntry->exec.empty()) {
++        auto& platform = m_platform;
++        auto& configService = m_configService;
++        wl_output* const launchOutput = m_output;
++        DeferredCall::callLater([&platform, &configService, entry = *menuEntry, launchOutput] mutable {
++          std::string token;
++          if (platform.hasXdgActivation()) {
++            token = platform.requestActivationToken(nullptr);
++          }
++          platform.prepareAppLaunchOnOutput(launchOutput);
++          (void)desktop_entry_launch::launchEntry(
++              entry,
++              desktop_entry_launch::LaunchOptions{
++                  .activationToken = std::move(token),
++                  .runAsSystemdService = configService.config().shell.launchAppsAsSystemdServices,
++                  .customCommand = configService.config().shell.launchAppsCustomCommand,
++                  .dbusActivatable = entry.dbusActivatable,
++                  .dbusAppId = entry.id,
++              }
++          );
++        });
++      }
++      return;
++    }
+     if (entry.id == -4) {
 diff --git a/src/shell/bar/widgets/taskbar_widget.h b/src/shell/bar/widgets/taskbar_widget.h
 index b413e16..4a6ab83 100644
 --- a/src/shell/bar/widgets/taskbar_widget.h
@@ -354,9 +381,9 @@ index 13d0bb3..a9d7a4c 100644
 --- a/src/shell/notification/notification_toast.cpp
 +++ b/src/shell/notification/notification_toast.cpp
 @@ -332,6 +332,15 @@ namespace {
- 
+
    bool shouldShowCloseButton() { return Style::closeButtonsEnabled(); }
- 
+
 +  bool shouldCompactNotification(const Notification& n) {
 +    return n.origin == NotificationOrigin::Internal && n.category.has_value() && *n.category == "screenshot";
 +  }
@@ -371,7 +398,7 @@ index 13d0bb3..a9d7a4c 100644
          .text = std::string(label),
 @@ -378,15 +387,14 @@ namespace {
    }
- 
+
    float layoutNotificationActionsRow(
 -      Renderer& renderer, Flex& container, std::vector<std::unique_ptr<Button>>& buttons, float scale, float width
 +      Renderer& renderer, Flex& container, std::vector<std::unique_ptr<Button>>& buttons, float scale,
@@ -381,12 +408,12 @@ index 13d0bb3..a9d7a4c 100644
      container.setAlign(FlexAlign::Stretch);
      container.setJustify(FlexJustify::Start);
      container.setGap(actionGap(scale));
- 
+
 -    const float maxRowWidth = notificationTextMaxWidth(scale, width, true);
 -
      auto rows = wrapButtonsIntoRows(renderer, buttons, maxRowWidth, actionGap(scale));
      populateRowContainer(container, std::move(rows), maxRowWidth, actionGap(scale));
- 
+
 @@ -398,26 +406,27 @@ namespace {
    float measureToastCardHeight(
        Renderer& renderer, const ConfigService* config, std::string_view appName, std::string_view summary,
@@ -407,7 +434,7 @@ index 13d0bb3..a9d7a4c 100644
          : textMaxWidth;
 -    const bool showAppName = shouldShowNotificationAppName(config, appName);
 +    const bool showAppName = !compact && shouldShowNotificationAppName(config, appName);
- 
+
      auto card = ui::column({.maxHeight = maxCardHeight, .clipChildren = true, .width = cardW});
 -    if (showToastProgressAccent(config, urgency, displayDurationMs)) {
 +    if (!compact && showToastProgressAccent(config, urgency, displayDurationMs)) {
@@ -423,7 +450,7 @@ index 13d0bb3..a9d7a4c 100644
 @@ -426,40 +435,42 @@ namespace {
        );
      }
- 
+
 -    auto content = ui::row(
 -        {
 -            .align = FlexAlign::Start,
@@ -448,7 +475,7 @@ index 13d0bb3..a9d7a4c 100644
 +          .height = iconSize,
 +      }));
 +    }
- 
+
 -    auto textColumn = ui::column(
 -        {
 -            .align = FlexAlign::Stretch,
@@ -479,7 +506,7 @@ index 13d0bb3..a9d7a4c 100644
 +          })
 +      );
 +    }
- 
+
      if (bodyLines > 0 && !StringUtils::isBlank(body)) {
        textColumn->addChild(
            ui::label({
@@ -498,7 +525,7 @@ index 13d0bb3..a9d7a4c 100644
 +      layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, textMaxWidth);
        textColumn->addChild(std::move(actionsRow));
      }
- 
+
 @@ -715,14 +726,16 @@ void NotificationToast::onNotificationEvent(const Notification& n, NotificationE
          const float previousHeight = m_entries[i].height;
          const int prevToastBodyLines = m_entries[i].toastBodyLines;
@@ -568,7 +595,7 @@ index 13d0bb3..a9d7a4c 100644
        : textMaxWidth;
 -  const bool showAppName = shouldShowNotificationAppName(m_config, entry.appName);
 +  const bool showAppName = !compact && shouldShowNotificationAppName(m_config, entry.appName);
- 
+
    auto viewport = ui::inputArea({});
    viewport->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
 @@ -2615,13 +2633,13 @@ InputArea* NotificationToast::buildCard(
@@ -588,7 +615,7 @@ index 13d0bb3..a9d7a4c 100644
              .width = std::max(0.0F, cardW - topProgressInset(scale) * 2.0F),
              .height = progressHeight(scale),
 @@ -2632,7 +2650,7 @@ InputArea* NotificationToast::buildCard(
- 
+
    auto contentRow = ui::row({
        .align = FlexAlign::Start,
 -      .gap = iconTextGap(scale),
@@ -599,12 +626,12 @@ index 13d0bb3..a9d7a4c 100644
 @@ -2765,24 +2783,28 @@ InputArea* NotificationToast::buildCard(
      });
    }
- 
+
 -  contentRow->addChild(std::move(iconSlot));
 +  if (!compact) {
 +    contentRow->addChild(std::move(iconSlot));
 +  }
- 
+
    const std::string displaySummary = StringUtils::trimLeadingBlankLines(entry.summary);
    const std::string displayBody = StringUtils::trimLeadingBlankLines(entry.body);
 -  auto textColumn = ui::column(
@@ -648,7 +675,7 @@ index 13d0bb3..a9d7a4c 100644
 +        layoutNotificationActionsRow(renderer, *actionsRow, buttons, scale, textMaxWidth);
        }
      }
- 
+
 @@ -2927,7 +2949,7 @@ InputArea* NotificationToast::buildCard(
    auto body = ui::label({
        .text = displayBody,
@@ -677,7 +704,7 @@ index 7985743..e4ef632 100644
 @@ -120,6 +120,13 @@ namespace {
      return terminal == "gnome-terminal" || terminal == "kgx" || terminal == "ptyxis";
    }
- 
+
 +  // xfce4-terminal's -e/--command takes one argument string, so passing the
 +  // shell command as separate argv entries breaks. Use -x/--execute, which
 +  // consumes the remainder of the command line.
@@ -686,11 +713,11 @@ index 7985743..e4ef632 100644
 +  }
 +
  } // namespace
- 
+
  namespace terminal_launch {
 @@ -139,7 +146,9 @@ namespace terminal_launch {
      }
- 
+
      const std::string termBin = terminal.front();
 -    if (usesCommandSeparator(termBin)) {
 +    if (usesExecuteRemainder(termBin)) {

@@ -31,6 +31,8 @@ typedef struct PerlinJob PerlinJob;
 struct SettingsUi {
     DesktopConfig cfg;
     gboolean loading;
+    gboolean dirty;
+    gboolean wp_dirty;
     GtkWidget *window;
     PerlinJob *perlin_job;
 
@@ -56,8 +58,8 @@ struct SettingsUi {
     GtkWidget *wp_fill_combo;
     GtkWidget *wp_mute_check;
     GtkWidget *wp_hwdec_check;
-    GtkWidget *wp_apply_button;
     GtkWidget *wp_status;
+    GtkWidget *apply_status;
 };
 
 struct PerlinJob {
@@ -343,12 +345,6 @@ static gboolean wallpaper_apply_cli(void)
 
 /* --- интерфейс настроек --------------------------------------------------- */
 
-static void settings_save(SettingsUi *ui)
-{
-    if (ui && !ui->loading)
-        desktop_config_save(&ui->cfg);
-}
-
 /* Принудительно перерисовать окно и изменённый контрол: состояние
  * чекбоксов/переключателей/полей должно обновляться сразу по клику, а не
  * только после переоткрытия окна настроек. */
@@ -362,6 +358,18 @@ static void settings_redraw(SettingsUi *ui, GtkWidget *widget)
         if (gw)
             gdk_window_invalidate_rect(gw, NULL, TRUE);
     }
+}
+
+static void settings_mark_dirty(SettingsUi *ui, gboolean wallpaper)
+{
+    if (!ui || ui->loading)
+        return;
+    ui->dirty = TRUE;
+    if (wallpaper)
+        ui->wp_dirty = TRUE;
+    if (ui->apply_status)
+        gtk_label_set_text(GTK_LABEL(ui->apply_status),
+            "Есть неприменённые изменения — нажмите «Применить».");
 }
 
 static GtkWidget *section_label(const gchar *text)
@@ -417,7 +425,7 @@ static void icon_spin_changed_cb(GtkSpinButton *spin, gpointer data)
         ui->cfg.grid_w = v;
     else if (w == ui->grid_h_spin)
         ui->cfg.grid_h = v;
-    settings_save(ui);
+    settings_mark_dirty(ui, FALSE);
     settings_redraw(ui, w);
 }
 
@@ -434,7 +442,7 @@ static void icon_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
         ui->cfg.snap_enabled = active;
     else if (w == ui->labels_check)
         ui->cfg.show_labels = active;
-    settings_save(ui);
+    settings_mark_dirty(ui, FALSE);
     settings_redraw(ui, w);
 }
 
@@ -503,20 +511,50 @@ static void update_wp_sensitivity(SettingsUi *ui)
 
 static void apply_wallpaper_ui(SettingsUi *ui)
 {
-    settings_save(ui);
-    gtk_label_set_text(GTK_LABEL(ui->wp_status), "Применение обоев...");
-    gchar *err = NULL;
-    gboolean ok = wallpaper_apply(&ui->cfg, 12, &err);
-    if (ok) {
-        gtk_label_set_text(GTK_LABEL(ui->wp_status), "Обои применены.");
-    } else {
-        gchar *msg = g_strdup_printf("Ошибка: %s",
-            err ? err : "не удалось применить обои");
-        gtk_label_set_text(GTK_LABEL(ui->wp_status), msg);
-        g_free(msg);
+    if (!ui)
+        return;
+    if (!desktop_config_save(&ui->cfg)) {
+        if (ui->apply_status)
+            gtk_label_set_text(GTK_LABEL(ui->apply_status),
+                "Не удалось сохранить настройки.");
+        settings_redraw(ui, NULL);
+        return;
     }
-    g_free(err);
+    ui->dirty = FALSE;
+    if (ui->apply_status)
+        gtk_label_set_text(GTK_LABEL(ui->apply_status), "Настройки сохранены.");
+    if (ui->wp_dirty) {
+        gtk_label_set_text(GTK_LABEL(ui->wp_status), "Применение обоев...");
+        settings_redraw(ui, NULL);
+        gchar *err = NULL;
+        gboolean ok = wallpaper_apply(&ui->cfg, 12, &err);
+        if (ok) {
+            gtk_label_set_text(GTK_LABEL(ui->wp_status), "Обои применены.");
+            ui->wp_dirty = FALSE;
+            if (ui->apply_status)
+                gtk_label_set_text(GTK_LABEL(ui->apply_status),
+                    "Настройки применены.");
+        } else {
+            gchar *msg = g_strdup_printf("Ошибка: %s",
+                err ? err : "не удалось применить обои");
+            gtk_label_set_text(GTK_LABEL(ui->wp_status), msg);
+            g_free(msg);
+            if (ui->apply_status)
+                gtk_label_set_text(GTK_LABEL(ui->apply_status),
+                    "Настройки сохранены, но обои не применены.");
+        }
+        g_free(err);
+    } else if (ui->apply_status) {
+        gtk_label_set_text(GTK_LABEL(ui->apply_status),
+            "Настройки применены.");
+    }
     settings_redraw(ui, NULL);
+}
+
+static gboolean wp_mode_is_animated(const SettingsUi *ui)
+{
+    const gchar *mode = ui->cfg.wp_mode ? ui->cfg.wp_mode : "color";
+    return g_strcmp0(mode, "perlin") == 0 || g_strcmp0(mode, "video") == 0;
 }
 
 static void wp_mode_changed_cb(GtkComboBox *combo, gpointer data)
@@ -529,10 +567,10 @@ static void wp_mode_changed_cb(GtkComboBox *combo, gpointer data)
         return;
     g_free(ui->cfg.wp_mode);
     ui->cfg.wp_mode = g_strdup(id);
-    settings_save(ui);
     update_wp_sensitivity(ui);
     gtk_label_set_text(GTK_LABEL(ui->wp_status),
-        "Нажмите «Применить обои», чтобы переключить фон.");
+        "Нажмите «Применить», чтобы сохранить и переключить обои.");
+    settings_mark_dirty(ui, TRUE);
     settings_redraw(ui, NULL);
 }
 
@@ -550,7 +588,8 @@ static void wp_color_set_cb(GtkColorButton *button, gpointer data)
     gchar *disp = g_strdup_printf("#%s", hex);
     gtk_label_set_text(GTK_LABEL(ui->wp_color_label), disp);
     g_free(disp);
-    settings_save(ui);
+    settings_mark_dirty(ui,
+        g_strcmp0(ui->cfg.wp_mode, "color") == 0);
     settings_redraw(ui, GTK_WIDGET(button));
 }
 
@@ -561,14 +600,17 @@ static void wp_entry_changed_cb(GtkEditable *editable, gpointer data)
         return;
     const gchar *text = gtk_entry_get_text(GTK_ENTRY(editable));
     GtkWidget *w = GTK_WIDGET(editable);
+    gboolean active = FALSE;
     if (w == ui->wp_image_entry) {
         g_free(ui->cfg.wp_image);
         ui->cfg.wp_image = g_strdup(text ? text : "");
+        active = g_strcmp0(ui->cfg.wp_mode, "image") == 0;
     } else if (w == ui->wp_video_entry) {
         g_free(ui->cfg.wp_video);
         ui->cfg.wp_video = g_strdup(text ? text : "");
+        active = g_strcmp0(ui->cfg.wp_mode, "video") == 0;
     }
-    settings_save(ui);
+    settings_mark_dirty(ui, active);
     settings_redraw(ui, w);
 }
 
@@ -582,7 +624,9 @@ static void wp_fill_changed_cb(GtkComboBox *combo, gpointer data)
         return;
     g_free(ui->cfg.wp_fill);
     ui->cfg.wp_fill = g_strdup(id);
-    settings_save(ui);
+    const gchar *mode = ui->cfg.wp_mode ? ui->cfg.wp_mode : "color";
+    settings_mark_dirty(ui,
+        g_strcmp0(mode, "color") == 0 || g_strcmp0(mode, "image") == 0);
     settings_redraw(ui, GTK_WIDGET(combo));
 }
 
@@ -596,7 +640,7 @@ static void wp_toggle_changed_cb(GtkToggleButton *toggle, gpointer data)
         ui->cfg.wp_mute = active;
     else if (GTK_WIDGET(toggle) == ui->wp_hwdec_check)
         ui->cfg.wp_hwdec = active;
-    settings_save(ui);
+    settings_mark_dirty(ui, wp_mode_is_animated(ui));
     settings_redraw(ui, GTK_WIDGET(toggle));
 }
 
@@ -641,7 +685,9 @@ static void wp_image_browse_cb(GtkButton *button, gpointer data)
         return;
     gtk_entry_set_text(GTK_ENTRY(ui->wp_image_entry), path);
     g_free(path);
-    apply_wallpaper_ui(ui);
+    gtk_label_set_text(GTK_LABEL(ui->wp_status),
+        "Изображение выбрано. Нажмите «Применить».");
+    settings_redraw(ui, NULL);
 }
 
 static void wp_video_browse_cb(GtkButton *button, gpointer data)
@@ -653,7 +699,9 @@ static void wp_video_browse_cb(GtkButton *button, gpointer data)
         return;
     gtk_entry_set_text(GTK_ENTRY(ui->wp_video_entry), path);
     g_free(path);
-    apply_wallpaper_ui(ui);
+    gtk_label_set_text(GTK_LABEL(ui->wp_status),
+        "Видео выбрано. Нажмите «Применить».");
+    settings_redraw(ui, NULL);
 }
 
 static void wp_apply_clicked_cb(GtkButton *button, gpointer data)
@@ -691,13 +739,18 @@ static void perlin_watch_cb(GPid pid, gint wait_status, gpointer data)
         if (ui->window && ui->wp_perlin_button)
             gtk_widget_set_sensitive(ui->wp_perlin_button, TRUE);
         if (ui->window && ok) {
-            apply_wallpaper_ui(ui);
+            if (ui->wp_status)
+                gtk_label_set_text(GTK_LABEL(ui->wp_status),
+                    "Perlin-обои пересозданы. Нажмите «Применить».");
+            settings_mark_dirty(ui, TRUE);
+            settings_redraw(ui, NULL);
         } else if (ui->window) {
             gchar *msg = g_strdup_printf("Ошибка генерации Perlin: %s",
                 err ? err->message : "perlin-wallpaper завершился с ошибкой");
             if (ui->wp_status)
                 gtk_label_set_text(GTK_LABEL(ui->wp_status), msg);
             g_free(msg);
+            settings_redraw(ui, NULL);
         }
     }
     if (err)
@@ -803,9 +856,10 @@ static void setup_icons_page(SettingsUi *ui, GtkWidget *notebook)
     gtk_box_pack_start(GTK_BOX(buttons), reset, FALSE, FALSE, 0);
 
     ui->icons_status = hint_label(
-        "Размеры и сетка применяются сразу; шаг сетки не меньше значков и "
-        "подписей. Сетка выравнивает новые значки и «Упорядочить значки», "
-        "привязка притягивает значки к сетке при перетаскивании.");
+        "Размеры, подписи и сетка применяются кнопкой «Применить» внизу окна; "
+        "шаг сетки не меньше значков и подписей. Сетка выравнивает новые значки "
+        "и «Упорядочить значки», привязка притягивает значки к сетке при "
+        "перетаскивании.");
     gtk_box_pack_start(GTK_BOX(page), ui->icons_status, FALSE, FALSE, 0);
 
     gtk_notebook_append_page(GTK_NOTEBOOK(notebook), page,
@@ -970,18 +1024,13 @@ static void setup_wallpaper_page(SettingsUi *ui, GtkWidget *notebook)
 
     GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(page), buttons, FALSE, FALSE, 4);
-    ui->wp_apply_button = gtk_button_new_with_label("Применить обои");
-    g_signal_connect(ui->wp_apply_button, "clicked",
-        G_CALLBACK(wp_apply_clicked_cb), ui);
-    gtk_box_pack_start(GTK_BOX(buttons), ui->wp_apply_button, FALSE, FALSE, 0);
     GtkWidget *noct_btn = gtk_button_new_with_label("Настройки Noctalia");
     g_signal_connect(noct_btn, "clicked",
         G_CALLBACK(wp_noctalia_clicked_cb), ui);
     gtk_box_pack_start(GTK_BOX(buttons), noct_btn, FALSE, FALSE, 0);
 
     ui->wp_status = hint_label(
-        "Настройки обоев сохраняются автоматически; для применения нажмите "
-        "«Применить обои».");
+        "Настройки обоев сохраняются кнопкой «Применить» внизу окна.");
     gtk_box_pack_start(GTK_BOX(page), ui->wp_status, FALSE, FALSE, 0);
 
     update_wp_sensitivity(ui);
@@ -1047,9 +1096,15 @@ static void activate(GtkApplication *app, gpointer user_data)
     GtkWidget *spacer = gtk_label_new(NULL);
     gtk_widget_set_hexpand(spacer, TRUE);
     gtk_box_pack_start(GTK_BOX(bottom), spacer, TRUE, TRUE, 0);
+    ui->apply_status = hint_label(
+        "Изменения применяются кнопкой «Применить».");
+    gtk_box_pack_start(GTK_BOX(bottom), ui->apply_status, FALSE, FALSE, 0);
+    GtkWidget *apply = gtk_button_new_with_label("Применить");
+    g_signal_connect(apply, "clicked", G_CALLBACK(wp_apply_clicked_cb), ui);
+    gtk_box_pack_start(GTK_BOX(bottom), apply, FALSE, FALSE, 0);
     GtkWidget *close = gtk_button_new_with_label("Закрыть");
     g_signal_connect(close, "clicked", G_CALLBACK(close_clicked_cb), ui);
-    gtk_box_pack_end(GTK_BOX(bottom), close, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(bottom), close, FALSE, FALSE, 0);
 
     ui->loading = FALSE;
     gtk_widget_show_all(ui->window);
