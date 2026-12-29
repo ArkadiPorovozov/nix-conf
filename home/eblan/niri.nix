@@ -233,6 +233,12 @@ in
         Mod+Ctrl+I { move-column-to-workspace-up; }
         Mod+Tab { focus-workspace-previous; }
 
+        // Alt+Tab / Alt+Shift+Tab: HUD-переключатель окон wswitcher.
+        // Niri только перехватывает клавиши (no-op), чтобы они не уходили
+        // в приложения; выбор и фокус делает wswitcher по evdev + IPC.
+        Alt+Tab repeat=false { spawn "true"; }
+        Alt+Shift+Tab repeat=false { spawn "true"; }
+
         Mod+1 { focus-workspace "1"; }
         Mod+2 { focus-workspace "2"; }
         Mod+3 { focus-workspace "3"; }

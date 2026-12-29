@@ -1,15 +1,20 @@
 /*
- * wswitcher - Win98-style Alt+Tab HUD for Niri workspaces and windows.
+ * wswitcher - Win98-style Alt+Tab HUD for Niri windows.
  *
  * GTK3 + gtk-layer-shell (layer TOP, centred on the monitor, never takes
  * keyboard focus). Reads the Niri IPC event stream and shows a compact card
- * with the focused workspace and its windows (focused window inverted).
+ * with the focused workspace header and the windows of that workspace.
  *
- * The HUD is visible only while the Super/Mod key is held (the modifier
- * state is read directly from /dev/input/event*): hold Mod, switch
- * workspaces/windows with the usual Niri binds, release Mod -> the HUD
- * disappears immediately. If evdev is not readable, falls back to showing
- * the same card for ~1.8 s after a workspace switch.
+ * Interaction is classic Alt+Tab: hold Alt, press Tab to cycle windows in
+ * most-recently-used order (Shift+Tab goes backwards, Esc cancels), release
+ * Alt to focus the selected window and hide the HUD immediately. Modifier
+ * and key state is read from /dev/input/event*; Niri binds Alt+Tab and
+ * Alt+Shift+Tab to a no-op so the keys never reach applications. Window
+ * focus is committed through the Niri IPC socket. If evdev is not readable,
+ * falls back to showing the HUD for ~1.8 s after a workspace switch.
+ *
+ * The earlier hold-Mod HUD variant is preserved in branch
+ * variant/hold-mod-hud (tag wswitcher-hold-mod, commit 4b2af54).
  *
  * Colours and font follow themes/win98-standard.nix (Win98Dark, Monocraft):
  * #101010 / #1a1a1a / #242424 backgrounds, #ffffff text, #a0a0a0 dim,
@@ -49,6 +54,8 @@
 #define SHOW_MS 1800
 #define RECONNECT_MS 2000
 #define RESCAN_MS 2000
+#define ALT_TAB_DELAY_MS 400
+#define ALT_TAB_REPEAT_MS 90
 #define MAX_READ_BUFFER (1024 * 1024)
 
 #define FONT_WS "Monocraft 11"
@@ -102,7 +109,12 @@ typedef struct {
     guint rescan_id;
     gboolean evdev_ready;
     gboolean evdev_warned;
-    gboolean meta_down;
+
+    GArray *mru;
+    GArray *switch_ids;
+    gboolean switching;
+    int switch_index;
+    guint repeat_id;
 
     int panel_w;
     int panel_h;
@@ -121,8 +133,11 @@ typedef struct {
     Switcher *s;
     int fd;
     guint watch_id;
-    gboolean meta_l;
-    gboolean meta_r;
+    gboolean alt_l;
+    gboolean alt_r;
+    gboolean shift_l;
+    gboolean shift_r;
+    gboolean tab;
     char *path;
 } InputDev;
 
@@ -289,6 +304,15 @@ static gboolean has_hud_content(Switcher *s)
     return hud_workspace(s) != NULL;
 }
 
+static guint64 switcher_selected_id(Switcher *s)
+{
+    if (!s->switching || !s->switch_ids || s->switch_ids->len == 0)
+        return 0;
+    if (s->switch_index < 0 || (guint) s->switch_index >= s->switch_ids->len)
+        return 0;
+    return g_array_index(s->switch_ids, guint64, (guint) s->switch_index);
+}
+
 /* ------------------------------------------------------------------------- */
 /* data collection                                                           */
 /* ------------------------------------------------------------------------- */
@@ -399,6 +423,22 @@ static GPtrArray *hud_windows(Switcher *s, guint64 workspace_id)
     return out;
 }
 
+static GPtrArray *hud_display_windows(Switcher *s)
+{
+    if (s->switching && s->switch_ids->len > 0) {
+        GPtrArray *out = g_ptr_array_new();
+        for (guint i = 0; i < s->switch_ids->len; i++) {
+            guint64 id = g_array_index(s->switch_ids, guint64, i);
+            WinInfo *win = find_window(s, id);
+            if (win)
+                g_ptr_array_add(out, win);
+        }
+        return out;
+    }
+    WsInfo *ws = hud_workspace(s);
+    return hud_windows(s, ws ? ws->id : 0);
+}
+
 static const char *window_display_title(const WinInfo *win)
 {
     if (win->title && win->title[0] != '\0')
@@ -452,7 +492,7 @@ static void draw_text(GtkWidget *widget, cairo_t *cr, const char *text,
 static void compute_layout(Switcher *s, int *out_w, int *out_h)
 {
     WsInfo *ws = hud_workspace(s);
-    GPtrArray *wins = hud_windows(s, ws ? ws->id : 0);
+    GPtrArray *wins = hud_display_windows(s);
 
     char *label = ws ? workspace_label(ws, workspace_position(s, ws))
                      : g_strdup("?");
@@ -512,7 +552,8 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     cairo_fill(cr);
 
     WsInfo *ws = hud_workspace(s);
-    GPtrArray *wins = hud_windows(s, ws ? ws->id : 0);
+    GPtrArray *wins = hud_display_windows(s);
+    guint64 selected_id = switcher_selected_id(s);
     int inner_x = HUD_BORDER + HUD_PAD_X;
     int inner_w = w - 2 * inner_x;
     int y = HUD_BORDER + HUD_PAD_Y;
@@ -562,7 +603,8 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
 
     for (guint i = 0; i < wins->len; i++) {
         WinInfo *win = g_ptr_array_index(wins, i);
-        gboolean active = win->is_focused;
+        gboolean active = s->switching ? (win->id == selected_id)
+                                       : win->is_focused;
         gboolean urgent = win->is_urgent;
 
         /* Focused window row is inverted (white); no blue. */
@@ -685,7 +727,288 @@ static void show_popup(Switcher *s, gboolean timed)
         s->hide_id = g_timeout_add(SHOW_MS, hide_popup_cb, s);
 }
 
-/* --- modifier monitor (evdev) --------------------------------------------- */
+/* --- Alt+Tab switcher state ----------------------------------------------- */
+
+static gboolean input_any_alt(Switcher *s)
+{
+    if (!s->input_devs)
+        return FALSE;
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (dev->alt_l || dev->alt_r)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean input_any_shift(Switcher *s)
+{
+    if (!s->input_devs)
+        return FALSE;
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (dev->shift_l || dev->shift_r)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean input_any_tab(Switcher *s)
+{
+    if (!s->input_devs)
+        return FALSE;
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (dev->tab)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void mru_touch(Switcher *s, guint64 id)
+{
+    if (!s->mru || id == 0)
+        return;
+    for (guint i = 0; i < s->mru->len; i++) {
+        if (g_array_index(s->mru, guint64, i) == id) {
+            if (i == 0)
+                return;
+            g_array_remove_index(s->mru, i);
+            break;
+        }
+    }
+    g_array_prepend_val(s->mru, id);
+}
+
+static void mru_remove(Switcher *s, guint64 id)
+{
+    if (!s->mru || id == 0)
+        return;
+    for (guint i = 0; i < s->mru->len; i++) {
+        if (g_array_index(s->mru, guint64, i) == id) {
+            g_array_remove_index(s->mru, i);
+            return;
+        }
+    }
+}
+
+static void mru_prune(Switcher *s)
+{
+    if (!s->mru)
+        return;
+    for (guint i = 0; i < s->mru->len;) {
+        guint64 id = g_array_index(s->mru, guint64, i);
+        if (find_window(s, id))
+            i++;
+        else
+            g_array_remove_index(s->mru, i);
+    }
+}
+
+static void switch_ids_add(Switcher *s, guint64 id)
+{
+    if (id == 0)
+        return;
+    for (guint i = 0; i < s->switch_ids->len; i++) {
+        if (g_array_index(s->switch_ids, guint64, i) == id)
+            return;
+    }
+    g_array_append_val(s->switch_ids, id);
+}
+
+static int switch_ids_index(Switcher *s, guint64 id)
+{
+    if (id == 0)
+        return -1;
+    for (guint i = 0; i < s->switch_ids->len; i++) {
+        if (g_array_index(s->switch_ids, guint64, i) == id)
+            return (int) i;
+    }
+    return -1;
+}
+
+static void switch_build_list(Switcher *s)
+{
+    g_array_set_size(s->switch_ids, 0);
+    WsInfo *ws = hud_workspace(s);
+    guint64 ws_id = ws ? ws->id : 0;
+
+    guint64 focused_id = 0;
+    if (s->windows) {
+        for (guint i = 0; i < s->windows->len; i++) {
+            WinInfo *win = g_ptr_array_index(s->windows, i);
+            if (!win->is_focused)
+                continue;
+            if (ws_id == 0
+                || (win->has_workspace && win->workspace_id == ws_id)) {
+                focused_id = win->id;
+                break;
+            }
+        }
+    }
+    if (focused_id != 0)
+        switch_ids_add(s, focused_id);
+
+    if (s->mru) {
+        for (guint i = 0; i < s->mru->len; i++) {
+            guint64 id = g_array_index(s->mru, guint64, i);
+            WinInfo *win = find_window(s, id);
+            if (!win)
+                continue;
+            if (ws_id != 0
+                && (!win->has_workspace || win->workspace_id != ws_id))
+                continue;
+            switch_ids_add(s, id);
+        }
+    }
+    if (ws_id != 0) {
+        GPtrArray *all = hud_windows(s, ws_id);
+        for (guint i = 0; i < all->len; i++) {
+            WinInfo *win = g_ptr_array_index(all, i);
+            switch_ids_add(s, win->id);
+        }
+        g_ptr_array_unref(all);
+    }
+}
+
+static void niri_focus_window(guint64 id)
+{
+    if (id == 0)
+        return;
+    const char *path = g_getenv("NIRI_SOCKET");
+    if (!path || path[0] == '\0')
+        return;
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    if (strlen(path) >= sizeof(addr.sun_path))
+        return;
+    addr.sun_family = AF_UNIX;
+    g_strlcpy(addr.sun_path, path, sizeof(addr.sun_path));
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return;
+    if (connect(fd, (struct sockaddr *) &addr, sizeof(addr)) < 0) {
+        close(fd);
+        return;
+    }
+    char req[160];
+    int len = g_snprintf(req, sizeof(req),
+        "{\"Action\":{\"FocusWindow\":{\"id\":%" G_GUINT64_FORMAT "}}}\n",
+        id);
+    if (len > 0 && (gsize) len < sizeof(req)) {
+        size_t off = 0;
+        size_t total = (size_t) len;
+        while (off < total) {
+            ssize_t n = send(fd, req + off, total - off, MSG_NOSIGNAL);
+            if (n > 0) {
+                off += (size_t) n;
+                continue;
+            }
+            if (n < 0 && errno == EINTR)
+                continue;
+            break;
+        }
+    }
+    close(fd);
+}
+
+static void tab_repeat_stop(Switcher *s);
+
+static void switcher_cycle(Switcher *s, gboolean backward)
+{
+    if (!s->switching) {
+        s->switching = TRUE;
+        switch_build_list(s);
+        if (s->switch_ids->len == 0) {
+            s->switching = FALSE;
+            hide_popup_now(s);
+            return;
+        }
+        guint64 cur = 0;
+        if (s->windows) {
+            for (guint i = 0; i < s->windows->len; i++) {
+                WinInfo *win = g_ptr_array_index(s->windows, i);
+                if (win->is_focused) {
+                    cur = win->id;
+                    break;
+                }
+            }
+        }
+        int idx = switch_ids_index(s, cur);
+        s->switch_index = idx >= 0 ? idx : 0;
+    }
+    int n = (int) s->switch_ids->len;
+    if (n > 1) {
+        if (backward)
+            s->switch_index = (s->switch_index - 1 + n) % n;
+        else
+            s->switch_index = (s->switch_index + 1) % n;
+    }
+    show_popup(s, FALSE);
+}
+
+static void switcher_commit(Switcher *s)
+{
+    gboolean was = s->switching;
+    guint64 id = switcher_selected_id(s);
+    s->switching = FALSE;
+    s->switch_index = 0;
+    tab_repeat_stop(s);
+    hide_popup_now(s);
+    if (was && id != 0 && find_window(s, id))
+        niri_focus_window(id);
+}
+
+static void switcher_cancel(Switcher *s)
+{
+    s->switching = FALSE;
+    s->switch_index = 0;
+    tab_repeat_stop(s);
+    hide_popup_now(s);
+}
+
+static gboolean tab_repeat_fast_cb(gpointer data)
+{
+    Switcher *s = data;
+    if (!s->switching || !input_any_alt(s) || !input_any_tab(s)) {
+        s->repeat_id = 0;
+        return G_SOURCE_REMOVE;
+    }
+    switcher_cycle(s, input_any_shift(s));
+    return G_SOURCE_CONTINUE;
+}
+
+static gboolean tab_repeat_delay_cb(gpointer data)
+{
+    Switcher *s = data;
+    s->repeat_id = 0;
+    if (!s->switching || !input_any_alt(s) || !input_any_tab(s))
+        return G_SOURCE_REMOVE;
+    switcher_cycle(s, input_any_shift(s));
+    s->repeat_id = g_timeout_add(ALT_TAB_REPEAT_MS,
+        tab_repeat_fast_cb, s);
+    return G_SOURCE_REMOVE;
+}
+
+static void tab_repeat_start(Switcher *s)
+{
+    if (s->repeat_id != 0)
+        g_source_remove(s->repeat_id);
+    s->repeat_id = g_timeout_add(ALT_TAB_DELAY_MS,
+        tab_repeat_delay_cb, s);
+}
+
+static void tab_repeat_stop(Switcher *s)
+{
+    if (s->repeat_id != 0) {
+        g_source_remove(s->repeat_id);
+        s->repeat_id = 0;
+    }
+}
+
+/* --- input monitor (evdev) ------------------------------------------------ */
 
 static void input_dev_free(gpointer data)
 {
@@ -700,31 +1023,6 @@ static void input_dev_free(gpointer data)
     g_free(dev);
 }
 
-static gboolean input_any_meta(Switcher *s)
-{
-    if (!s->input_devs)
-        return FALSE;
-    for (guint i = 0; i < s->input_devs->len; i++) {
-        InputDev *dev = g_ptr_array_index(s->input_devs, i);
-        if (dev->meta_l || dev->meta_r)
-            return TRUE;
-    }
-    return FALSE;
-}
-
-static void input_set_meta(Switcher *s, gboolean down)
-{
-    if (s->meta_down == down)
-        return;
-    s->meta_down = down;
-    if (!s->evdev_ready)
-        return;
-    if (down)
-        show_popup(s, FALSE);
-    else
-        hide_popup_now(s);
-}
-
 static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
 {
     InputDev *dev = data;
@@ -736,15 +1034,47 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
             struct input_event ev;
             ssize_t n = read(fd, &ev, sizeof(ev));
             if (n == (ssize_t) sizeof(ev)) {
-                if (ev.type == EV_KEY
-                    && (ev.code == KEY_LEFTMETA || ev.code == KEY_RIGHTMETA)
-                    && ev.value != 2) {
+                /* Key repeats are generated by our own Tab timer. */
+                if (ev.type == EV_KEY && ev.value != 2) {
                     gboolean down = ev.value != 0;
-                    if (ev.code == KEY_LEFTMETA)
-                        dev->meta_l = down;
-                    else
-                        dev->meta_r = down;
-                    input_set_meta(s, input_any_meta(s));
+                    switch (ev.code) {
+                    case KEY_LEFTALT:
+                        dev->alt_l = down;
+                        break;
+                    case KEY_RIGHTALT:
+                        dev->alt_r = down;
+                        break;
+                    case KEY_LEFTSHIFT:
+                        dev->shift_l = down;
+                        break;
+                    case KEY_RIGHTSHIFT:
+                        dev->shift_r = down;
+                        break;
+                    case KEY_TAB:
+                        dev->tab = down;
+                        break;
+                    case KEY_ESC:
+                        if (down && s->switching)
+                            switcher_cancel(s);
+                        break;
+                    default:
+                        break;
+                    }
+                    if (ev.code == KEY_TAB) {
+                        if (down) {
+                            if (input_any_alt(s)) {
+                                switcher_cycle(s, input_any_shift(s));
+                                if (s->switching)
+                                    tab_repeat_start(s);
+                            }
+                        } else {
+                            tab_repeat_stop(s);
+                        }
+                    } else if (ev.code == KEY_LEFTALT
+                               || ev.code == KEY_RIGHTALT) {
+                        if (!down && !input_any_alt(s) && s->switching)
+                            switcher_commit(s);
+                    }
                 }
                 continue;
             }
@@ -761,10 +1091,17 @@ static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
         dev->watch_id = 0;
         close(dev->fd);
         dev->fd = -1;
-        dev->meta_l = FALSE;
-        dev->meta_r = FALSE;
+        dev->alt_l = FALSE;
+        dev->alt_r = FALSE;
+        dev->shift_l = FALSE;
+        dev->shift_r = FALSE;
+        dev->tab = FALSE;
         g_ptr_array_remove(s->input_devs, dev);
-        input_set_meta(s, input_any_meta(s));
+        s->evdev_ready = s->input_devs->len > 0;
+        if (!input_any_tab(s))
+            tab_repeat_stop(s);
+        if (s->switching && !input_any_alt(s))
+            switcher_commit(s);
         return FALSE;
     }
     return TRUE;
@@ -790,10 +1127,10 @@ static gboolean input_dev_open(Switcher *s, const char *path)
 #define INPUT_BIT_ISSET(arr, bit) \
     (((arr)[(bit) / (8 * sizeof(unsigned long))] \
       >> ((bit) % (8 * sizeof(unsigned long)))) & 1UL)
-    gboolean has_meta = INPUT_BIT_ISSET(keys, KEY_LEFTMETA)
-        || INPUT_BIT_ISSET(keys, KEY_RIGHTMETA);
+    gboolean has_keys = INPUT_BIT_ISSET(keys, KEY_LEFTALT)
+        || INPUT_BIT_ISSET(keys, KEY_RIGHTALT);
 #undef INPUT_BIT_ISSET
-    if (!has_meta) {
+    if (!has_keys) {
         close(fd);
         return FALSE;
     }
@@ -834,9 +1171,8 @@ static void input_rescan(Switcher *s)
         g_free(path);
     }
     closedir(dir);
-    if (s->input_devs->len > 0) {
-        s->evdev_ready = TRUE;
-    } else if (!s->evdev_warned) {
+    s->evdev_ready = s->input_devs->len > 0;
+    if (s->input_devs->len == 0 && !s->evdev_warned) {
         s->evdev_warned = TRUE;
         g_printerr("wswitcher: no readable keyboard in /dev/input "
             "(input group/ACL?), using timed fallback\n");
@@ -878,11 +1214,12 @@ static void after_state_update(Switcher *s)
         s->has_state = TRUE;
     }
 
+    if (s->switching)
+        return;
+
     if (s->evdev_ready) {
-        /* Alt+Tab mode: visible only while Super/Mod is held. */
-        if (s->meta_down)
-            show_popup(s, FALSE);
-        else if (s->window && gtk_widget_get_visible(s->window))
+        /* Alt+Tab HUD is shown only by the switcher itself. */
+        if (s->window && gtk_widget_get_visible(s->window))
             hide_popup_now(s);
         return;
     }
@@ -1010,6 +1347,14 @@ static void parse_windows_changed(Switcher *s, JsonNode *payload)
     }
     g_ptr_array_unref(s->windows);
     s->windows = next;
+    mru_prune(s);
+    for (guint i = 0; i < s->windows->len; i++) {
+        WinInfo *win = g_ptr_array_index(s->windows, i);
+        if (win->is_focused) {
+            mru_touch(s, win->id);
+            break;
+        }
+    }
 }
 
 static void parse_window_opened_or_changed(Switcher *s, JsonNode *payload)
@@ -1030,14 +1375,19 @@ static void parse_window_opened_or_changed(Switcher *s, JsonNode *payload)
         if (old->id == win->id) {
             g_ptr_array_index(s->windows, i) = win;
             win_free(old);
+            if (win->is_focused)
+                mru_touch(s, win->id);
             return;
         }
     }
     g_ptr_array_add(s->windows, win);
+    if (win->is_focused)
+        mru_touch(s, win->id);
 }
 
 static void remove_window(Switcher *s, guint64 id)
 {
+    mru_remove(s, id);
     for (guint i = 0; i < s->windows->len; i++) {
         WinInfo *win = g_ptr_array_index(s->windows, i);
         if (win->id == id) {
@@ -1053,6 +1403,8 @@ static void set_window_focus(Switcher *s, gboolean has_id, guint64 id)
         WinInfo *win = g_ptr_array_index(s->windows, i);
         win->is_focused = has_id && win->id == id;
     }
+    if (has_id && id != 0)
+        mru_touch(s, id);
 }
 
 static void update_workspace_activated(Switcher *s, guint64 id,
@@ -1293,6 +1645,7 @@ static void niri_disconnect(Switcher *s, gboolean from_callback,
         close(s->fd);
         s->fd = -1;
     }
+    switcher_cancel(s);
     hide_popup_now(s);
     niri_clear_state(s);
     if (reconnect)
@@ -1404,6 +1757,8 @@ static Switcher *switcher_new(void)
     s->workspaces = g_ptr_array_new_with_free_func(ws_free);
     s->windows = g_ptr_array_new_with_free_func(win_free);
     s->input_devs = g_ptr_array_new_with_free_func(input_dev_free);
+    s->mru = g_array_new(FALSE, FALSE, sizeof(guint64));
+    s->switch_ids = g_array_new(FALSE, FALSE, sizeof(guint64));
     s->inbuf = g_byte_array_new();
     s->display = gdk_display_get_default();
     s->monitor = gdk_display_get_primary_monitor(s->display);
@@ -1490,7 +1845,11 @@ int main(int argc, char **argv)
         g_source_remove(s->reconnect_id);
     if (s->rescan_id != 0)
         g_source_remove(s->rescan_id);
+    if (s->repeat_id != 0)
+        g_source_remove(s->repeat_id);
     g_ptr_array_unref(s->input_devs);
+    g_array_unref(s->mru);
+    g_array_unref(s->switch_ids);
     g_ptr_array_unref(s->workspaces);
     g_ptr_array_unref(s->windows);
     g_byte_array_unref(s->inbuf);
