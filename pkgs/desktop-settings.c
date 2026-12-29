@@ -471,15 +471,15 @@ static void update_wp_sensitivity(SettingsUi *ui)
     gboolean is_image = g_strcmp0(mode, "image") == 0;
     gboolean is_video = g_strcmp0(mode, "video") == 0;
     gboolean is_perlin = g_strcmp0(mode, "perlin") == 0;
-    gboolean is_anim = is_video || is_perlin;
 
     gtk_widget_set_sensitive(ui->wp_color_box, is_color);
     gtk_widget_set_sensitive(ui->wp_image_box, is_image);
     gtk_widget_set_sensitive(ui->wp_video_box, is_video);
     gtk_widget_set_sensitive(ui->wp_perlin_box, is_perlin);
     gtk_widget_set_sensitive(ui->wp_fill_combo, is_color || is_image);
-    gtk_widget_set_sensitive(ui->wp_mute_check, is_anim);
-    gtk_widget_set_sensitive(ui->wp_hwdec_check, is_anim);
+    /* «Без звука» и «Аппаратное декодирование» остаются кликабельными всегда:
+     * они сохраняются для анимированных обоев, даже если сейчас выбран
+     * статичный фон. */
 }
 
 static void apply_wallpaper_ui(SettingsUi *ui)
@@ -936,7 +936,8 @@ static void setup_wallpaper_page(SettingsUi *ui, GtkWidget *notebook)
 
     gtk_box_pack_start(GTK_BOX(page), hint_label(
         "Анимированные обои (Perlin или видео) играют через mpvpaper под "
-        "иконками и панелью. При смене обоев mpvpaper останавливается."),
+        "иконками и панелью. При смене обоев mpvpaper останавливается. "
+        "«Без звука» и «Аппаратное декодирование» применяются к ним."),
         FALSE, FALSE, 0);
 
     GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);

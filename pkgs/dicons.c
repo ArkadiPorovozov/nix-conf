@@ -130,6 +130,7 @@ typedef struct {
     GtkWidget *canvas;
     GdkPixbuf *pixbuf;
     PangoLayout *layout;
+    PangoLayout *layout_full;
     gchar *name;
     gchar *basename;
     GFile *file;
@@ -137,6 +138,7 @@ typedef struct {
     gint y;
     gint w;
     gint h;
+    gint h_full;
     gboolean is_dir;
     gboolean selected;
     gboolean placed;
@@ -660,6 +662,8 @@ static void item_free(gpointer data)
         g_object_unref(it->pixbuf);
     if (it->layout)
         g_object_unref(it->layout);
+    if (it->layout_full)
+        g_object_unref(it->layout_full);
     g_free(it->name);
     g_free(it->basename);
     if (it->file)
@@ -713,8 +717,16 @@ static void drag_cursor_set(GtkWidget *widget, const gchar *name)
     }
 }
 
+static gint item_height_for_label(gint label_h)
+{
+    gint h = ITEM_TOP + g_cfg.icon_size + ITEM_GAP + label_h + 4;
+    if (h < MAX(64, g_cfg.icon_size + 40))
+        h = MAX(64, g_cfg.icon_size + 40);
+    return h;
+}
+
 static PangoLayout *item_layout_new(GtkWidget *canvas, const gchar *text,
-    gint *height_out)
+    gboolean expanded, gint *height_out)
 {
     PangoContext *ctx = gtk_widget_create_pango_context(canvas);
     PangoLayout *layout = pango_layout_new(ctx);
@@ -729,31 +741,36 @@ static PangoLayout *item_layout_new(GtkWidget *canvas, const gchar *text,
     pango_layout_set_width(layout, (item_width() - 8) * PANGO_SCALE);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-    if (pango_layout_get_line_count(layout) > 2) {
-        glong nchars = g_utf8_strlen(text, -1);
-        glong lo = 1;
-        glong hi = nchars > 1 ? nchars - 1 : 1;
-        glong best = 1;
-        while (lo <= hi) {
-            glong mid = (lo + hi) / 2;
-            gchar *prefix = g_utf8_substring(text, 0, mid);
+    if (expanded) {
+        /* Выбранная иконка показывает полное имя без обрезки и лимита строк. */
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    } else {
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+        if (pango_layout_get_line_count(layout) > 2) {
+            glong nchars = g_utf8_strlen(text, -1);
+            glong lo = 1;
+            glong hi = nchars > 1 ? nchars - 1 : 1;
+            glong best = 1;
+            while (lo <= hi) {
+                glong mid = (lo + hi) / 2;
+                gchar *prefix = g_utf8_substring(text, 0, mid);
+                gchar *cand = g_strconcat(prefix, "\342\200\246", NULL);
+                pango_layout_set_text(layout, cand, -1);
+                if (pango_layout_get_line_count(layout) <= 2) {
+                    best = mid;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+                g_free(prefix);
+                g_free(cand);
+            }
+            gchar *prefix = g_utf8_substring(text, 0, best);
             gchar *cand = g_strconcat(prefix, "\342\200\246", NULL);
             pango_layout_set_text(layout, cand, -1);
-            if (pango_layout_get_line_count(layout) <= 2) {
-                best = mid;
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
             g_free(prefix);
             g_free(cand);
         }
-        gchar *prefix = g_utf8_substring(text, 0, best);
-        gchar *cand = g_strconcat(prefix, "\342\200\246", NULL);
-        pango_layout_set_text(layout, cand, -1);
-        g_free(prefix);
-        g_free(cand);
     }
     gint tw = 0;
     gint th = 0;
@@ -761,6 +778,28 @@ static PangoLayout *item_layout_new(GtkWidget *canvas, const gchar *text,
     if (height_out)
         *height_out = th;
     return layout;
+}
+
+static void item_ensure_expanded(DItem *it)
+{
+    if (!it || it->layout_full || !it->canvas || !it->name
+        || !g_cfg.show_labels)
+        return;
+    gint label_h = 0;
+    it->layout_full = item_layout_new(it->canvas, it->name, TRUE, &label_h);
+    it->h_full = item_height_for_label(label_h);
+}
+
+static gint item_visual_height(DItem *it)
+{
+    if (!it)
+        return 0;
+    if (it->selected && g_cfg.show_labels) {
+        item_ensure_expanded(it);
+        if (it->layout_full)
+            return it->h_full;
+    }
+    return it->h;
 }
 
 static DItem *item_new_from_file(GtkWidget *canvas, GFile *file)
@@ -816,11 +855,9 @@ static DItem *item_new_from_file(GtkWidget *canvas, GFile *file)
     it->is_dir = g_file_info_get_file_type(fi) == G_FILE_TYPE_DIRECTORY;
     gint label_h = 0;
     if (g_cfg.show_labels)
-        it->layout = item_layout_new(canvas, it->name, &label_h);
+        it->layout = item_layout_new(canvas, it->name, FALSE, &label_h);
     it->w = item_width();
-    it->h = ITEM_TOP + g_cfg.icon_size + ITEM_GAP + label_h + 4;
-    if (it->h < MAX(64, g_cfg.icon_size + 40))
-        it->h = MAX(64, g_cfg.icon_size + 40);
+    it->h = item_height_for_label(label_h);
     it->placed = positions_get(it->basename, &it->x, &it->y);
 
     if (app)
@@ -974,8 +1011,9 @@ static DItem *canvas_item_at(DCanvas *c, gint x, gint y)
 {
     for (gint i = (gint) c->items->len - 1; i >= 0; i--) {
         DItem *it = g_ptr_array_index(c->items, (guint) i);
+        gint h = item_visual_height(it);
         if (x >= it->x && x < it->x + it->w
-            && y >= it->y && y < it->y + it->h)
+            && y >= it->y && y < it->y + h)
             return it;
     }
     return NULL;
@@ -1001,8 +1039,9 @@ static DItem *canvas_drop_dir_at(DCanvas *c, gint x, gint y)
             continue;
         if (!it->is_dir)
             continue;
+        gint h = item_visual_height(it);
         if (x >= it->x && x < it->x + it->w
-            && y >= it->y && y < it->y + it->h)
+            && y >= it->y && y < it->y + h)
             return it;
     }
     return NULL;
@@ -2041,7 +2080,7 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
             gdk_cairo_set_source_pixbuf(cr, it->pixbuf, px, py);
             cairo_paint(cr);
         }
-        if (it->layout && g_cfg.show_labels) {
+        if (it->layout && g_cfg.show_labels && !it->selected) {
             pango_cairo_update_layout(cr, it->layout);
             gint tx = it->x + (it->w - (item_width() - 8)) / 2;
             gint ty = it->y + ITEM_TOP + g_cfg.icon_size + ITEM_GAP;
@@ -2049,17 +2088,32 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
             cairo_move_to(cr, tx, ty);
             pango_cairo_show_layout(cr, it->layout);
         }
-        if (it->selected) {
-            cairo_save(cr);
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
-            cairo_set_line_width(cr, 1.0);
-            const gdouble sdash[] = { 4.0, 4.0 };
-            cairo_set_dash(cr, sdash, 2, 0);
-            cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
-                it->w - 3.0, it->h - 3.0);
-            cairo_stroke(cr);
-            cairo_restore(cr);
+    }
+    /* Выбранные иконки рисуем поверх соседей: полное имя раскрывается
+     * вниз без обрезки, вместе с пунктирной рамкой выделения. */
+    for (guint i = 0; i < c->items->len; i++) {
+        DItem *it = g_ptr_array_index(c->items, i);
+        if (!it->selected)
+            continue;
+        gint h = item_visual_height(it);
+        if (it->layout_full && g_cfg.show_labels) {
+            PangoLayout *lay = it->layout_full;
+            pango_cairo_update_layout(cr, lay);
+            gint tx = it->x + (it->w - (item_width() - 8)) / 2;
+            gint ty = it->y + ITEM_TOP + g_cfg.icon_size + ITEM_GAP;
+            cairo_set_source_rgb(cr, 1, 1, 1);
+            cairo_move_to(cr, tx, ty);
+            pango_cairo_show_layout(cr, lay);
         }
+        cairo_save(cr);
+        cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
+        cairo_set_line_width(cr, 1.0);
+        const gdouble sdash[] = { 4.0, 4.0 };
+        cairo_set_dash(cr, sdash, 2, 0);
+        cairo_rectangle(cr, it->x + 1.5, it->y + 1.5,
+            it->w - 3.0, h - 3.0);
+        cairo_stroke(cr);
+        cairo_restore(cr);
     }
     if (c->rub_active) {
         gint rx = MIN(c->rub_x1, c->rub_x2);
@@ -2124,6 +2178,9 @@ static gboolean canvas_button_press_cb(GtkWidget *widget,
                 gtk_widget_queue_draw(widget);
                 return TRUE;
             }
+            /* Сразу перерисовать: у выбранной иконки подпись раскрывается
+             * полностью, не дожидаясь отпускания кнопки. */
+            gtk_widget_queue_draw(widget);
             canvas_raise_item(c, it);
             c->press_active = TRUE;
             c->dragging = FALSE;
