@@ -1,0 +1,295 @@
+diff --git a/src/Makefile.am b/src/Makefile.am
+index 1b01297..e40b608 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -65,6 +65,7 @@ base_SOURCES = \
+ 	base/fm-file.c \
+ 	base/fm-file-info.c \
+ 	base/fm-file-launcher.c \
++	base/fm-file-undo.c \
+ 	base/fm-folder.c \
+ 	base/fm-folder-config.c \
+ 	base/fm-icon.c \
+diff --git a/src/base/fm-utils.h b/src/base/fm-utils.h
+index 62cbfa2..4f06ef9 100644
+--- a/src/base/fm-utils.h
++++ b/src/base/fm-utils.h
+@@ -80,6 +80,18 @@ const char *fm_get_home_dir(void);
+ char *fm_uri_subpath_to_native_subpath(const char *subpath, GError **error);
+ void fm_strcatv(char ***strvp, char * const *astrv);
+ 
++typedef struct _FmFileUndoBatch FmFileUndoBatch;
++
++FmFileUndoBatch *fm_file_undo_batch_new(void);
++void fm_file_undo_batch_add(FmFileUndoBatch *batch, const char *src,
++                            const char *dest);
++void fm_file_undo_batch_add_file(FmFileUndoBatch *batch, GFile *src,
++                                 GFile *dest);
++void fm_file_undo_batch_commit(FmFileUndoBatch *batch);
++void fm_file_undo_batch_free(FmFileUndoBatch *batch);
++gboolean fm_file_undo_perform(gboolean undo);
++gboolean fm_file_undo_can(gboolean undo);
++
+ G_END_DECLS
+ 
+ #endif
+diff --git a/src/job/fm-file-ops-job-change-attr.c b/src/job/fm-file-ops-job-change-attr.c
+index ff15e54..c494c05 100644
+--- a/src/job/fm-file-ops-job-change-attr.c
++++ b/src/job/fm-file-ops-job-change-attr.c
+@@ -29,6 +29,7 @@
+ 
+ #include "fm-file-ops-job-change-attr.h"
+ #include "fm-folder.h"
++#include "fm-utils.h"
+ 
+ static const char query[] =  G_FILE_ATTRIBUTE_STANDARD_TYPE","
+                                G_FILE_ATTRIBUTE_STANDARD_NAME","
+@@ -38,7 +39,8 @@ static const char query[] =  G_FILE_ATTRIBUTE_STANDARD_TYPE","
+                                G_FILE_ATTRIBUTE_STANDARD_DISPLAY_NAME;
+ 
+ static gboolean _fm_file_ops_job_change_attr_file(FmFileOpsJob* job, GFile* gf,
+-                                                  GFileInfo* inf, FmFolder *folder)
++                                                  GFileInfo* inf, FmFolder *folder,
++                                                  FmFileUndoBatch *undo)
+ {
+     GError* err = NULL;
+     FmJob* fmjob = FM_JOB(job);
+@@ -153,6 +155,8 @@ _retry_disp_name:
+         }
+         else
+         {
++            if (undo)
++                fm_file_undo_batch_add_file(undo, gf, renamed);
+             g_object_unref(renamed);
+             changed = TRUE;
+         }
+@@ -253,7 +257,7 @@ _retry_enum_children:
+             if(inf)
+             {
+                 GFile* sub = g_file_get_child(gf, g_file_info_get_name(inf));
+-                ret = _fm_file_ops_job_change_attr_file(job, sub, inf, sub_folder);
++                ret = _fm_file_ops_job_change_attr_file(job, sub, inf, sub_folder, NULL);
+                 g_object_unref(sub);
+                 g_object_unref(inf);
+                 if(!ret) /* _fm_file_ops_job_change_attr_file() failed */
+@@ -286,6 +290,7 @@ _retry_enum_children:
+ gboolean _fm_file_ops_job_change_attr_run(FmFileOpsJob* job)
+ {
+     GList* l;
++    FmFileUndoBatch *undo = NULL;
+ 
+     /* prepare the job, count total work needed with FmDeepCountJob */
+     if(job->recursive)
+@@ -319,19 +324,27 @@ gboolean _fm_file_ops_job_change_attr_run(FmFileOpsJob* job)
+         g_error_free(error);
+         return FALSE;
+     }
++    if (job->display_name && !job->recursive)
++        undo = fm_file_undo_batch_new();
+     for(; ! fm_job_is_cancelled(FM_JOB(job)) && l;l=l->next)
+     {
+         gboolean ret;
+         GFile* src = fm_path_to_gfile(FM_PATH(l->data));
+         FmFolder *folder = fm_folder_find_by_path(l->data);
+ 
+-        ret = _fm_file_ops_job_change_attr_file(job, src, NULL, folder);
++        ret = _fm_file_ops_job_change_attr_file(job, src, NULL, folder, undo);
+         g_object_unref(src);
+         if (folder)
+             g_object_unref(folder);
+ 
+         if(!ret) /* error! */
++        {
++            if (undo)
++                fm_file_undo_batch_commit(undo);
+             return FALSE;
++        }
+     }
++    if (undo)
++        fm_file_undo_batch_commit(undo);
+     return TRUE;
+ }
+diff --git a/src/job/fm-file-ops-job-delete.c b/src/job/fm-file-ops-job-delete.c
+index 877bedb..a1d62a0 100644
+--- a/src/job/fm-file-ops-job-delete.c
++++ b/src/job/fm-file-ops-job-delete.c
+@@ -486,7 +486,7 @@ _retry_get_orig_path:
+                 fm_path_unref(orig_fm_path);
+                 /* ensure the existence of parent folder. */
+                 if(ensure_parent_dir(fmjob, orig_path))
+-                    ret = _fm_file_ops_job_move_file(job, gf, inf, orig_path, path, src_folder, dst_folder);
++                    ret = _fm_file_ops_job_move_file(job, gf, inf, orig_path, path, src_folder, dst_folder, NULL);
+                 if (src_folder)
+                     g_object_unref(src_folder);
+                 if (dst_folder)
+diff --git a/src/job/fm-file-ops-job-xfer.c b/src/job/fm-file-ops-job-xfer.c
+index 8a62e87..acf8a6d 100644
+--- a/src/job/fm-file-ops-job-xfer.c
++++ b/src/job/fm-file-ops-job-xfer.c
+@@ -89,7 +89,8 @@ static gboolean _fm_file_ops_job_check_paths(FmFileOpsJob* job, GFile* src, GFil
+ static gboolean _fm_file_ops_job_copy_file(FmFileOpsJob* job, GFile* src,
+                                            GFileInfo* inf, GFile* dest,
+                                            FmFolder *src_folder, /* if move */
+-                                           FmFolder *dest_folder)
++                                           FmFolder *dest_folder,
++                                           GFile **dest_out)
+ {
+     gboolean ret = FALSE;
+     gboolean delete_src = FALSE;
+@@ -102,6 +103,10 @@ static gboolean _fm_file_ops_job_copy_file(FmFileOpsJob* job, GFile* src,
+     FmPath *fm_dest;
+     guint32 mode;
+     gboolean skip_dir_content = FALSE;
++    gboolean merged_existing = FALSE;
++
++    if (dest_out)
++        *dest_out = NULL;
+ 
+     job->supported_options = FM_FILE_OP_RENAME | FM_FILE_OP_SKIP | FM_FILE_OP_OVERWRITE;
+     if( G_LIKELY(inf) )
+@@ -183,6 +188,7 @@ _retry_mkdir:
+                         break;
+                     case FM_FILE_OP_OVERWRITE:
+                         dir_created = TRUE; /* pretend that dir creation succeeded */
++                        merged_existing = TRUE;
+                         break;
+                     case FM_FILE_OP_CANCEL:
+                         fm_job_cancel(fmjob);
+@@ -295,7 +301,7 @@ _retry_enum_children:
+                                         tmp_basename ? tmp_basename : g_file_info_get_name(inf));
+                                 g_free(tmp_basename);
+ 
+-                                ret2 = _fm_file_ops_job_copy_file(job, sub, inf, sub_dest, sub_src, sub_folder);
++                                ret2 = _fm_file_ops_job_copy_file(job, sub, inf, sub_dest, sub_src, sub_folder, NULL);
+                                 g_object_unref(sub);
+                                 g_object_unref(sub_dest);
+ 
+@@ -482,6 +488,10 @@ _file_copied:
+     if( !fm_job_is_cancelled(fmjob) && ret && delete_src )
+         ret = _fm_file_ops_job_delete_file(fmjob, src, inf, src_folder, TRUE); /* delete the source file. */
+ 
++    if (dest_out && ret && job->type == FM_FILE_OP_MOVE && delete_src
++        && !merged_existing && !fm_job_is_cancelled(fmjob))
++        *dest_out = g_object_ref(dest);
++
+     if(new_dest)
+         g_object_unref(new_dest);
+ 
+@@ -490,7 +500,8 @@ _file_copied:
+ 
+ gboolean _fm_file_ops_job_move_file(FmFileOpsJob* job, GFile* src,
+                                     GFileInfo* inf, GFile* dest, FmPath *src_path,
+-                                    FmFolder *src_folder, FmFolder *dest_folder)
++                                    FmFolder *src_folder, FmFolder *dest_folder,
++                                    FmFileUndoBatch *undo)
+ {
+     GError* err = NULL;
+     FmJob* fmjob = FM_JOB(job);
+@@ -577,7 +588,7 @@ _retry_move:
+                                     GFile* child = g_file_get_child(src, g_file_info_get_name(child_inf));
+                                     GFile* child_dest = g_file_get_child(dest, g_file_info_get_name(child_inf));
+                                     FmPath *child_path = fm_path_new_for_gfile(child);
+-                                    _fm_file_ops_job_move_file(job, child, child_inf, child_dest, child_path, sub_src_folder, sub_dest_folder);
++                                    _fm_file_ops_job_move_file(job, child, child_inf, child_dest, child_path, sub_src_folder, sub_dest_folder, NULL);
+                                     g_object_unref(child);
+                                     g_object_unref(child_dest);
+                                     g_object_unref(child_inf);
+@@ -647,6 +658,8 @@ _retry_move:
+         }
+         else
+         {
++            if (undo && job->type == FM_FILE_OP_MOVE)
++                fm_file_undo_batch_add_file(undo, src, dest);
+             if (src_folder)
+                 _fm_folder_event_file_deleted(src_folder, src_path);
+             if (!dest_folder || !_fm_folder_event_file_added(dest_folder, fm_dest))
+@@ -665,7 +678,13 @@ _retry_move:
+     {
+         /* use copy & delete */
+         /* source file will be deleted in _fm_file_ops_job_copy_file() */
+-        ret = _fm_file_ops_job_copy_file(job, src, inf, dest, src_folder, dest_folder);
++        GFile *actual_dest = NULL;
++        ret = _fm_file_ops_job_copy_file(job, src, inf, dest, src_folder,
++                                         dest_folder, &actual_dest);
++        if (ret && actual_dest && undo && job->type == FM_FILE_OP_MOVE)
++            fm_file_undo_batch_add_file(undo, src, actual_dest);
++        if (actual_dest)
++            g_object_unref(actual_dest);
+     }
+ 
+     if(new_dest)
+@@ -752,7 +771,7 @@ gboolean _fm_file_ops_job_copy_run(FmFileOpsJob* job)
+         dest = g_file_get_child(dest_dir,
+                         tmp_basename ? tmp_basename : fm_path_get_basename(path));
+         g_free(tmp_basename);
+-        if(!_fm_file_ops_job_copy_file(job, src, NULL, dest, NULL, df))
++        if(!_fm_file_ops_job_copy_file(job, src, NULL, dest, NULL, df, NULL))
+             ret = FALSE;
+         g_object_unref(src);
+         if(dest != NULL)
+@@ -784,9 +803,11 @@ gboolean _fm_file_ops_job_move_run(FmFileOpsJob* job)
+     FmDeepCountJob* dc;
+     FmPath *parent = NULL;
+     FmFolder *df, *sf = NULL;
++    FmFileUndoBatch *undo;
+ 
+     /* get information of destination folder */
+     g_return_val_if_fail(job->dest, FALSE);
++    undo = fm_file_undo_batch_new();
+     dest_dir = fm_path_to_gfile(job->dest);
+ _retry_query_dest_info:
+     inf = g_file_query_info(dest_dir, G_FILE_ATTRIBUTE_STANDARD_IS_VIRTUAL","
+@@ -810,6 +831,7 @@ _retry_query_dest_info:
+         else
+         {
+             g_object_unref(dest_dir);
++            fm_file_undo_batch_commit(undo);
+             return FALSE;
+         }
+     }
+@@ -824,6 +846,7 @@ _retry_query_dest_info:
+     {
+         g_object_unref(dest_dir);
+         g_object_unref(dc);
++        fm_file_undo_batch_commit(undo);
+         return FALSE;
+     }
+     g_object_unref(dc);
+@@ -881,7 +904,8 @@ _retry_query_dest_info:
+                         tmp_basename ? tmp_basename : fm_path_get_basename(path));
+         g_free(tmp_basename);
+ 
+-        if(!_fm_file_ops_job_move_file(job, src, NULL, dest, path, sf, df))
++        if(!_fm_file_ops_job_move_file(job, src, NULL, dest, path, sf, df,
++                                       undo))
+             ret = FALSE;
+         g_object_unref(src);
+         if(dest != NULL)
+@@ -903,5 +927,6 @@ _retry_query_dest_info:
+     }
+ 
+     g_object_unref(dest_dir);
++    fm_file_undo_batch_commit(undo);
+     return ret;
+ }
+diff --git a/src/job/fm-file-ops-job-xfer.h b/src/job/fm-file-ops-job-xfer.h
+index d3e82b3..01a9fb3 100644
+--- a/src/job/fm-file-ops-job-xfer.h
++++ b/src/job/fm-file-ops-job-xfer.h
+@@ -27,13 +27,14 @@
+ #include <gio/gio.h>
+ #include "fm-file-ops-job.h"
+ #include "fm-folder.h"
++#include "fm-utils.h"
+ 
+ G_BEGIN_DECLS
+ 
+ /* gboolean _fm_file_ops_job_copy_file(FmFileOpsJob* job, GFile* src, GFileInfo* inf, GFile* dest); */
+ gboolean _fm_file_ops_job_copy_run(FmFileOpsJob* job);
+ 
+-gboolean _fm_file_ops_job_move_file(FmFileOpsJob* job, GFile* src, GFileInfo* inf, GFile* dest, FmPath *src_path, FmFolder *src_folder, FmFolder *dst_folder);
++gboolean _fm_file_ops_job_move_file(FmFileOpsJob* job, GFile* src, GFileInfo* inf, GFile* dest, FmPath *src_path, FmFolder *src_folder, FmFolder *dst_folder, FmFileUndoBatch *undo);
+ gboolean _fm_file_ops_job_move_run(FmFileOpsJob* job);
+ 
+ G_END_DECLS

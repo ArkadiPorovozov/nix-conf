@@ -28,6 +28,7 @@ stdenv.mkDerivation {
     runHook preBuild
     mkdir -p build
     cp $src build/dicons.c
+    cp ${./fundo.h} build/fundo.h
     $CC $CFLAGS \
       -DTERMINAL_BIN='"${xfce4-terminal}/bin/xfce4-terminal"' \
       -DFILE_MANAGER_BIN='"${pcmanfm}/bin/pcmanfm"' \

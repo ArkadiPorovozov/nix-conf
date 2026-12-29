@@ -53,7 +53,14 @@
           patches = (old.patches or [ ]) ++ [
             (builtins.toFile "libfm-selection.patch" (builtins.readFile ../pkgs/libfm-selection.patch))
             (builtins.toFile "libfm-tabs.patch" (builtins.readFile ../pkgs/libfm-tabs.patch))
+            (builtins.toFile "libfm-undo.patch" (builtins.readFile ../pkgs/libfm-undo.patch))
           ];
+          # Shared file-move undo journal: dicons and libfm compile the same
+          # header/source pair so Ctrl+Z in either app sees the same history.
+          postPatch = (old.postPatch or "") + ''
+            cp ${../pkgs/fundo.h} src/base/fundo.h
+            cp ${../pkgs/fm-file-undo.c} src/base/fm-file-undo.c
+          '';
         });
         # PCManFM 1.4.0 не умеет выделять файл из командной строки и не
         # поддерживает org.freedesktop.FileManager1. Патч добавляет
@@ -61,6 +68,7 @@
         pcmanfm = (prev.pcmanfm.override { inherit libfm; }).overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             (builtins.toFile "pcmanfm-select.patch" (builtins.readFile ../pkgs/pcmanfm-select.patch))
+            (builtins.toFile "pcmanfm-undo.patch" (builtins.readFile ../pkgs/pcmanfm-undo.patch))
           ];
         });
       in
