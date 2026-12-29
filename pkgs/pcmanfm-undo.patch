@@ -22,10 +22,18 @@ index 8ca7424..32c118a 100644
          {"Copy", GTK_STOCK_COPY, NULL, NULL, NULL, G_CALLBACK(bounce_action)},
          {"Paste", GTK_STOCK_PASTE, NULL, NULL, NULL, G_CALLBACK(bounce_action)},
 diff --git a/src/main-win.c b/src/main-win.c
-index 49fc53b..8ed0091 100644
+index 49fc53b..e6d3862 100644
 --- a/src/main-win.c
 +++ b/src/main-win.c
-@@ -89,6 +89,11 @@ static void on_go_network(GtkAction* act, FmMainWin* win);
+@@ -53,6 +53,7 @@ G_DEFINE_TYPE(FmMainWin, fm_main_win, GTK_TYPE_WINDOW);
+ static void update_statusbar(FmMainWin* win);
+ 
+ static gboolean on_focus_in(GtkWidget* w, GdkEventFocus* evt);
++static void on_active_changed(GObject* object, GParamSpec* pspec, gpointer user_data);
+ static gboolean on_key_press_event(GtkWidget* w, GdkEventKey* evt);
+ static gboolean on_button_press_event(GtkWidget* w, GdkEventButton* evt);
+ static gboolean on_scroll_event(GtkWidget* w, GdkEventScroll* evt);
+@@ -89,6 +90,11 @@ static void on_go_network(GtkAction* act, FmMainWin* win);
  static void on_go_apps(GtkAction* act, FmMainWin* win);
  static void on_go_connect(GtkAction* act, FmMainWin* win);
  static void on_reload(GtkAction* act, FmMainWin* win);
@@ -37,7 +45,46 @@ index 49fc53b..8ed0091 100644
  #if FM_CHECK_VERSION(1, 0, 2)
  static void on_filter(GtkAction* act, FmMainWin* win);
  #endif
-@@ -2490,6 +2495,18 @@ static gboolean on_key_press_event(GtkWidget* w, GdkEventKey* evt)
+@@ -1472,6 +1478,30 @@ static gboolean on_focus_in(GtkWidget* w, GdkEventFocus* evt)
+     return GTK_WIDGET_CLASS(fm_main_win_parent_class)->focus_in_event(w, evt);
+ }
+ 
++static void on_active_changed(GObject* object, GParamSpec* pspec, gpointer user_data)
++{
++    FmMainWin* win = FM_MAIN_WIN(object);
++    GtkNotebook* nb;
++    int n, i;
++    (void)pspec;
++    (void)user_data;
++
++    /* Selection belongs to the active window only: don't keep a file
++     * highlighted in both the desktop and PCManFM at the same time. */
++    if(gtk_window_is_active(GTK_WINDOW(win)))
++        return;
++    if(!win->notebook)
++        return;
++    nb = GTK_NOTEBOOK(win->notebook);
++    n = gtk_notebook_get_n_pages(nb);
++    for(i = 0; i < n; i++)
++    {
++        GtkWidget* page = gtk_notebook_get_nth_page(nb, i);
++        if(page && FM_IS_TAB_PAGE(page) && FM_TAB_PAGE(page)->folder_view)
++            fm_folder_view_unselect_all(FM_TAB_PAGE(page)->folder_view);
++    }
++}
++
+ static void on_new_win(GtkAction* act, FmMainWin* win)
+ {
+     FmPath* path = fm_tab_page_get_cwd(win->current_page);
+@@ -1702,6 +1732,7 @@ FmMainWin* fm_main_win_add_win(FmMainWin* win, FmPath* path)
+         gtk_window_maximize(GTK_WINDOW(win));
+     gtk_widget_show_all(GTK_WIDGET(win));
+     g_signal_connect(win, "window-state-event", G_CALLBACK(on_window_state_event), win);
++    g_signal_connect(win, "notify::is-active", G_CALLBACK(on_active_changed), NULL);
+     /* create new tab */
+     fm_main_win_add_tab(win, path);
+     gtk_window_present(GTK_WINDOW(win));
+@@ -2490,6 +2521,18 @@ static gboolean on_key_press_event(GtkWidget* w, GdkEventKey* evt)
              switch_to_prev_tab(win);
              return TRUE;
          }
@@ -56,7 +103,7 @@ index 49fc53b..8ed0091 100644
      }
      else if(modifier == (GDK_CONTROL_MASK|GDK_SHIFT_MASK)) /* Ctrl + Shift */
      {
-@@ -2499,6 +2516,12 @@ static gboolean on_key_press_event(GtkWidget* w, GdkEventKey* evt)
+@@ -2499,6 +2542,12 @@ static gboolean on_key_press_event(GtkWidget* w, GdkEventKey* evt)
              switch_to_prev_tab(win);
              return TRUE;
          }
@@ -69,7 +116,7 @@ index 49fc53b..8ed0091 100644
      }
      else if(evt->keyval == '/' || evt->keyval == '~')
      {
-@@ -2579,6 +2602,58 @@ static void on_reload(GtkAction* act, FmMainWin* win)
+@@ -2579,6 +2628,58 @@ static void on_reload(GtkAction* act, FmMainWin* win)
      fm_tab_page_reload(page);
  }
  

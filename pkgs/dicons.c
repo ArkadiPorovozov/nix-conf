@@ -3263,6 +3263,11 @@ static void desktop_blur(GtkWidget *canvas)
         g_object_get_data(G_OBJECT(canvas), "menu-box"));
     if (menu_box && gtk_widget_get_visible(menu_box))
         gtk_widget_hide(menu_box);
+    DCanvas *c = canvas_data(canvas);
+    if (c) {
+        canvas_unselect_all(c);
+        gtk_widget_queue_draw(canvas);
+    }
 }
 
 static gboolean window_focus_out_cb(GtkWidget *widget, GdkEventFocus *event,
