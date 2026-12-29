@@ -1,14 +1,15 @@
 /*
- * wswitcher - Win98-style workspace switcher overlay for Niri.
+ * wswitcher - Win98-style Alt+Tab HUD for Niri workspaces and windows.
  *
- * GTK3 + gtk-layer-shell (layer TOP, anchored to the right edge and
- * vertically centered, never takes keyboard focus). Reads the Niri IPC
- * event stream and shows a compact right-edge menu for a short time whenever
- * the focused workspace changes:
- *   - only occupied workspaces are shown, as small numbered squares;
- *   - the focused one is inverted; no window titles are listed;
- *   - nine named workspaces always exist, so empty ones can still be switched
- *     to with Mod+1..9, Mod+U/I or Mod+Tab, but they stay hidden in the menu.
+ * GTK3 + gtk-layer-shell (layer TOP, centred on the monitor, never takes
+ * keyboard focus). Reads the Niri IPC event stream and shows a compact card
+ * with the focused workspace and its windows (focused window inverted).
+ *
+ * The HUD is visible only while the Super/Mod key is held (the modifier
+ * state is read directly from /dev/input/event*): hold Mod, switch
+ * workspaces/windows with the usual Niri binds, release Mod -> the HUD
+ * disappears immediately. If evdev is not readable, falls back to showing
+ * the same card for ~1.8 s after a workspace switch.
  *
  * Colours and font follow themes/win98-standard.nix (Win98Dark, Monocraft):
  * #101010 / #1a1a1a / #242424 backgrounds, #ffffff text, #a0a0a0 dim,
@@ -22,27 +23,33 @@
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/input.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-#define PANEL_MIN_W 34
-#define PANEL_MAX_W 72
-#define PANEL_BORDER 1
-#define PANEL_PAD_X 4
-#define PANEL_PAD_Y 4
-#define WS_ROW_H 22
-#define WS_ROW_GAP 2
+#define HUD_MIN_W 160
+#define HUD_MAX_W 340
+#define HUD_MAX_TEXT_W 300
+#define HUD_BORDER 1
+#define HUD_PAD_X 8
+#define HUD_PAD_Y 6
+#define HUD_HEADER_H 22
+#define HUD_ROW_H 22
+#define HUD_ROW_GAP 2
+#define HUD_SEP_GAP 4
 #define SHOW_MS 1800
 #define RECONNECT_MS 2000
+#define RESCAN_MS 2000
 #define MAX_READ_BUFFER (1024 * 1024)
-#define EDGE_MARGIN_RIGHT 10
 
 #define FONT_WS "Monocraft 11"
 
@@ -77,6 +84,9 @@ typedef struct {
     guint64 workspace_id;
     gboolean is_focused;
     gboolean is_urgent;
+    gboolean pos_valid;
+    gint64 pos_col;
+    gint64 pos_row;
 } WinInfo;
 
 typedef struct {
@@ -87,6 +97,12 @@ typedef struct {
 
     GPtrArray *workspaces;
     GPtrArray *windows;
+
+    GPtrArray *input_devs;
+    guint rescan_id;
+    gboolean evdev_ready;
+    gboolean evdev_warned;
+    gboolean meta_down;
 
     int panel_w;
     int panel_h;
@@ -101,8 +117,17 @@ typedef struct {
     GByteArray *inbuf;
 } Switcher;
 
+typedef struct {
+    Switcher *s;
+    int fd;
+    guint watch_id;
+    gboolean meta_l;
+    gboolean meta_r;
+    char *path;
+} InputDev;
+
 static void refresh_popup(Switcher *s);
-static void show_popup(Switcher *s);
+static void show_popup(Switcher *s, gboolean timed);
 static void after_state_update(Switcher *s);
 static void niri_connect(Switcher *s);
 static void niri_disconnect(Switcher *s, gboolean from_callback, gboolean reconnect);
@@ -250,6 +275,20 @@ static guint64 current_focused_id(Switcher *s)
     return 0;
 }
 
+static WsInfo *hud_workspace(Switcher *s)
+{
+    WsInfo *ws = focused_workspace(s);
+    if (ws)
+        return ws;
+    guint64 id = current_focused_id(s);
+    return id ? find_workspace(s, id) : NULL;
+}
+
+static gboolean has_hud_content(Switcher *s)
+{
+    return hud_workspace(s) != NULL;
+}
+
 /* ------------------------------------------------------------------------- */
 /* data collection                                                           */
 /* ------------------------------------------------------------------------- */
@@ -298,30 +337,22 @@ static GPtrArray *visible_workspaces(Switcher *s)
     return out;
 }
 
-static gboolean workspace_has_windows(Switcher *s, guint64 workspace_id)
+static guint workspace_position(Switcher *s, WsInfo *ws)
 {
-    if (!s->windows || workspace_id == 0)
-        return FALSE;
-    for (guint i = 0; i < s->windows->len; i++) {
-        WinInfo *win = g_ptr_array_index(s->windows, i);
-        if (win->has_workspace && win->workspace_id == workspace_id)
-            return TRUE;
-    }
-    return FALSE;
-}
-
-/* Occupied workspaces of the focused output, sorted by position. */
-static GPtrArray *popup_workspaces(Switcher *s)
-{
+    if (!ws)
+        return 1;
+    if (ws->idx > 0)
+        return (guint) ws->idx;
     GPtrArray *vis = visible_workspaces(s);
-    GPtrArray *out = g_ptr_array_new();
+    guint pos = 1;
     for (guint i = 0; i < vis->len; i++) {
-        WsInfo *ws = g_ptr_array_index(vis, i);
-        if (workspace_has_windows(s, ws->id))
-            g_ptr_array_add(out, ws);
+        if (g_ptr_array_index(vis, i) == ws) {
+            pos = i + 1;
+            break;
+        }
     }
     g_ptr_array_unref(vis);
-    return out;
+    return pos;
 }
 
 static char *workspace_label(const WsInfo *ws, guint position)
@@ -331,6 +362,57 @@ static char *workspace_label(const WsInfo *ws, guint position)
     if (ws->name && ws->name[0] != '\0')
         return g_strdup(ws->name);
     return g_strdup_printf("%u", position);
+}
+
+static gint win_cmp(gconstpointer a, gconstpointer b)
+{
+    const WinInfo *wa = *(WinInfo * const *) a;
+    const WinInfo *wb = *(WinInfo * const *) b;
+    if (wa->pos_valid != wb->pos_valid)
+        return wa->pos_valid ? -1 : 1;
+    if (wa->pos_valid) {
+        if (wa->pos_col != wb->pos_col)
+            return wa->pos_col < wb->pos_col ? -1 : 1;
+        if (wa->pos_row != wb->pos_row)
+            return wa->pos_row < wb->pos_row ? -1 : 1;
+    }
+    if (wa->is_focused != wb->is_focused)
+        return wa->is_focused ? -1 : 1;
+    if (wa->id != wb->id)
+        return wa->id < wb->id ? -1 : 1;
+    return 0;
+}
+
+/* Windows of one workspace, sorted by layout position. Pointers stay owned
+ * by Switcher: returned array only needs unref. */
+static GPtrArray *hud_windows(Switcher *s, guint64 workspace_id)
+{
+    GPtrArray *out = g_ptr_array_new();
+    if (!s->windows || workspace_id == 0)
+        return out;
+    for (guint i = 0; i < s->windows->len; i++) {
+        WinInfo *win = g_ptr_array_index(s->windows, i);
+        if (win->has_workspace && win->workspace_id == workspace_id)
+            g_ptr_array_add(out, win);
+    }
+    g_ptr_array_sort(out, win_cmp);
+    return out;
+}
+
+static const char *window_display_title(const WinInfo *win)
+{
+    if (win->title && win->title[0] != '\0')
+        return win->title;
+    if (win->app_id && win->app_id[0] != '\0')
+        return win->app_id;
+    return "Window";
+}
+
+static char *win_count_label(guint n)
+{
+    if (n == 1)
+        return g_strdup("1 window");
+    return g_strdup_printf("%u windows", n);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -369,24 +451,45 @@ static void draw_text(GtkWidget *widget, cairo_t *cr, const char *text,
 
 static void compute_layout(Switcher *s, int *out_w, int *out_h)
 {
-    int max_w = PANEL_MIN_W;
-    int tw = 0, th = 0;
-    GPtrArray *rows = popup_workspaces(s);
+    WsInfo *ws = hud_workspace(s);
+    GPtrArray *wins = hud_windows(s, ws ? ws->id : 0);
 
-    for (guint i = 0; i < rows->len; i++) {
-        WsInfo *ws = g_ptr_array_index(rows, i);
-        char *label = workspace_label(ws, i + 1);
-        measure_text(s->canvas, label, FONT_WS, &tw, &th);
-        max_w = MAX(max_w, tw + 2 * (PANEL_BORDER + PANEL_PAD_X) + 8);
-        g_free(label);
+    char *label = ws ? workspace_label(ws, workspace_position(s, ws))
+                     : g_strdup("?");
+    char *header = g_strdup_printf("Workspace %s", label);
+    char *count = win_count_label(wins->len);
+    g_free(label);
+
+    int hw = 0, hh = 0, cw = 0, ch = 0, tw = 0, th = 0;
+    measure_text(s->canvas, header, FONT_WS, &hw, &hh);
+    measure_text(s->canvas, count, FONT_WS, &cw, &ch);
+    int inner_need = hw + 16 + cw;
+    for (guint i = 0; i < wins->len; i++) {
+        WinInfo *win = g_ptr_array_index(wins, i);
+        measure_text(s->canvas, window_display_title(win), FONT_WS, &tw, &th);
+        if (tw > HUD_MAX_TEXT_W)
+            tw = HUD_MAX_TEXT_W;
+        if (tw > inner_need)
+            inner_need = tw;
     }
+    g_free(header);
+    g_free(count);
 
-    int n = (int) rows->len;
-    int h = 2 * PANEL_BORDER + 2 * PANEL_PAD_Y
-        + n * WS_ROW_H + (n > 1 ? (n - 1) * WS_ROW_GAP : 0);
-    g_ptr_array_unref(rows);
+    int w = inner_need + 2 * (HUD_BORDER + HUD_PAD_X);
+    if (w < HUD_MIN_W)
+        w = HUD_MIN_W;
+    if (w > HUD_MAX_W)
+        w = HUD_MAX_W;
 
-    *out_w = CLAMP(max_w, PANEL_MIN_W, PANEL_MAX_W);
+    guint n = wins->len;
+    int rows_h = n > 0
+        ? (int) n * HUD_ROW_H + ((int) n - 1) * HUD_ROW_GAP
+        : HUD_ROW_H;
+    int h = 2 * HUD_BORDER + 2 * HUD_PAD_Y + HUD_HEADER_H
+        + 2 * HUD_SEP_GAP + 1 + rows_h;
+    g_ptr_array_unref(wins);
+
+    *out_w = w;
     *out_h = h;
 }
 
@@ -403,49 +506,90 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
     if (w < 4 || h < 4)
         return FALSE;
 
-    /* Panel background. */
+    /* HUD background. */
     set_rgb(cr, COL_BG2);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
-    GPtrArray *rows = popup_workspaces(s);
-    WsInfo *focused = focused_workspace(s);
-    int inner_x = PANEL_BORDER + PANEL_PAD_X;
+    WsInfo *ws = hud_workspace(s);
+    GPtrArray *wins = hud_windows(s, ws ? ws->id : 0);
+    int inner_x = HUD_BORDER + HUD_PAD_X;
     int inner_w = w - 2 * inner_x;
-    int y = PANEL_BORDER + PANEL_PAD_Y;
+    int y = HUD_BORDER + HUD_PAD_Y;
+
+    /* Header: grey non-bold workspace label + window count. */
+    char *label = ws ? workspace_label(ws, workspace_position(s, ws))
+                     : g_strdup("?");
+    char *header = g_strdup_printf("Workspace %s", label);
+    g_free(label);
+    char *count = win_count_label(wins->len);
+    int cw = 0, ch = 0, hw = 0, hh = 0;
+    measure_text(widget, count, FONT_WS, &cw, &ch);
+    measure_text(widget, header, FONT_WS, &hw, &hh);
+    int header_max = inner_w - cw - 12;
+    if (header_max < 0)
+        header_max = 0;
+    if (header_max > 0)
+        draw_text(widget, cr, header, FONT_WS, inner_x,
+            y + (HUD_HEADER_H - hh) / 2, COL_DIM, header_max);
+    draw_text(widget, cr, count, FONT_WS, inner_x + inner_w - cw,
+        y + (HUD_HEADER_H - ch) / 2, COL_DIM, 0);
+    g_free(header);
+    g_free(count);
+    y += HUD_HEADER_H + HUD_SEP_GAP;
+
+    /* Thin separator under the header. */
+    set_rgb(cr, COL_BLIGHT);
+    cairo_rectangle(cr, inner_x, y, inner_w, 1);
+    cairo_fill(cr);
+    y += 1 + HUD_SEP_GAP;
+
     int tw = 0, th = 0;
+    if (wins->len == 0) {
+        set_rgb(cr, COL_BG3);
+        cairo_rectangle(cr, inner_x, y, inner_w, HUD_ROW_H);
+        cairo_fill(cr);
+        set_rgb(cr, COL_BLIGHT);
+        cairo_set_line_width(cr, 1.0);
+        cairo_rectangle(cr, inner_x + 0.5, y + 0.5,
+            inner_w - 1.0, HUD_ROW_H - 1.0);
+        cairo_stroke(cr);
+        const char *empty = "No windows";
+        measure_text(widget, empty, FONT_WS, &tw, &th);
+        draw_text(widget, cr, empty, FONT_WS, inner_x + (inner_w - tw) / 2,
+            y + (HUD_ROW_H - th) / 2, COL_DIM, 0);
+    }
 
-    for (guint i = 0; i < rows->len; i++) {
-        WsInfo *ws = g_ptr_array_index(rows, i);
-        gboolean active = focused ? (ws->id == focused->id) : ws->is_active;
-        gboolean urgent = ws->is_urgent;
+    for (guint i = 0; i < wins->len; i++) {
+        WinInfo *win = g_ptr_array_index(wins, i);
+        gboolean active = win->is_focused;
+        gboolean urgent = win->is_urgent;
 
-        /* Occupied workspace square: active is inverted (no blue). */
+        /* Focused window row is inverted (white); no blue. */
         set_rgb(cr, active ? COL_FG : COL_BG3);
-        cairo_rectangle(cr, inner_x, y, inner_w, WS_ROW_H);
+        cairo_rectangle(cr, inner_x, y, inner_w, HUD_ROW_H);
         cairo_fill(cr);
         if (!active) {
             set_rgb(cr, COL_BLIGHT);
             cairo_set_line_width(cr, 1.0);
             cairo_rectangle(cr, inner_x + 0.5, y + 0.5,
-                inner_w - 1.0, WS_ROW_H - 1.0);
+                inner_w - 1.0, HUD_ROW_H - 1.0);
             cairo_stroke(cr);
         }
         if (urgent) {
             set_rgb(cr, COL_RED);
-            cairo_rectangle(cr, inner_x, y, 3, WS_ROW_H);
+            cairo_rectangle(cr, inner_x, y, 3, HUD_ROW_H);
             cairo_fill(cr);
         }
 
-        char *label = workspace_label(ws, i + 1);
-        measure_text(widget, label, FONT_WS, &tw, &th);
-        guint32 number_color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
-        draw_text(widget, cr, label, FONT_WS, inner_x + (inner_w - tw) / 2,
-            y + (WS_ROW_H - th) / 2, number_color, 0);
-        g_free(label);
-        y += WS_ROW_H + WS_ROW_GAP;
+        const char *title = window_display_title(win);
+        measure_text(widget, title, FONT_WS, &tw, &th);
+        guint32 color = active ? COL_BLACK : (urgent ? COL_RED2 : COL_FG);
+        draw_text(widget, cr, title, FONT_WS, inner_x + 8,
+            y + (HUD_ROW_H - th) / 2, color, MAX(0, inner_w - 16));
+        y += HUD_ROW_H + HUD_ROW_GAP;
     }
-    g_ptr_array_unref(rows);
+    g_ptr_array_unref(wins);
 
     /* Thin Win98Dark outer border (no solid white frame). */
     set_rgb(cr, COL_BLIGHT);
@@ -476,10 +620,10 @@ static void refresh_popup(Switcher *s)
     }
     /* Margins are relative to this layer surface's monitor. The window is
      * anchored to all four edges, so the compositor itself sizes it to the
-     * area between the margins. Margins add up to the exact panel w x h:
-     * right-aligned 10 px from the edge and centered vertically. */
-    int right_margin = EDGE_MARGIN_RIGHT;
-    int left_margin = MAX(0, geo.width - w - right_margin);
+     * area between the margins. Margins add up to the exact HUD w x h,
+     * centred horizontally and vertically on the monitor. */
+    int left_margin = MAX(0, (geo.width - w) / 2);
+    int right_margin = MAX(0, geo.width - w - left_margin);
     int top_margin = MAX(0, (geo.height - h) / 2);
     int bottom_margin = MAX(0, geo.height - h - top_margin);
 
@@ -519,28 +663,196 @@ static void hide_popup_now(Switcher *s)
         gtk_widget_hide(s->window);
 }
 
-static gboolean has_occupied_workspaces(Switcher *s)
-{
-    GPtrArray *rows = popup_workspaces(s);
-    gboolean any = rows->len > 0;
-    g_ptr_array_unref(rows);
-    return any;
-}
-
-static void show_popup(Switcher *s)
+static void show_popup(Switcher *s, gboolean timed)
 {
     if (!s->window)
         return;
-    if (!has_occupied_workspaces(s)) {
+    if (!has_hud_content(s)) {
         hide_popup_now(s);
         return;
     }
+    gboolean was_visible = gtk_widget_get_visible(s->window);
     refresh_popup(s);
-    gtk_widget_show(s->window);
-    refresh_popup(s);
-    if (s->hide_id != 0)
+    if (!was_visible) {
+        gtk_widget_show(s->window);
+        refresh_popup(s);
+    }
+    if (s->hide_id != 0) {
         g_source_remove(s->hide_id);
-    s->hide_id = g_timeout_add(SHOW_MS, hide_popup_cb, s);
+        s->hide_id = 0;
+    }
+    if (timed)
+        s->hide_id = g_timeout_add(SHOW_MS, hide_popup_cb, s);
+}
+
+/* --- modifier monitor (evdev) --------------------------------------------- */
+
+static void input_dev_free(gpointer data)
+{
+    InputDev *dev = data;
+    if (!dev)
+        return;
+    if (dev->watch_id != 0)
+        g_source_remove(dev->watch_id);
+    if (dev->fd >= 0)
+        close(dev->fd);
+    g_free(dev->path);
+    g_free(dev);
+}
+
+static gboolean input_any_meta(Switcher *s)
+{
+    if (!s->input_devs)
+        return FALSE;
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (dev->meta_l || dev->meta_r)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void input_set_meta(Switcher *s, gboolean down)
+{
+    if (s->meta_down == down)
+        return;
+    s->meta_down = down;
+    if (!s->evdev_ready)
+        return;
+    if (down)
+        show_popup(s, FALSE);
+    else
+        hide_popup_now(s);
+}
+
+static gboolean input_fd_cb(gint fd, GIOCondition cond, gpointer data)
+{
+    InputDev *dev = data;
+    Switcher *s = dev->s;
+    gboolean failed = FALSE;
+
+    if (cond & G_IO_IN) {
+        for (;;) {
+            struct input_event ev;
+            ssize_t n = read(fd, &ev, sizeof(ev));
+            if (n == (ssize_t) sizeof(ev)) {
+                if (ev.type == EV_KEY
+                    && (ev.code == KEY_LEFTMETA || ev.code == KEY_RIGHTMETA)
+                    && ev.value != 2) {
+                    gboolean down = ev.value != 0;
+                    if (ev.code == KEY_LEFTMETA)
+                        dev->meta_l = down;
+                    else
+                        dev->meta_r = down;
+                    input_set_meta(s, input_any_meta(s));
+                }
+                continue;
+            }
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                break;
+            failed = TRUE;
+            break;
+        }
+    }
+
+    if (failed || (cond & (G_IO_ERR | G_IO_HUP | G_IO_NVAL))) {
+        dev->watch_id = 0;
+        close(dev->fd);
+        dev->fd = -1;
+        dev->meta_l = FALSE;
+        dev->meta_r = FALSE;
+        g_ptr_array_remove(s->input_devs, dev);
+        input_set_meta(s, input_any_meta(s));
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static gboolean input_dev_open(Switcher *s, const char *path)
+{
+    for (guint i = 0; i < s->input_devs->len; i++) {
+        InputDev *dev = g_ptr_array_index(s->input_devs, i);
+        if (g_strcmp0(dev->path, path) == 0)
+            return FALSE;
+    }
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return FALSE;
+
+    unsigned long keys[KEY_MAX / (8 * sizeof(unsigned long)) + 1];
+    memset(keys, 0, sizeof(keys));
+    if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) < 0) {
+        close(fd);
+        return FALSE;
+    }
+#define INPUT_BIT_ISSET(arr, bit) \
+    (((arr)[(bit) / (8 * sizeof(unsigned long))] \
+      >> ((bit) % (8 * sizeof(unsigned long)))) & 1UL)
+    gboolean has_meta = INPUT_BIT_ISSET(keys, KEY_LEFTMETA)
+        || INPUT_BIT_ISSET(keys, KEY_RIGHTMETA);
+#undef INPUT_BIT_ISSET
+    if (!has_meta) {
+        close(fd);
+        return FALSE;
+    }
+
+    InputDev *dev = g_new0(InputDev, 1);
+    dev->s = s;
+    dev->fd = fd;
+    dev->path = g_strdup(path);
+    dev->watch_id = g_unix_fd_add(fd,
+        G_IO_IN | G_IO_HUP | G_IO_ERR | G_IO_NVAL, input_fd_cb, dev);
+    if (dev->watch_id == 0) {
+        close(fd);
+        g_free(dev->path);
+        g_free(dev);
+        return FALSE;
+    }
+    g_ptr_array_add(s->input_devs, dev);
+    return TRUE;
+}
+
+static void input_rescan(Switcher *s)
+{
+    DIR *dir = opendir("/dev/input");
+    if (!dir) {
+        if (!s->evdev_warned) {
+            s->evdev_warned = TRUE;
+            g_printerr("wswitcher: /dev/input not readable, "
+                "using timed fallback\n");
+        }
+        return;
+    }
+    struct dirent *de;
+    while ((de = readdir(dir))) {
+        if (strncmp(de->d_name, "event", 5) != 0)
+            continue;
+        char *path = g_build_filename("/dev/input", de->d_name, NULL);
+        input_dev_open(s, path);
+        g_free(path);
+    }
+    closedir(dir);
+    if (s->input_devs->len > 0) {
+        s->evdev_ready = TRUE;
+    } else if (!s->evdev_warned) {
+        s->evdev_warned = TRUE;
+        g_printerr("wswitcher: no readable keyboard in /dev/input "
+            "(input group/ACL?), using timed fallback\n");
+    }
+}
+
+static gboolean input_rescan_cb(gpointer data)
+{
+    input_rescan((Switcher *) data);
+    return G_SOURCE_CONTINUE;
+}
+
+static void input_monitor_start(Switcher *s)
+{
+    input_rescan(s);
+    s->rescan_id = g_timeout_add(RESCAN_MS, input_rescan_cb, s);
 }
 
 static gboolean button_press_cb(GtkWidget *widget, GdkEventButton *event,
@@ -566,10 +878,20 @@ static void after_state_update(Switcher *s)
         s->has_state = TRUE;
     }
 
+    if (s->evdev_ready) {
+        /* Alt+Tab mode: visible only while Super/Mod is held. */
+        if (s->meta_down)
+            show_popup(s, FALSE);
+        else if (s->window && gtk_widget_get_visible(s->window))
+            hide_popup_now(s);
+        return;
+    }
+
+    /* Fallback when evdev is unavailable: short popup on switch. */
     if (switched) {
-        show_popup(s);
+        show_popup(s, TRUE);
     } else if (s->window && gtk_widget_get_visible(s->window)) {
-        if (has_occupied_workspaces(s))
+        if (has_hud_content(s))
             refresh_popup(s);
         else
             hide_popup_now(s);
@@ -611,6 +933,30 @@ static WinInfo *win_from_json(JsonObject *obj)
         &win->workspace_id);
     win->is_focused = json_get_bool(obj, "is_focused");
     win->is_urgent = json_get_bool(obj, "is_urgent");
+    if (!json_member_is_null(obj, "layout")) {
+        JsonNode *layout_node = json_object_get_member(obj, "layout");
+        if (layout_node && JSON_NODE_HOLDS_OBJECT(layout_node)) {
+            JsonObject *layout = json_node_get_object(layout_node);
+            if (!json_member_is_null(layout, "pos_in_scrolling_layout")) {
+                JsonNode *pos_node =
+                    json_object_get_member(layout, "pos_in_scrolling_layout");
+                if (pos_node && JSON_NODE_HOLDS_ARRAY(pos_node)) {
+                    JsonArray *pos = json_node_get_array(pos_node);
+                    if (json_array_get_length(pos) >= 2) {
+                        JsonNode *col_node = json_array_get_element(pos, 0);
+                        JsonNode *row_node = json_array_get_element(pos, 1);
+                        if (col_node && row_node
+                            && JSON_NODE_HOLDS_VALUE(col_node)
+                            && JSON_NODE_HOLDS_VALUE(row_node)) {
+                            win->pos_col = json_node_get_int(col_node);
+                            win->pos_row = json_node_get_int(row_node);
+                            win->pos_valid = TRUE;
+                        }
+                    }
+                }
+            }
+        }
+    }
     return win;
 }
 
@@ -1057,6 +1403,7 @@ static Switcher *switcher_new(void)
     s->fd = -1;
     s->workspaces = g_ptr_array_new_with_free_func(ws_free);
     s->windows = g_ptr_array_new_with_free_func(win_free);
+    s->input_devs = g_ptr_array_new_with_free_func(input_dev_free);
     s->inbuf = g_byte_array_new();
     s->display = gdk_display_get_default();
     s->monitor = gdk_display_get_primary_monitor(s->display);
@@ -1073,7 +1420,7 @@ static Switcher *switcher_new(void)
     gtk_window_set_skip_pager_hint(GTK_WINDOW(window), TRUE);
     gtk_window_set_accept_focus(GTK_WINDOW(window), FALSE);
     gtk_window_set_focus_on_map(GTK_WINDOW(window), FALSE);
-    gtk_window_set_default_size(GTK_WINDOW(window), PANEL_MIN_W, 80);
+    gtk_window_set_default_size(GTK_WINDOW(window), HUD_MIN_W, 80);
     gtk_widget_set_name(window, "win98-wswitcher");
     gtk_widget_set_app_paintable(window, TRUE);
 
@@ -1087,14 +1434,18 @@ static Switcher *switcher_new(void)
     gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_TOP);
     gtk_layer_set_keyboard_mode(GTK_WINDOW(window),
         GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
-    /* All edges anchored: margins set in refresh_popup() pin the panel to
-     * the right edge and center it vertically on the monitor. */
+    /* All edges anchored: margins set in refresh_popup() centre the HUD on
+     * the monitor. */
     for (int edge = 0; edge < 4; edge++)
         gtk_layer_set_anchor(GTK_WINDOW(window), edge, TRUE);
     gtk_layer_set_margin(GTK_WINDOW(window),
-        GTK_LAYER_SHELL_EDGE_RIGHT, EDGE_MARGIN_RIGHT);
+        GTK_LAYER_SHELL_EDGE_LEFT, 200);
     gtk_layer_set_margin(GTK_WINDOW(window),
-        GTK_LAYER_SHELL_EDGE_TOP, 100);
+        GTK_LAYER_SHELL_EDGE_RIGHT, 200);
+    gtk_layer_set_margin(GTK_WINDOW(window),
+        GTK_LAYER_SHELL_EDGE_TOP, 150);
+    gtk_layer_set_margin(GTK_WINDOW(window),
+        GTK_LAYER_SHELL_EDGE_BOTTOM, 150);
     if (s->monitor)
         gtk_layer_set_monitor(GTK_WINDOW(window), s->monitor);
 
@@ -1103,7 +1454,7 @@ static Switcher *switcher_new(void)
     gtk_widget_set_app_paintable(canvas, TRUE);
     if (visual)
         gtk_widget_set_visual(canvas, visual);
-    gtk_widget_set_size_request(canvas, PANEL_MIN_W, 80);
+    gtk_widget_set_size_request(canvas, HUD_MIN_W, 80);
     gtk_widget_add_events(canvas, GDK_BUTTON_PRESS_MASK);
     g_signal_connect(canvas, "draw", G_CALLBACK(draw_cb), s);
     g_signal_connect(canvas, "button-press-event",
@@ -1120,7 +1471,7 @@ static Switcher *switcher_new(void)
     s->window = window;
     s->canvas = canvas;
     gtk_widget_show(canvas);
-    /* Stay hidden until the first real workspace switch. */
+    /* Stay hidden until Mod is held (or a workspace switch in fallback). */
     gtk_widget_hide(window);
     return s;
 }
@@ -1130,12 +1481,16 @@ int main(int argc, char **argv)
     gtk_init(&argc, &argv);
 
     Switcher *s = switcher_new();
+    input_monitor_start(s);
     niri_connect(s);
     gtk_main();
 
     niri_disconnect(s, FALSE, FALSE);
     if (s->reconnect_id != 0)
         g_source_remove(s->reconnect_id);
+    if (s->rescan_id != 0)
+        g_source_remove(s->rescan_id);
+    g_ptr_array_unref(s->input_devs);
     g_ptr_array_unref(s->workspaces);
     g_ptr_array_unref(s->windows);
     g_byte_array_unref(s->inbuf);
