@@ -26,7 +26,6 @@
 
 #include <gtk/gtk.h>
 #include <gtk-layer-shell/gtk-layer-shell.h>
-#include <gio/gdesktopappinfo.h>
 #include <glib-unix.h>
 #include <json-glib/json-glib.h>
 
@@ -476,28 +475,46 @@ static GdkPixbuf *icon_try_name(GtkIconTheme *theme, const char *name)
 {
     if (!name || name[0] == '\0')
         return NULL;
+    if (name[0] == '/')
+        return gdk_pixbuf_new_from_file_at_size(name, ICON_SIZE,
+            ICON_SIZE, NULL);
     return gtk_icon_theme_load_icon(theme, name, ICON_SIZE,
         GTK_ICON_LOOKUP_FORCE_SIZE, NULL);
 }
 
-static GdkPixbuf *icon_try_gicon(GtkIconTheme *theme, GIcon *icon)
+static GdkPixbuf *icon_from_desktop_dir(GtkIconTheme *theme,
+    const char *dir, const char *file)
 {
-    if (!icon)
+    if (!dir || dir[0] == '\0')
         return NULL;
+    char *path = g_build_filename(dir, "applications", file, NULL);
     GdkPixbuf *pix = NULL;
-    if (G_IS_THEMED_ICON(icon)) {
-        const gchar *const *names =
-            g_themed_icon_get_names(G_THEMED_ICON(icon));
-        for (guint i = 0; names && names[i] && !pix; i++)
-            pix = icon_try_name(theme, names[i]);
-    } else if (G_IS_FILE_ICON(icon)) {
-        GFile *file = g_file_icon_get_file(G_FILE_ICON(icon));
-        char *path = file ? g_file_get_path(file) : NULL;
-        if (path)
-            pix = gdk_pixbuf_new_from_file_at_size(path, ICON_SIZE,
-                ICON_SIZE, NULL);
-        g_free(path);
+    GKeyFile *kf = g_key_file_new();
+    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
+        char *icon = g_key_file_get_string(kf, "Desktop Entry", "Icon",
+            NULL);
+        if (icon) {
+            pix = icon_try_name(theme, icon);
+            g_free(icon);
+        }
     }
+    g_key_file_free(kf);
+    g_free(path);
+    return pix;
+}
+
+/* Read Icon= from <desktop_id>.desktop without pulling in GIO headers. */
+static GdkPixbuf *icon_try_desktop(GtkIconTheme *theme, const char *desktop_id)
+{
+    if (!desktop_id || desktop_id[0] == '\0')
+        return NULL;
+    char *file = g_strconcat(desktop_id, ".desktop", NULL);
+    GdkPixbuf *pix = icon_from_desktop_dir(theme,
+        g_get_user_data_dir(), file);
+    const char * const *dirs = g_get_system_data_dirs();
+    for (guint i = 0; !pix && dirs && dirs[i]; i++)
+        pix = icon_from_desktop_dir(theme, dirs[i], file);
+    g_free(file);
     return pix;
 }
 
@@ -519,17 +536,10 @@ static GdkPixbuf *window_icon(Switcher *s, const char *app_id)
     if (g_strcmp0(lower, app_id) != 0)
         desktop_ids[1] = lower;
 
-    /* app_id normally equals the .desktop file id. */
     for (int i = 0; i < 2 && !pix; i++) {
         if (!desktop_ids[i] || desktop_ids[i][0] == '\0')
             continue;
-        char *desk = g_strconcat(desktop_ids[i], ".desktop", NULL);
-        GDesktopAppInfo *info = g_desktop_app_info_new(desk);
-        g_free(desk);
-        if (!info)
-            continue;
-        pix = icon_try_gicon(theme, g_app_info_get_icon(G_APP_INFO(info)));
-        g_object_unref(info);
+        pix = icon_try_desktop(theme, desktop_ids[i]);
     }
 
     if (!pix) {
@@ -757,28 +767,24 @@ static gboolean draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
         if (icon) {
             int iw = gdk_pixbuf_get_width(icon);
             int ih = gdk_pixbuf_get_height(icon);
+            GdkPixbuf *scaled = NULL;
             if (iw > ICON_SIZE || ih > ICON_SIZE) {
                 double scale = MIN((double) ICON_SIZE / iw,
                     (double) ICON_SIZE / ih);
                 iw = MAX(1, (int) (iw * scale));
                 ih = MAX(1, (int) (ih * scale));
-                GdkPixbuf *small = gdk_pixbuf_scale_simple(icon, iw, ih,
+                scaled = gdk_pixbuf_scale_simple(icon, iw, ih,
                     GDK_INTERP_BILINEAR);
-                if (small) {
-                    gdk_cairo_set_source_pixbuf(cr, small,
-                        x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
-                        ty + (TILE_H - ih) / 2);
-                    cairo_paint(cr);
-                    g_object_unref(small);
-                    ih = 0;
-                }
             }
-            if (ih > 0) {
-                gdk_cairo_set_source_pixbuf(cr, icon,
-                    x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
-                    ty + (TILE_H - ih) / 2);
-                cairo_paint(cr);
-            }
+            GdkPixbuf *draw = scaled ? scaled : icon;
+            iw = gdk_pixbuf_get_width(draw);
+            ih = gdk_pixbuf_get_height(draw);
+            gdk_cairo_set_source_pixbuf(cr, draw,
+                x + TILE_PAD_X + (ICON_SIZE - iw) / 2,
+                ty + (TILE_H - ih) / 2);
+            cairo_paint(cr);
+            if (scaled)
+                g_object_unref(scaled);
         }
 
         const char *title = window_display_title(win);
