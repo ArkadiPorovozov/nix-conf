@@ -149,7 +149,10 @@ let
 
   # Рабочий стол с иконками ~/Desktop (Geronymos/desktop-icons): GTK3 +
   # gtk-layer-shell, слой BOTTOM с прозрачным фоном поверх обоев Noctalia.
-  desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix { };
+  desktopIcons = pkgs.callPackage ../../pkgs/dicons.nix {
+    inherit perlinWallpaper;
+    noctalia = pkgs.noctalia;
+  };
 
   # Всплывающий Win98-переключатель рабочих столов у правого края: GTK3 +
   # gtk-layer-shell, читает Niri IPC EventStream. Показывается на ~1.8 с при
@@ -769,6 +772,19 @@ in
   # Палитра Noctalia: только чёрный, белый, серый, красный.
   xdg.configFile."noctalia/palettes/Win98.json".source = ./noctalia-palette.json;
 
+  # Настройки рабочего стола (иконки/сетка/обои, включая анимированные) —
+  # запускаются из меню приложений или ПКМ по столу → Desktop Settings...
+  xdg.dataFile."applications/win98-desktop-settings.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Name=Desktop Settings
+    Name[ru]=Настройки рабочего стола
+    Exec=${desktopIcons}/bin/desktop-settings
+    Icon=preferences-desktop
+    Categories=Settings;DesktopSettings;
+    Terminal=false
+  '';
+
   # Spotify со Spicetify (пропатченный клиент через home-manager).
   # Своя тема Win98: верхняя полоса серая (Spotify красит её в цвет страницы,
   # из-за чего заголовок был синим), всё квадратное, палитра — ч/б/серый/красный.
@@ -967,6 +983,38 @@ in
       OOMPolicy = "continue";
       Restart = "on-failure";
       RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  # Применение сохранённых обоев (цвет/картинка через Noctalia или
+  # анимированные через mpvpaper) при входе в сессию. Пересборка сервис не
+  # перезапускает; при выходе из сессии mpvpaper останавливается.
+  systemd.user.services.desktop-wallpaper = {
+    Unit = {
+      Description = "Apply saved desktop wallpaper (static/animated)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" "noctalia.service" "dicons.service" ];
+      Requisite = [ "graphical-session.target" ];
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      Environment = [
+        "PATH=${
+          lib.makeBinPath [
+            pkgs.coreutils
+            pkgs.procps
+            pkgs.noctalia
+            pkgs.mpvpaper
+            perlinWallpaper
+          ]
+        }"
+      ];
+      ExecStart = "${desktopIcons}/bin/desktop-settings --apply-wallpaper";
+      ExecStopPost = "-${pkgs.procps}/bin/pkill -x mpvpaper";
+      KillMode = "process";
     };
     Install.WantedBy = [ "niri.service" ];
   };

@@ -103,10 +103,11 @@ in
     // Noctalia (бар, лаунчер, обои) и dicons (иконки ~/Desktop) запускаются
     // как systemd user services из home/eblan/default.nix — с автоперезапуском
     // при падении и логами в journal.
-    // Анимированные обои (Perlin noise + mpvpaper) отключены. Генератор
-    // остался доступен: perlin-wallpaper --force, видео в
-    // ~/.local/share/wallpapers/perlin.mp4. Включить — вернуть spawn ниже.
-    // spawn-sh-at-startup "perlin-wallpaper >/dev/null 2>&1; mpvpaper -f -l bottom -o 'loop=inf no-audio no-osc panscan=1.0' ALL \"$HOME/.local/share/wallpapers/perlin.mp4\" >/dev/null 2>&1"
+    // Анимированные обои (Perlin noise или видео + mpvpaper) включаются в
+    // «Настройках рабочего стола» (правый клик по рабочему столу -> Desktop
+    // Settings... -> Обои). Сохранённые обои применяет
+    // desktop-wallpaper.service; генератор — perlin-wallpaper --force
+    // (~/.local/share/wallpapers/perlin.mp4), видео выбирается в настройках.
 
     hotkey-overlay {
         skip-at-startup

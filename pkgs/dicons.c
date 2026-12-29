@@ -27,6 +27,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 #include "fundo.h"
+#include "desktop-config.h"
 
 #ifndef TERMINAL_BIN
 #define TERMINAL_BIN "xfce4-terminal"
@@ -34,14 +35,41 @@
 #ifndef FILE_MANAGER_BIN
 #define FILE_MANAGER_BIN "pcmanfm"
 #endif
+#ifndef DESKTOP_SETTINGS_BIN
+#define DESKTOP_SETTINGS_BIN "desktop-settings"
+#endif
 
-#define ITEM_W 96
+#define GRID_ORIGIN_X 12
+#define GRID_ORIGIN_Y 24
 #define ITEM_TOP 4
-#define ICON_SIZE 32
 #define ITEM_GAP 4
-#define ITEM_MIN_H 64
-#define ITEM_STEP_X 104
-#define ITEM_STEP_Y 88
+
+static DesktopConfig g_cfg;
+static GFileMonitor *g_cfg_monitor = NULL;
+static gboolean g_cfg_reload_scheduled = FALSE;
+
+static gint item_width(void)
+{
+    return MAX(96, g_cfg.icon_size + 16);
+}
+
+static gint min_item_height(void)
+{
+    gint h = ITEM_TOP + g_cfg.icon_size + ITEM_GAP + 4;
+    if (g_cfg.show_labels)
+        h += MAX(16, g_cfg.label_size * 3);
+    return MAX(64, h);
+}
+
+static gint grid_step_x(void)
+{
+    return MAX(g_cfg.grid_w, item_width());
+}
+
+static gint grid_step_y(void)
+{
+    return MAX(g_cfg.grid_h, min_item_height());
+}
 
 static GtkTargetEntry targets[] =
 {
@@ -175,6 +203,7 @@ static gboolean canvas_redo(GtkWidget *widget);
 static gboolean copy_recursive(GFile *src, GFile *dest, GError **error);
 static gboolean move_path_abs(const gchar *src, const gchar *dest);
 static void delete_recursive(GFile *file);
+static void clamp_desktop_pos(GtkWidget *widget, gint *x, gint *y);
 
 static const gchar *desktop_dir(void)
 {
@@ -691,17 +720,13 @@ static PangoLayout *item_layout_new(GtkWidget *canvas, const gchar *text,
     PangoLayout *layout = pango_layout_new(ctx);
     g_object_unref(ctx);
     PangoFontDescription *fd = NULL;
-    gchar *font_name = NULL;
-    g_object_get(gtk_settings_get_default(), "gtk-font-name", &font_name, NULL);
-    if (font_name && *font_name)
-        fd = pango_font_description_from_string(font_name);
-    g_free(font_name);
-    if (!fd)
-        fd = pango_font_description_from_string("Monocraft 12");
+    gchar *raw = g_strdup_printf("Monocraft %d", g_cfg.label_size);
+    fd = pango_font_description_from_string(raw);
+    g_free(raw);
     pango_layout_set_font_description(layout, fd);
     pango_font_description_free(fd);
     pango_layout_set_text(layout, text, -1);
-    pango_layout_set_width(layout, (ITEM_W - 8) * PANGO_SCALE);
+    pango_layout_set_width(layout, (item_width() - 8) * PANGO_SCALE);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
@@ -772,7 +797,7 @@ static DItem *item_new_from_file(GtkWidget *canvas, GFile *file)
 
     if (icon) {
         GtkIconInfo *ii = gtk_icon_theme_lookup_by_gicon(
-            theme, icon, ICON_SIZE, GTK_ICON_LOOKUP_FORCE_SIZE);
+            theme, icon, g_cfg.icon_size, GTK_ICON_LOOKUP_FORCE_SIZE);
         if (ii) {
             pixbuf = gtk_icon_info_load_icon(ii, NULL);
             g_object_unref(ii);
@@ -780,7 +805,7 @@ static DItem *item_new_from_file(GtkWidget *canvas, GFile *file)
     }
     if (!pixbuf)
         pixbuf = gtk_icon_theme_load_icon(theme, "text-x-generic",
-            ICON_SIZE, 0, NULL);
+            g_cfg.icon_size, 0, NULL);
 
     DItem *it = g_new0(DItem, 1);
     it->canvas = canvas;
@@ -790,11 +815,12 @@ static DItem *item_new_from_file(GtkWidget *canvas, GFile *file)
     it->file = g_object_ref(file);
     it->is_dir = g_file_info_get_file_type(fi) == G_FILE_TYPE_DIRECTORY;
     gint label_h = 0;
-    it->layout = item_layout_new(canvas, it->name, &label_h);
-    it->w = ITEM_W;
-    it->h = ITEM_TOP + ICON_SIZE + ITEM_GAP + label_h + 4;
-    if (it->h < ITEM_MIN_H)
-        it->h = ITEM_MIN_H;
+    if (g_cfg.show_labels)
+        it->layout = item_layout_new(canvas, it->name, &label_h);
+    it->w = item_width();
+    it->h = ITEM_TOP + g_cfg.icon_size + ITEM_GAP + label_h + 4;
+    if (it->h < MAX(64, g_cfg.icon_size + 40))
+        it->h = MAX(64, g_cfg.icon_size + 40);
     it->placed = positions_get(it->basename, &it->x, &it->y);
 
     if (app)
@@ -841,6 +867,24 @@ static gboolean rects_overlap(gint ax, gint ay, gint aw, gint ah,
     return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
 }
 
+static void desktop_snap_to_grid(gint *x, gint *y)
+{
+    if (!g_cfg.grid_enabled)
+        return;
+    gint sx = grid_step_x();
+    gint sy = grid_step_y();
+    gint cx = *x - GRID_ORIGIN_X;
+    gint cy = *y - GRID_ORIGIN_Y;
+    if (cx < 0)
+        cx = 0;
+    if (cy < 0)
+        cy = 0;
+    cx = (cx + sx / 2) / sx;
+    cy = (cy + sy / 2) / sy;
+    *x = GRID_ORIGIN_X + cx * sx;
+    *y = GRID_ORIGIN_Y + cy * sy;
+}
+
 static void canvas_place_pending(DCanvas *c)
 {
     gint cw = 0;
@@ -848,7 +892,9 @@ static void canvas_place_pending(DCanvas *c)
     if (!canvas_has_size(c, &cw, &ch))
         return;
     gboolean changed = FALSE;
-    gint rows = MAX(1, (ch - 48) / ITEM_STEP_Y);
+    gint step_x = grid_step_x();
+    gint step_y = grid_step_y();
+    gint rows = MAX(1, (ch - 48) / step_y);
     for (guint i = 0; i < c->items->len; i++) {
         DItem *it = g_ptr_array_index(c->items, i);
         if (it->placed)
@@ -856,8 +902,8 @@ static void canvas_place_pending(DCanvas *c)
         gboolean found = FALSE;
         for (gint col = 0; col < 64 && !found; col++) {
             for (gint row = 0; row < rows && !found; row++) {
-                gint x = 12 + col * ITEM_STEP_X;
-                gint y = 24 + row * ITEM_STEP_Y;
+                gint x = GRID_ORIGIN_X + col * step_x;
+                gint y = GRID_ORIGIN_Y + row * step_y;
                 if (x + it->w > cw)
                     continue;
                 gboolean overlap = FALSE;
@@ -880,8 +926,8 @@ static void canvas_place_pending(DCanvas *c)
             }
         }
         if (!found) {
-            it->x = 12;
-            it->y = 24;
+            it->x = GRID_ORIGIN_X;
+            it->y = GRID_ORIGIN_Y;
             it->placed = TRUE;
         }
         positions_set(it->basename, it->x, it->y);
@@ -1315,6 +1361,187 @@ static void icon_theme_changed_cb(GtkIconTheme *icon_theme, gpointer user_data)
     (void) icon_theme;
     (void) user_data;
     reload_all_canvases();
+}
+
+static gint item_name_compare(gconstpointer a, gconstpointer b)
+{
+    DItem *ia = *(DItem * const *) a;
+    DItem *ib = *(DItem * const *) b;
+    const gchar *na = (ia && ia->name) ? ia->name : "";
+    const gchar *nb = (ib && ib->name) ? ib->name : "";
+    return g_utf8_collate(na, nb);
+}
+
+static void canvas_arrange(DCanvas *c)
+{
+    if (!c || !c->items)
+        return;
+    gint cw = 0;
+    gint ch = 0;
+    if (!canvas_has_size(c, &cw, &ch))
+        return;
+    g_ptr_array_sort(c->items, item_name_compare);
+    for (guint i = 0; i < c->items->len; i++) {
+        DItem *it = g_ptr_array_index(c->items, i);
+        it->placed = FALSE;
+        it->x = GRID_ORIGIN_X;
+        it->y = GRID_ORIGIN_Y;
+    }
+    canvas_place_pending(c);
+    gtk_widget_queue_draw(c->widget);
+}
+
+static void arrange_all_canvases(void)
+{
+    if (!g_canvases)
+        return;
+    for (guint i = 0; i < g_canvases->len; i++) {
+        GtkWidget *canvas = g_ptr_array_index(g_canvases, i);
+        canvas_arrange(canvas_data(canvas));
+    }
+}
+
+/* Re-clamp and (when grid snapping is on) re-snap existing icons after the
+ * icon size, grid step or grid switches change. Custom positions are kept
+ * relative to the grid instead of being reset or auto-arranged. */
+static void resnap_all_canvases(void)
+{
+    if (!g_canvases)
+        return;
+    gboolean changed = FALSE;
+    for (guint i = 0; i < g_canvases->len; i++) {
+        GtkWidget *canvas = g_ptr_array_index(g_canvases, i);
+        DCanvas *c = canvas_data(canvas);
+        if (!c || !c->items)
+            continue;
+        gint cw = 0;
+        gint ch = 0;
+        if (!canvas_has_size(c, &cw, &ch))
+            continue;
+        for (guint j = 0; j < c->items->len; j++) {
+            DItem *it = g_ptr_array_index(c->items, j);
+            gint nx = it->x;
+            gint ny = it->y;
+            clamp_desktop_pos(canvas, &nx, &ny);
+            if (g_cfg.grid_enabled && g_cfg.snap_enabled)
+                desktop_snap_to_grid(&nx, &ny);
+            clamp_desktop_pos(canvas, &nx, &ny);
+            if (nx != it->x || ny != it->y) {
+                it->x = nx;
+                it->y = ny;
+                positions_set(it->basename, nx, ny);
+                changed = TRUE;
+            }
+        }
+        gtk_widget_queue_draw(canvas);
+    }
+    if (changed)
+        positions_save();
+}
+
+static void reset_all_positions(void)
+{
+    positions_load();
+    g_hash_table_remove_all(g_positions);
+    g_hash_table_remove_all(g_cached_positions);
+    positions_dirty = TRUE;
+    positions_save();
+    reload_all_canvases();
+}
+
+static void handle_desktop_action(void)
+{
+    gchar *path = desktop_action_path();
+    gchar *contents = NULL;
+    if (g_file_get_contents(path, &contents, NULL, NULL)) {
+        g_strstrip(contents);
+        if (g_strcmp0(contents, "arrange") == 0) {
+            arrange_all_canvases();
+        } else if (g_strcmp0(contents, "reset") == 0) {
+            reset_all_positions();
+        }
+        g_remove(path);
+        g_free(contents);
+    }
+    g_free(path);
+}
+
+static gboolean desktop_startup_action_cb(gpointer user_data)
+{
+    (void) user_data;
+    handle_desktop_action();
+    return G_SOURCE_REMOVE;
+}
+
+static void reload_desktop_config(void)
+{
+    gint old_icon = g_cfg.icon_size;
+    gint old_label = g_cfg.label_size;
+    gboolean old_labels = g_cfg.show_labels;
+    gboolean old_grid = g_cfg.grid_enabled;
+    gboolean old_snap = g_cfg.snap_enabled;
+    gint old_grid_w = g_cfg.grid_w;
+    gint old_grid_h = g_cfg.grid_h;
+
+    DesktopConfig fresh;
+    desktop_config_load(&fresh);
+    gboolean metrics = fresh.icon_size != old_icon
+        || fresh.label_size != old_label
+        || fresh.show_labels != old_labels;
+    gboolean grid_changed = fresh.grid_enabled != old_grid
+        || fresh.snap_enabled != old_snap
+        || fresh.grid_w != old_grid_w
+        || fresh.grid_h != old_grid_h;
+    desktop_config_clear(&g_cfg);
+    g_cfg = fresh;
+
+    if (metrics)
+        reload_all_canvases();
+    if (metrics || grid_changed)
+        resnap_all_canvases();
+    else if (g_canvases) {
+        for (guint i = 0; i < g_canvases->len; i++) {
+            GtkWidget *canvas = g_ptr_array_index(g_canvases, i);
+            gtk_widget_queue_draw(canvas);
+        }
+    }
+    handle_desktop_action();
+}
+
+static gboolean desktop_config_idle_cb(gpointer user_data)
+{
+    (void) user_data;
+    g_cfg_reload_scheduled = FALSE;
+    reload_desktop_config();
+    return G_SOURCE_REMOVE;
+}
+
+static void desktop_config_changed_cb(GFileMonitor *monitor, GFile *file,
+    GFile *other_file, GFileMonitorEvent evtype, gpointer user_data)
+{
+    (void) monitor;
+    (void) file;
+    (void) other_file;
+    (void) evtype;
+    (void) user_data;
+    if (!g_cfg_reload_scheduled) {
+        g_cfg_reload_scheduled = TRUE;
+        g_timeout_add(120, desktop_config_idle_cb, NULL);
+    }
+}
+
+static void desktop_config_watch_start(void)
+{
+    gchar *dir = desktop_config_dir();
+    g_mkdir_with_parents(dir, 0755);
+    GFile *file = g_file_new_for_path(dir);
+    g_cfg_monitor = g_file_monitor_directory(file, G_FILE_MONITOR_NONE, NULL,
+        NULL);
+    if (g_cfg_monitor)
+        g_signal_connect(g_cfg_monitor, "changed",
+            G_CALLBACK(desktop_config_changed_cb), NULL);
+    g_object_unref(file);
+    g_free(dir);
 }
 
 static gboolean undo_apply_op(UndoOp *op, gboolean undo)
@@ -1810,14 +2037,14 @@ static gboolean canvas_draw_cb(GtkWidget *widget, cairo_t *cr,
             gint pw = gdk_pixbuf_get_width(it->pixbuf);
             gint ph = gdk_pixbuf_get_height(it->pixbuf);
             gint px = it->x + (it->w - pw) / 2;
-            gint py = it->y + ITEM_TOP + (ICON_SIZE - ph) / 2;
+            gint py = it->y + ITEM_TOP + (g_cfg.icon_size - ph) / 2;
             gdk_cairo_set_source_pixbuf(cr, it->pixbuf, px, py);
             cairo_paint(cr);
         }
-        if (it->layout) {
+        if (it->layout && g_cfg.show_labels) {
             pango_cairo_update_layout(cr, it->layout);
-            gint tx = it->x + (it->w - (ITEM_W - 8)) / 2;
-            gint ty = it->y + ITEM_TOP + ICON_SIZE + ITEM_GAP;
+            gint tx = it->x + (it->w - (item_width() - 8)) / 2;
+            gint ty = it->y + ITEM_TOP + g_cfg.icon_size + ITEM_GAP;
             cairo_set_source_rgb(cr, 1, 1, 1);
             cairo_move_to(cr, tx, ty);
             pango_cairo_show_layout(cr, it->layout);
@@ -2286,6 +2513,22 @@ static void canvas_internal_drop(GtkWidget *widget, gint x, gint y)
     gint ch = gtk_widget_get_allocated_height(widget);
     gint dx = x - c->press_x;
     gint dy = y - c->press_y;
+    if (g_cfg.grid_enabled && g_cfg.snap_enabled) {
+        DItem *primary = c->press_item;
+        if (primary) {
+            for (guint i = 0; i < c->drag_start->len; i++) {
+                DragStart *pds = &g_array_index(c->drag_start, DragStart, i);
+                if (pds->item == primary) {
+                    gint tx = pds->x + dx;
+                    gint ty = pds->y + dy;
+                    desktop_snap_to_grid(&tx, &ty);
+                    dx = tx - pds->x;
+                    dy = ty - pds->y;
+                    break;
+                }
+            }
+        }
+    }
     UndoAction *act = undo_action_new();
     for (guint i = 0; i < c->drag_start->len; i++) {
         DragStart *ds = &g_array_index(c->drag_start, DragStart, i);
@@ -2416,11 +2659,12 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
                 }
                 gchar *dbase = g_file_get_basename(dest);
                 if (!into_dir) {
-                    gint bx = x - ITEM_W / 2 + drop_index * 24;
+                    gint iw = item_width();
+                    gint bx = x - iw / 2 + drop_index * 24;
                     gint by = y - 16 + drop_index * 24;
-                    if (cw > ITEM_W) {
-                        if (bx > cw - ITEM_W)
-                            bx = cw - ITEM_W;
+                    if (cw > iw) {
+                        if (bx > cw - iw)
+                            bx = cw - iw;
                     } else {
                         bx = 0;
                     }
@@ -2431,6 +2675,14 @@ static void drop_data_cb(GtkWidget *widget, GdkDragContext *context, gint x,
                         bx = 0;
                     if (by < 0)
                         by = 0;
+                    if (g_cfg.grid_enabled && g_cfg.snap_enabled) {
+                        gint gx = bx;
+                        gint gy = by;
+                        desktop_snap_to_grid(&gx, &gy);
+                        clamp_desktop_pos(widget, &gx, &gy);
+                        bx = gx;
+                        by = gy;
+                    }
                     positions_set(dbase, bx, by);
                     pos_changed = TRUE;
                     drop_index++;
@@ -2642,7 +2894,7 @@ static gboolean start_inline_rename(GtkWidget *canvas, GFile *file)
     gint top = it->y + it->h - 26;
     if (top < it->y)
         top = it->y;
-    gtk_widget_set_size_request(entry, ITEM_W, -1);
+    gtk_widget_set_size_request(entry, item_width(), -1);
     gtk_widget_set_margin_start(entry, it->x);
     gtk_widget_set_margin_top(entry, top);
 
@@ -2733,19 +2985,30 @@ static void clamp_desktop_pos(GtkWidget *widget, gint *x, gint *y)
 {
     gint cw = gtk_widget_get_allocated_width(widget);
     gint ch = gtk_widget_get_allocated_height(widget);
-    if (cw > ITEM_W) {
-        if (*x > cw - ITEM_W)
-            *x = cw - ITEM_W;
+    gint iw = item_width();
+    if (cw > iw) {
+        if (*x > cw - iw)
+            *x = cw - iw;
     } else {
         *x = 0;
     }
-    gint max_y = ch > 90 ? ch - 90 : 0;
+    gint margin_y = MAX(90, min_item_height());
+    gint max_y = ch > margin_y ? ch - margin_y : 0;
     if (*y > max_y)
         *y = max_y;
     if (*x < 0)
         *x = 0;
     if (*y < 0)
         *y = 0;
+}
+
+static void align_new_icon_pos(GtkWidget *widget, gint *x, gint *y)
+{
+    clamp_desktop_pos(widget, x, y);
+    if (!g_cfg.grid_enabled)
+        return;
+    desktop_snap_to_grid(x, y);
+    clamp_desktop_pos(widget, x, y);
 }
 
 static void paste_from_clipboard(GtkWidget *widget)
@@ -2756,7 +3019,7 @@ static void paste_from_clipboard(GtkWidget *widget)
     gchar **uris = gtk_clipboard_wait_for_uris(desktop_clipboard(widget));
     if (!uris)
         return;
-    gint paste_x = c->menu_x - ITEM_W / 2;
+    gint paste_x = c->menu_x - item_width() / 2;
     gint paste_y = c->menu_y - 16;
     gboolean have_pos = c->have_menu_pos;
     gint index = 0;
@@ -2792,7 +3055,7 @@ static void paste_from_clipboard(GtkWidget *widget)
             if (have_pos) {
                 gint px = paste_x + index * 24;
                 gint py = paste_y + index * 24;
-                clamp_desktop_pos(widget, &px, &py);
+                align_new_icon_pos(widget, &px, &py);
                 gchar *dbase = g_file_get_basename(dest);
                 positions_set(dbase, px, py);
                 g_free(dbase);
@@ -2831,14 +3094,36 @@ static void set_click_position(GtkWidget *widget, const gchar *basename)
     DCanvas *c = canvas_data(widget);
     if (!c || !c->have_menu_pos || !basename)
         return;
-    gint x = c->menu_x - ITEM_W / 2;
+    gint x = c->menu_x - item_width() / 2;
     gint y = c->menu_y - 16;
-    clamp_desktop_pos(widget, &x, &y);
+    align_new_icon_pos(widget, &x, &y);
     positions_set(basename, x, y);
     positions_save();
 }
 
 /* --- context menu actions ------------------------------------------------- */
+
+static void arrange_icons_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    (void) data;
+    arrange_all_canvases();
+}
+
+static void desktop_settings_cb(GtkWidget *item, gpointer data)
+{
+    (void) item;
+    GtkWidget *canvas = GTK_WIDGET(data);
+    gchar *argv[] = { (gchar *) DESKTOP_SETTINGS_BIN, NULL };
+    GError *err = NULL;
+    if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+            NULL, &err)) {
+        show_error(canvas, "Failed to open desktop settings",
+            err ? err->message : NULL);
+        if (err)
+            g_error_free(err);
+    }
+}
 
 static void new_folder_cb(GtkWidget *item, gpointer data)
 {
@@ -3185,6 +3470,9 @@ static void menu_fill_common(GtkWidget *box, GtkWidget *canvas)
     menu_sep_add(box);
     menu_button_add(box, "Paste", G_CALLBACK(paste_cb), canvas, canvas);
     menu_sep_add(box);
+    menu_button_add(box, "Arrange Icons", G_CALLBACK(arrange_icons_cb), canvas, canvas);
+    menu_button_add(box, "Desktop Settings...", G_CALLBACK(desktop_settings_cb), canvas, canvas);
+    menu_sep_add(box);
     menu_button_add(box, "Open Terminal Here", G_CALLBACK(terminal_here_cb), canvas, canvas);
     menu_button_add(box, "Open in File Manager", G_CALLBACK(open_fm_cb), canvas, canvas);
 }
@@ -3410,6 +3698,9 @@ static void activate(GtkApplication *app, gpointer user_data)
     (void) user_data;
     GdkDisplay *display = gdk_display_get_default();
 
+    desktop_config_load(&g_cfg);
+    desktop_config_watch_start();
+
     positions_load();
     theme = gtk_icon_theme_get_default();
     g_signal_connect(theme, "changed",
@@ -3420,6 +3711,8 @@ static void activate(GtkApplication *app, gpointer user_data)
         GtkWidget *window = window_new(app);
         gtk_layer_set_monitor(GTK_WINDOW(window), monitor);
     }
+    /* Команда из настроек, отправленная пока dicons перезапускался. */
+    g_timeout_add(600, desktop_startup_action_cb, NULL);
 }
 
 int main(int argc, char **argv)
@@ -3432,6 +3725,12 @@ int main(int argc, char **argv)
     status = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
     g_free(desktop_dir_cached);
+    if (g_cfg_monitor) {
+        g_file_monitor_cancel(g_cfg_monitor);
+        g_object_unref(g_cfg_monitor);
+        g_cfg_monitor = NULL;
+    }
+    desktop_config_clear(&g_cfg);
     if (g_positions)
         g_hash_table_destroy(g_positions);
     if (g_cached_positions)

@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-29.14"
+INSTALLER_BUILD="2026-12-29.15"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -934,8 +934,8 @@ if command -v gsettings >/dev/null 2>&1; then
   gsettings set org.gnome.desktop.interface icon-theme "Chicago95" >/dev/null 2>&1 || true
 fi
 
-pkill -x mpvpaper 2>/dev/null || true
-
+# mpvpaper не трогаем: анимированные обои управляются настройками
+# рабочего стола (desktop-wallpaper.service) и не должны гаснуть при сборке.
 NOCTALIA_STATE="$HOME/.local/state/noctalia/settings.toml"
 NOCTALIA_MARK="$HOME/.local/state/nixos-config/noctalia-reset-v9"
 if [ -f "$NOCTALIA_STATE" ] && [ ! -f "$NOCTALIA_MARK" ]; then
