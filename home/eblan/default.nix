@@ -878,6 +878,48 @@ in
       rm -rf "$HOME/.vscode-oss/extensions/win98-x-theme"
     '';
 
+  # Spicetify собирается в новый store-путь при каждой правке темы, но старый
+  # процесс Spotify (иногда остаётся в фоне после закрытия окна) держит старый
+  # интерфейс и не даёт новому экземпляру запуститься. При пересборке гасим
+  # только процессы Spotify из других поколений и чистим CEF-кэш; логин и
+  # настройки в ~/.config/spotify не трогаем.
+  home.activation.restartOldSpotify =
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      new_store="${config.programs.spicetify.spicedSpotify}"
+      killed=0
+      for proc in /proc/[0-9]*; do
+        [ -r "$proc/exe" ] || continue
+        pid="''${proc#/proc/}"
+        exe="$(${pkgs.coreutils}/bin/readlink -f "$proc/exe" 2>/dev/null || true)"
+        case "$exe" in
+          /nix/store/*/share/spotify/*)
+            old_store="''${exe%%/share/spotify/*}"
+            if [ "$old_store" != "$new_store" ]; then
+              kill -TERM "$pid" 2>/dev/null && killed=1 || true
+            fi
+            ;;
+        esac
+      done
+      if [ "$killed" = 1 ]; then
+        ${pkgs.coreutils}/bin/sleep 1
+        for proc in /proc/[0-9]*; do
+          [ -r "$proc/exe" ] || continue
+          pid="''${proc#/proc/}"
+          exe="$(${pkgs.coreutils}/bin/readlink -f "$proc/exe" 2>/dev/null || true)"
+          case "$exe" in
+            /nix/store/*/share/spotify/*)
+              old_store="''${exe%%/share/spotify/*}"
+              [ "$old_store" = "$new_store" ] || kill -KILL "$pid" 2>/dev/null || true
+              ;;
+          esac
+        done
+      fi
+      ${pkgs.coreutils}/bin/rm -rf "$HOME/.cache/spotify" \
+             "$HOME/.config/spotify/Default/Cache" \
+             "$HOME/.config/spotify/Default/Code Cache" \
+             "$HOME/.config/spotify/Default/GPUCache" 2>/dev/null || true
+    '';
+
   # Firefox: системный заголовок (квадратный), userChrome убирает скругления,
   # меню серые, тулбар чёрный.
   programs.firefox = {
