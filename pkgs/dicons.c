@@ -3,7 +3,7 @@
  *
  * Based on Geronymos/desktop-icons (dicons.c, GPL-3.0), extended for Win98:
  *   - free icon placement: drag any icon anywhere, positions persist in
- *     ~/.config/dicons/positions (no auto-sorting);
+ *     hidden ~/Desktop/desktop.ini (removed files -> hidden cache.ini);
  *   - create file/folder at the right-click point;
  *   - right-click menu on desktop: Create Folder/File, Paste, Open Terminal
  *     Here, Open in File Manager;
@@ -586,6 +586,29 @@ static void positions_reconcile(void)
     g_ptr_array_free(to_restore, TRUE);
     g_hash_table_destroy(present);
 
+    /* Older startup clamping could save every icon at the same point. Treat
+     * such a stack as corrupt and let canvas_place_pending lay out a grid. */
+    gint pos_count = 0;
+    gint first_x = 0;
+    gint first_y = 0;
+    gboolean all_same = TRUE;
+    g_hash_table_iter_init(&it, g_positions);
+    while (g_hash_table_iter_next(&it, &key, &val)) {
+        Pos *pos = val;
+        if (pos_count == 0) {
+            first_x = pos->x;
+            first_y = pos->y;
+        } else if (pos->x != first_x || pos->y != first_y) {
+            all_same = FALSE;
+        }
+        pos_count++;
+    }
+    if (pos_count >= 2 && all_same) {
+        g_hash_table_remove_all(g_positions);
+        positions_dirty = TRUE;
+        changed = TRUE;
+    }
+
     if (changed)
         positions_save();
 }
@@ -787,8 +810,24 @@ static gboolean canvas_has_size(DCanvas *c, gint *w, gint *h)
 {
     gint cw = gtk_widget_get_allocated_width(c->widget);
     gint ch = gtk_widget_get_allocated_height(c->widget);
-    if (cw < 100 || ch < 100)
+    if (cw < 320 || ch < 240)
         return FALSE;
+    /* Before the layer-shell configure the window can have a small default
+     * allocation. Placing/saving positions then clamps every icon into the
+     * same corner, so ignore anything much smaller than the monitor. */
+    GtkWidget *top = gtk_widget_get_toplevel(c->widget);
+    GdkWindow *gw = top ? gtk_widget_get_window(top) : NULL;
+    if (gw) {
+        GdkDisplay *display = gdk_window_get_display(gw);
+        GdkMonitor *mon = gdk_display_get_monitor_at_window(display, gw);
+        if (mon) {
+            GdkRectangle geo;
+            gdk_monitor_get_geometry(mon, &geo);
+            if (geo.width > 0 && geo.height > 0
+                && (cw < geo.width * 3 / 4 || ch < geo.height * 3 / 4))
+                return FALSE;
+        }
+    }
     if (w)
         *w = cw;
     if (h)
@@ -809,25 +848,6 @@ static void canvas_place_pending(DCanvas *c)
     if (!canvas_has_size(c, &cw, &ch))
         return;
     gboolean changed = FALSE;
-    for (guint i = 0; i < c->items->len; i++) {
-        DItem *it = g_ptr_array_index(c->items, i);
-        if (!it->placed)
-            continue;
-        gint ox = it->x;
-        gint oy = it->y;
-        if (it->x > cw - it->w)
-            it->x = MAX(0, cw - it->w);
-        if (it->y > ch - it->h)
-            it->y = MAX(0, ch - it->h);
-        if (it->x < 0)
-            it->x = 0;
-        if (it->y < 0)
-            it->y = 0;
-        if (it->x != ox || it->y != oy) {
-            positions_set(it->basename, it->x, it->y);
-            changed = TRUE;
-        }
-    }
     gint rows = MAX(1, (ch - 48) / ITEM_STEP_Y);
     for (guint i = 0; i < c->items->len; i++) {
         DItem *it = g_ptr_array_index(c->items, i);
