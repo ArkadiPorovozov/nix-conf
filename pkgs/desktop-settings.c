@@ -654,7 +654,7 @@ static void wp_noctalia_clicked_cb(GtkButton *button, gpointer data)
     g_free(err);
 }
 
-static gboolean perlin_watch_cb(GPid pid, gint wait_status, gpointer data)
+static void perlin_watch_cb(GPid pid, gint wait_status, gpointer data)
 {
     PerlinJob *job = data;
     SettingsUi *ui = job ? job->ui : NULL;
@@ -678,7 +678,6 @@ static gboolean perlin_watch_cb(GPid pid, gint wait_status, gpointer data)
         g_error_free(err);
     g_spawn_close_pid(pid);
     g_free(job);
-    return G_SOURCE_REMOVE;
 }
 
 static void wp_perlin_regen_cb(GtkButton *button, gpointer data)
