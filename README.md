@@ -535,8 +535,12 @@ CEF-полоса заголовка `Spotify Premium` (её рисует сам 
 nodejs/npm, lua 5.4, JDK, python3.
 
 Тема VSCodium теперь своя: `Win98 X` — это палитра расширения Xscriptor `X`,
-перенесённая прямо в конфиг (`home/eblan/vscode-theme`) и наложенная на мои
-переопределения цветов + подсветку Lua из `vscodium-settings.json`. Поэтому
+перенесённая прямо в `home/eblan/vscodium-settings.json` без установки
+расширения: цвета лежат в `workbench.colorCustomizations` поверх встроенной
+`Visual Studio Dark`, синтаксис — в `editor.tokenColorCustomizations` (с
+переопределениями функций/комментариев и подсветкой Lua), semantic highlighting
+отключён. Локальное расширение `win98-x-theme` удалено, а его старый след в
+`~/.vscode-oss/extensions` чистится при активации конфигурации. Поэтому
 расширение **Xscriptor Themes больше не нужно** — его можно удалить, вид не
 изменится. Весь UI (включая заголовок и панели) принудительно на Monocraft
 через патч workbench CSS, кнопки окна рисуются в DOM (`window.controlsStyle`

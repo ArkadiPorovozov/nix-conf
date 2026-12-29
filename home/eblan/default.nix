@@ -807,11 +807,13 @@ in
 
   # VSCodium: сюда перенесён рабочий settings.json (Monocraft, тёмные цвета,
   # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
+  # Тема Win98 X целиком задаётся настройками поверх встроенной Visual Studio Dark:
+  # workbench.colorCustomizations + editor.tokenColorCustomizations, без расширения.
   programs.vscodium = {
     enable = true;
     package = vscodiumWin98;
     # Каталог расширений остаётся изменяемым, чтобы рядом с declarative-расширениями
-    # (VSCord из extras) лежала и наша встроенная тема.
+    # (VSCord из extras) можно было ставить/обновлять расширения вручную.
     mutableExtensionsDir = true;
     profiles.default = {
       userSettings = ./vscodium-settings.json;
@@ -819,10 +821,11 @@ in
     };
   };
 
-  # Тема VSCodium "Win98 X" (палитра расширения Xscriptor X) лежит прямо в конфиге,
-  # поэтому само расширение Xscriptor Themes больше не нужно. home.file кладёт
-  # распакованное расширение в каталог расширений VSCodium (~/.vscode-oss/extensions).
-  home.file.".vscode-oss/extensions/win98-x-theme".source = ./vscode-theme;
+  # Убрать старое локальное расширение темы из прошлых поколений.
+  home.activation.removeOldVscodeWin98Theme =
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      rm -rf "$HOME/.vscode-oss/extensions/win98-x-theme"
+    '';
 
   # Firefox: системный заголовок (квадратный), userChrome убирает скругления,
   # меню серые, тулбар чёрный.
