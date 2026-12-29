@@ -203,6 +203,18 @@ let
       box-shadow: none !important;
     }
 
+    /* Слой иконок рабочего стола (dicons) должен быть полностью прозрачным:
+       иначе окно слоя закрашивает обои сплошным фоном темы. */
+    #win98-desktop-window,
+    #win98-desktop-window.background,
+    #win98-desktop-window overlay,
+    #win98-desktop-canvas {
+      background-color: transparent !important;
+      background-image: none !important;
+      border: none !important;
+      box-shadow: none !important;
+    }
+
     headerbar,
     .titlebar,
     window.csd > .titlebar,

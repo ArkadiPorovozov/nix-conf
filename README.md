@@ -456,8 +456,9 @@ Win98Dark: Monocraft, квадратная
 
 Рабочий стол с иконками и файлами — **dicons** (`pkgs/dicons.nix`,
 исходник `pkgs/dicons.c` — форк [Geronymos/desktop-icons](https://github.com/Geronymos/desktop-icons)):
-GTK3 + gtk-layer-shell, слой BOTTOM с прозрачным фоном — над обоями Noctalia
-и под окнами, раскладке Niri не мешает, серого фона нет. Показывает файлы,
+GTK3 + gtk-layer-shell, слой BOTTOM с полностью прозрачным фоном (CSS-окно,
+overlay и canvas принудительно transparent, RGBA-visual) — над обоями Noctalia
+и под окнами, раскладке Niri не мешает, серого фона нет и обои не перекрываются. Показывает файлы,
 папки и ярлыки `.desktop` из `~/Desktop` (XDG user dir), сам обновляет список,
 запуск двойным кликом, drag-and-drop с рабочего стола и на него, выделение
 мышью/рамкой, иконки 32×32 по умолчанию. ПКМ по столу: «Create» → папка или файл (`.txt`, `.png`, `.md`, `.json`,

@@ -3777,10 +3777,36 @@ static void window_active_changed_cb(GObject *object, GParamSpec *pspec,
         desktop_blur(GTK_WIDGET(user_data));
 }
 
+static void install_desktop_transparent_css(void)
+{
+    static gboolean installed = FALSE;
+    if (installed)
+        return;
+    installed = TRUE;
+    GtkCssProvider *css = gtk_css_provider_new();
+    gtk_css_provider_load_from_data(css,
+        "#win98-desktop-window, #win98-desktop-window.background, "
+        "#win98-desktop-window overlay, #win98-desktop-canvas { "
+        "background-color: transparent; background-image: none; "
+        "border: none; box-shadow: none; }\n", -1, NULL);
+    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
+        GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_USER + 10);
+    g_object_unref(css);
+}
+
 static GtkWidget *window_new(GtkApplication *app)
 {
     GtkWidget *window = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window), "Desktop");
+    install_desktop_transparent_css();
+    gtk_widget_set_name(window, "win98-desktop-window");
+    gtk_widget_set_app_paintable(window, TRUE);
+    GdkScreen *screen = gdk_screen_get_default();
+    if (screen) {
+        GdkVisual *visual = gdk_screen_get_rgba_visual(screen);
+        if (visual)
+            gtk_widget_set_visual(window, visual);
+    }
 
     gtk_layer_init_for_window(GTK_WINDOW(window));
     gtk_layer_set_namespace(GTK_WINDOW(window), "desktop-icons");
@@ -3792,6 +3818,8 @@ static GtkWidget *window_new(GtkApplication *app)
     gtk_layer_set_margin(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_TOP, 20);
 
     GtkWidget *canvas = gtk_drawing_area_new();
+    gtk_widget_set_name(canvas, "win98-desktop-canvas");
+    gtk_widget_set_app_paintable(canvas, TRUE);
     gtk_widget_set_can_focus(canvas, TRUE);
     gtk_widget_set_hexpand(canvas, TRUE);
     gtk_widget_set_vexpand(canvas, TRUE);
