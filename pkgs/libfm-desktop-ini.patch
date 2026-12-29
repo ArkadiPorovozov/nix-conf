@@ -1,0 +1,19 @@
+diff --git a/src/base/fm-file-info.c b/src/base/fm-file-info.c
+index 3c42112..588ef21 100644
+--- a/src/base/fm-file-info.c
++++ b/src/base/fm-file-info.c
+@@ -273,9 +273,12 @@ gboolean _fm_file_info_set_from_native_file(FmFileInfo* fi, const char* path,
+         }
+ 
+         /* files with . prefix or ~ suffix are regarded as hidden files.
+-         * dirs with . prefix are regarded as hidden dirs. */
++         * dirs with . prefix are regarded as hidden dirs.
++         * desktop.ini/cache.ini store dicons positions like Windows desktop.ini. */
+         dname = (char*)fm_path_get_basename(fi->path);
+-        fi->hidden = (dname[0] == '.');
++        fi->hidden = (dname[0] == '.'
++                      || strcmp(dname, "desktop.ini") == 0
++                      || strcmp(dname, "cache.ini") == 0);
+         fi->backup = (!S_ISDIR(st.st_mode) && g_str_has_suffix(dname, "~"));
+         dname = NULL;
+ 

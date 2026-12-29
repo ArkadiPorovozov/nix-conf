@@ -59,8 +59,14 @@ static GtkIconTheme *theme;
 static gboolean cut_mode = FALSE;
 static gchar *desktop_dir_cached = NULL;
 
+#define DESKTOP_INI_NAME "desktop.ini"
+#define DESKTOP_CACHE_INI_NAME "cache.ini"
+
 static GHashTable *g_positions = NULL;
+static GHashTable *g_cached_positions = NULL;
 static gboolean positions_loaded = FALSE;
+static gboolean positions_dirty = FALSE;
+static gboolean positions_migrated = FALSE;
 
 typedef struct {
     gint kind;      /* 'm' move, 'b' backup (copy/create), 'p' position, 't' trash */
@@ -183,19 +189,175 @@ static const gchar *desktop_dir(void)
 }
 
 /* --- icon positions ------------------------------------------------------- */
+/* Existing files live in ~/Desktop/desktop.ini (hidden, like Windows).
+ * Positions of removed files are kept in ~/Desktop/cache.ini (also hidden),
+ * so a restored file lands back at its old place. Both files are hidden in
+ * dicons and in libfm/PCManFM (patched fm-file-info.c). */
 
-static gchar *positions_file_path(void)
+static gboolean is_desktop_meta_name(const gchar *name)
 {
-    return g_build_filename(g_get_user_config_dir(), "dicons", "positions", NULL);
+    return name
+        && (g_strcmp0(name, DESKTOP_INI_NAME) == 0
+            || g_strcmp0(name, DESKTOP_CACHE_INI_NAME) == 0);
 }
 
-static void positions_load(void)
+static gboolean desktop_entry_hidden(const gchar *name)
 {
-    if (positions_loaded)
+    return !name || !*name || name[0] == '.' || is_desktop_meta_name(name);
+}
+
+static gchar *desktop_ini_path(void)
+{
+    return g_build_filename(desktop_dir(), DESKTOP_INI_NAME, NULL);
+}
+
+static gchar *desktop_cache_ini_path(void)
+{
+    return g_build_filename(desktop_dir(), DESKTOP_CACHE_INI_NAME, NULL);
+}
+
+static gchar *ini_encode_name(const gchar *name)
+{
+    GString *out = g_string_new(NULL);
+    for (const guchar *p = (const guchar *) name; *p; p++) {
+        if ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z')
+            || (*p >= '0' && *p <= '9') || *p == '-' || *p == '_'
+            || *p == '.' || *p >= 0x80) {
+            g_string_append_c(out, (gchar) *p);
+        } else {
+            g_string_append_printf(out, "%%%02X", *p);
+        }
+    }
+    return g_string_free(out, FALSE);
+}
+
+static gint ini_hex(gchar c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static gchar *ini_decode_name(const gchar *text)
+{
+    GString *out = g_string_new(NULL);
+    for (const gchar *p = text; *p; p++) {
+        if (*p == '%' && p[1] && p[2]) {
+            gint hi = ini_hex(p[1]);
+            gint lo = ini_hex(p[2]);
+            if (hi >= 0 && lo >= 0) {
+                g_string_append_c(out, (gchar) ((hi << 4) | lo));
+                p += 2;
+                continue;
+            }
+        }
+        g_string_append_c(out, *p);
+    }
+    return g_string_free(out, FALSE);
+}
+
+static gboolean ini_parse_xy(const gchar *value, Pos *pos)
+{
+    const gchar *p = value;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    gchar *end = NULL;
+    gint64 x = g_ascii_strtoll(p, &end, 10);
+    if (end == p)
+        return FALSE;
+    p = end;
+    while (*p == ' ' || *p == '\t' || *p == ',')
+        p++;
+    gint64 y = g_ascii_strtoll(p, &end, 10);
+    if (end == p)
+        return FALSE;
+    pos->x = (gint) x;
+    pos->y = (gint) y;
+    return TRUE;
+}
+
+static gint ini_compare_keys(gconstpointer a, gconstpointer b)
+{
+    const gchar *sa = *(const gchar * const *) a;
+    const gchar *sb = *(const gchar * const *) b;
+    return g_strcmp0(sa, sb);
+}
+
+static void ini_load_positions(const gchar *path, GHashTable *map)
+{
+    gchar *contents = NULL;
+    if (!g_file_get_contents(path, &contents, NULL, NULL))
         return;
-    positions_loaded = TRUE;
-    g_positions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-    gchar *path = positions_file_path();
+    gchar **lines = g_strsplit(contents, "\n", -1);
+    for (gchar **l = lines; *l; l++) {
+        gchar *line = g_strstrip(*l);
+        if (!*line || *line == '[' || *line == ';' || *line == '#')
+            continue;
+        gchar *eq = strchr(line, '=');
+        if (!eq)
+            continue;
+        *eq = '\0';
+        if (!*line || !eq[1])
+            continue;
+        Pos pos = { 0, 0 };
+        if (!ini_parse_xy(eq + 1, &pos))
+            continue;
+        gchar *name = ini_decode_name(line);
+        if (!*name) {
+            g_free(name);
+            continue;
+        }
+        Pos *stored = g_new(Pos, 1);
+        *stored = pos;
+        g_hash_table_replace(map, name, stored);
+    }
+    g_strfreev(lines);
+    g_free(contents);
+}
+
+static void ini_save_positions(const gchar *path, const gchar *section,
+    GHashTable *map)
+{
+    GPtrArray *keys = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter it;
+    gpointer key = NULL;
+    gpointer val = NULL;
+    g_hash_table_iter_init(&it, map);
+    while (g_hash_table_iter_next(&it, &key, &val))
+        g_ptr_array_add(keys, g_strdup((const gchar *) key));
+    g_ptr_array_sort(keys, ini_compare_keys);
+
+    GString *out = g_string_new(NULL);
+    g_string_append_printf(out, "[%s]\n", section);
+    for (guint i = 0; i < keys->len; i++) {
+        const gchar *name = g_ptr_array_index(keys, i);
+        Pos *pos = g_hash_table_lookup(map, name);
+        if (!pos)
+            continue;
+        gchar *enc = ini_encode_name(name);
+        g_string_append_printf(out, "%s=%d,%d\n", enc, pos->x, pos->y);
+        g_free(enc);
+    }
+    gchar *dir = g_path_get_dirname(path);
+    if (g_mkdir_with_parents(dir, 0755) == 0) {
+        GError *err = NULL;
+        if (!g_file_set_contents(path, out->str, (gssize) out->len, &err)
+            && err)
+            g_error_free(err);
+    }
+    g_free(dir);
+    g_string_free(out, TRUE);
+    g_ptr_array_free(keys, TRUE);
+}
+
+static void positions_load_legacy(GHashTable *map)
+{
+    gchar *path = g_build_filename(g_get_user_config_dir(), "dicons",
+        "positions", NULL);
     gchar *contents = NULL;
     if (g_file_get_contents(path, &contents, NULL, NULL)) {
         gchar **lines = g_strsplit(contents, "\n", -1);
@@ -221,37 +383,48 @@ static void positions_load(void)
             Pos *pos = g_new(Pos, 1);
             pos->x = (gint) x;
             pos->y = (gint) y;
-            g_hash_table_replace(g_positions, g_strdup(p), pos);
+            g_hash_table_replace(map, g_strdup(p), pos);
         }
         g_strfreev(lines);
+        positions_migrated = TRUE;
     }
     g_free(contents);
     g_free(path);
 }
 
+static void positions_load(void)
+{
+    if (positions_loaded)
+        return;
+    positions_loaded = TRUE;
+    g_positions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    g_cached_positions = g_hash_table_new_full(g_str_hash, g_str_equal,
+        g_free, g_free);
+    gchar *ini = desktop_ini_path();
+    gchar *cache = desktop_cache_ini_path();
+    gboolean have_ini = g_file_test(ini, G_FILE_TEST_EXISTS);
+    if (have_ini)
+        ini_load_positions(ini, g_positions);
+    else
+        positions_load_legacy(g_positions);
+    ini_load_positions(cache, g_cached_positions);
+    g_free(ini);
+    g_free(cache);
+}
+
 static void positions_save(void)
 {
     positions_load();
-    GString *out = g_string_new(NULL);
-    GHashTableIter it;
-    gpointer key = NULL;
-    gpointer val = NULL;
-    g_hash_table_iter_init(&it, g_positions);
-    while (g_hash_table_iter_next(&it, &key, &val)) {
-        Pos *pos = val;
-        g_string_append_printf(out, "%d %d %s\n", pos->x, pos->y,
-            (const gchar *) key);
-    }
-    gchar *path = positions_file_path();
-    gchar *dir = g_path_get_dirname(path);
-    if (g_mkdir_with_parents(dir, 0755) == 0) {
-        GError *err = NULL;
-        if (!g_file_set_contents(path, out->str, (gssize) out->len, &err) && err)
-            g_error_free(err);
-    }
+    gchar *dir = g_strdup(desktop_dir());
+    g_mkdir_with_parents(dir, 0755);
     g_free(dir);
-    g_free(path);
-    g_string_free(out, TRUE);
+    gchar *ini = desktop_ini_path();
+    gchar *cache = desktop_cache_ini_path();
+    ini_save_positions(ini, "DesktopIcons", g_positions);
+    ini_save_positions(cache, "DesktopCache", g_cached_positions);
+    g_free(ini);
+    g_free(cache);
+    positions_dirty = FALSE;
 }
 
 static gboolean positions_get(const gchar *basename, gint *x, gint *y)
@@ -260,8 +433,16 @@ static gboolean positions_get(const gchar *basename, gint *x, gint *y)
         return FALSE;
     positions_load();
     Pos *pos = g_hash_table_lookup(g_positions, basename);
-    if (!pos)
-        return FALSE;
+    if (!pos) {
+        Pos *cached = g_hash_table_lookup(g_cached_positions, basename);
+        if (!cached)
+            return FALSE;
+        pos = g_new(Pos, 1);
+        *pos = *cached;
+        g_hash_table_replace(g_positions, g_strdup(basename), pos);
+        g_hash_table_remove(g_cached_positions, basename);
+        positions_dirty = TRUE;
+    }
     if (x)
         *x = pos->x;
     if (y)
@@ -278,14 +459,35 @@ static void positions_set(const gchar *basename, gint x, gint y)
     pos->x = x;
     pos->y = y;
     g_hash_table_replace(g_positions, g_strdup(basename), pos);
+    g_hash_table_remove(g_cached_positions, basename);
+    positions_dirty = TRUE;
 }
 
-static void positions_remove(const gchar *basename)
+static void positions_discard(const gchar *basename)
 {
     if (!basename)
         return;
     positions_load();
+    gboolean removed = g_hash_table_remove(g_positions, basename);
+    removed = g_hash_table_remove(g_cached_positions, basename) || removed;
+    if (removed)
+        positions_dirty = TRUE;
+}
+
+static gboolean positions_cache(const gchar *basename)
+{
+    if (!basename)
+        return FALSE;
+    positions_load();
+    Pos *pos = g_hash_table_lookup(g_positions, basename);
+    if (!pos)
+        return FALSE;
+    Pos *cached = g_new(Pos, 1);
+    *cached = *pos;
+    g_hash_table_replace(g_cached_positions, g_strdup(basename), cached);
     g_hash_table_remove(g_positions, basename);
+    positions_dirty = TRUE;
+    return TRUE;
 }
 
 static gboolean positions_remove_file(GFile *file)
@@ -294,10 +496,8 @@ static gboolean positions_remove_file(GFile *file)
         return FALSE;
     gchar *base = g_file_get_basename(file);
     gboolean removed = FALSE;
-    if (base) {
-        positions_load();
-        removed = g_hash_table_remove(g_positions, base);
-    }
+    if (base)
+        removed = positions_cache(base);
     g_free(base);
     return removed;
 }
@@ -307,7 +507,7 @@ static void transfer_position(const gchar *old_base, const gchar *new_base)
     gint px = 0;
     gint py = 0;
     if (positions_get(old_base, &px, &py)) {
-        positions_remove(old_base);
+        positions_discard(old_base);
         positions_set(new_base, px, py);
         positions_save();
     }
@@ -322,6 +522,71 @@ static void positions_forget_files(GList *files)
             any = TRUE;
     }
     if (any)
+        positions_save();
+}
+
+/* Sync desktop.ini/cache.ini with the actual contents of ~/Desktop:
+ * positions of vanished files go to cache.ini, restored files get them back. */
+static void positions_reconcile(void)
+{
+    positions_load();
+    GDir *dir = g_dir_open(desktop_dir(), 0, NULL);
+    if (!dir)
+        return;
+    GHashTable *present = g_hash_table_new_full(g_str_hash, g_str_equal,
+        g_free, NULL);
+    const gchar *name;
+    while ((name = g_dir_read_name(dir))) {
+        if (desktop_entry_hidden(name))
+            continue;
+        g_hash_table_add(present, g_strdup(name));
+    }
+    g_dir_close(dir);
+
+    gboolean changed = positions_migrated || positions_dirty;
+    positions_migrated = FALSE;
+
+    GPtrArray *to_cache = g_ptr_array_new_with_free_func(g_free);
+    GHashTableIter it;
+    gpointer key = NULL;
+    gpointer val = NULL;
+    g_hash_table_iter_init(&it, g_positions);
+    while (g_hash_table_iter_next(&it, &key, &val)) {
+        if (!g_hash_table_contains(present, (const gchar *) key))
+            g_ptr_array_add(to_cache, g_strdup((const gchar *) key));
+    }
+    for (guint i = 0; i < to_cache->len; i++) {
+        const gchar *base = g_ptr_array_index(to_cache, i);
+        if (positions_cache(base))
+            changed = TRUE;
+    }
+    g_ptr_array_free(to_cache, TRUE);
+
+    GPtrArray *to_restore = g_ptr_array_new_with_free_func(g_free);
+    g_hash_table_iter_init(&it, g_cached_positions);
+    while (g_hash_table_iter_next(&it, &key, &val)) {
+        if (g_hash_table_contains(present, (const gchar *) key))
+            g_ptr_array_add(to_restore, g_strdup((const gchar *) key));
+    }
+    for (guint i = 0; i < to_restore->len; i++) {
+        const gchar *base = g_ptr_array_index(to_restore, i);
+        Pos *cached = g_hash_table_lookup(g_cached_positions, base);
+        if (!cached)
+            continue;
+        if (g_hash_table_contains(g_positions, base)) {
+            g_hash_table_remove(g_cached_positions, base);
+        } else {
+            Pos *pos = g_new(Pos, 1);
+            *pos = *cached;
+            g_hash_table_replace(g_positions, g_strdup(base), pos);
+            g_hash_table_remove(g_cached_positions, base);
+        }
+        changed = TRUE;
+    }
+    g_ptr_array_free(to_restore, TRUE);
+    g_hash_table_destroy(present);
+
+    if (changed)
         positions_save();
 }
 
@@ -700,11 +965,14 @@ static void canvas_reload(GtkWidget *widget)
     drag_cursor_set(widget, NULL);
 
     g_ptr_array_set_size(c->items, 0);
+    positions_reconcile();
 
     GDir *dir = g_dir_open(desktop_dir(), 0, NULL);
     if (dir) {
         const gchar *name;
         while ((name = g_dir_read_name(dir))) {
+            if (desktop_entry_hidden(name))
+                continue;
             gchar *path = g_build_filename(desktop_dir(), name, NULL);
             GFile *file = g_file_new_for_path(path);
             DItem *it = item_new_from_file(widget, file);
@@ -3143,5 +3411,7 @@ int main(int argc, char **argv)
     g_free(desktop_dir_cached);
     if (g_positions)
         g_hash_table_destroy(g_positions);
+    if (g_cached_positions)
+        g_hash_table_destroy(g_cached_positions);
     return status;
 }

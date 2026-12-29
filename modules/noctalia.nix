@@ -54,6 +54,7 @@
             (builtins.toFile "libfm-selection.patch" (builtins.readFile ../pkgs/libfm-selection.patch))
             (builtins.toFile "libfm-tabs.patch" (builtins.readFile ../pkgs/libfm-tabs.patch))
             (builtins.toFile "libfm-undo.patch" (builtins.readFile ../pkgs/libfm-undo.patch))
+            (builtins.toFile "libfm-desktop-ini.patch" (builtins.readFile ../pkgs/libfm-desktop-ini.patch))
           ];
           # Shared file-move undo journal: dicons and libfm compile the same
           # header/source pair so Ctrl+Z in either app sees the same history.
