@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.4"
+INSTALLER_BUILD="2026-12-30.5"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -346,9 +346,24 @@ REV_TMP=""
 REV_PID=""
 if [ "$NO_UPDATE" != 1 ] && [ -z "$REMOTE_REV" ] && command -v git >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
   REV_TMP="$(mktemp)"
-  ( timeout 5 git ls-remote "https://github.com/$REPO.git" "refs/heads/$BRANCH" 2>/dev/null \
+  ( timeout 8 git ls-remote "https://github.com/$REPO.git" "refs/heads/$BRANCH" 2>/dev/null \
       | awk 'NR==1 { print $1 }' >"$REV_TMP" ) &
   REV_PID=$!
+fi
+
+# Фиксируем исходники на конкретном SHA из ls-remote ещё до скачивания:
+# codeload/GitHub-архив ветки может отдавать закэшированную старую версию,
+# и тогда установщик новой сборки молча собирал бы вчерашний конфиг.
+if [ -z "${REMOTE_REV:-}" ] && [ -n "${REV_TMP:-}" ]; then
+  if [ -n "${REV_PID:-}" ]; then wait "$REV_PID" 2>/dev/null || true; fi
+  REMOTE_REV="$(head -n1 "$REV_TMP" 2>/dev/null | tr -d '[:space:]' || true)"
+  rm -f "$REV_TMP"
+  case "$REMOTE_REV" in
+    *[!0-9a-f]*) REMOTE_REV="" ;;
+  esac
+  if [ -n "$REMOTE_REV" ]; then
+    say INFO "Source revision pinned to ${REMOTE_REV:0:12}" "REVISION"
+  fi
 fi
 
 say INFO "Installing configuration (build $INSTALLER_BUILD)" "STARTED"
@@ -391,6 +406,10 @@ if [ -z "$SRC" ]; then
 fi
 
 [ -f "$SRC/flake.nix" ] || die "flake.nix not found in $SRC"
+if [ "$SRC_TEMP" -eq 1 ] && ! grep -q "^INSTALLER_BUILD=\"$INSTALLER_BUILD\"" "$SRC/install.sh" 2>/dev/null; then
+  say ALERT "Downloaded source is older than installer build $INSTALLER_BUILD" "STALE SOURCE"
+  die "Source archive did not match installer build; retry the update"
+fi
 
 if [ "$SRC" != "$DEST" ]; then
   say INFO "Copying configuration to $DEST" "CONFIRMED"
@@ -425,12 +444,6 @@ if [ -f "$DEST/flake.lock" ] \
    && grep -q 'refs/heads/' "$DEST/flake.lock" 2>/dev/null; then
   say INFO "Resetting branch flake.lock; flake inputs are pinned to commits" "LOCK"
   rm -f "$DEST/flake.lock"
-fi
-
-if [ -z "${REMOTE_REV:-}" ] && [ -n "${REV_TMP:-}" ]; then
-  if [ -n "${REV_PID:-}" ]; then wait "$REV_PID" 2>/dev/null || true; fi
-  REMOTE_REV="$(head -n1 "$REV_TMP" 2>/dev/null | tr -d '[:space:]' || true)"
-  rm -f "$REV_TMP"
 fi
 
 HW="$DEST/hosts/nixos/hardware-configuration.nix"
