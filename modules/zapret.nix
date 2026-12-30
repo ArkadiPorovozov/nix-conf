@@ -39,6 +39,8 @@
       "discord.com"
       "discordapp.com"
       "discordapp.net"
+      "discordcdn.com"
+      "discordstatus.com"
       "discord.gg"
       "discord.media"
       # Торренты

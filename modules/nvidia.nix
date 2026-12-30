@@ -23,9 +23,10 @@ in
       enable32Bit = config.my.extras.enable;
     };
 
-    # общие Wayland-переменные для Electron/Chromium/Firefox
+    # Firefox идёт через Wayland; Electron/Chromium оставляем на XWayland
+    # (ELECTRON_OZONE_PLATFORM_HINT=x11 в desktop.nix), иначе NIXOS_OZONE_WL
+    # добавляет Discord/VSCodium флаг --ozone-platform=wayland и ломает запуск.
     environment.sessionVariables = {
-      NIXOS_OZONE_WL = "1";
       MOZ_ENABLE_WAYLAND = "1";
     } // lib.optionalAttrs cfg.enable {
       LIBVA_DRIVER_NAME = "nvidia";
