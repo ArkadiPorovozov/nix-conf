@@ -75,6 +75,8 @@ in
     unzip
     zip
     p7zip
+    # NTFS для общего диска с Windows (ntfs-3g, ntfsfix и т.д.).
+    ntfs3g
     brightnessctl
     playerctl
     mpvpaper

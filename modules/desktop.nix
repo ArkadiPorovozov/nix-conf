@@ -26,6 +26,9 @@ in
 
   # GVfs: корзина, сеть, съёмные диски и метаданные в PCManFM/GTK.
   services.gvfs.enable = true;
+  # udisks2: безопасное монтирование NTFS/exFAT (общий диск D: с Windows)
+  # из PCManFM и через udisksctl; пакет udisks несёт ntfs-3g/exfat.
+  services.udisks2.enable = true;
 
   security.rtkit.enable = true;
 

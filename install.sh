@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.8"
+INSTALLER_BUILD="2026-12-30.9"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -524,6 +524,7 @@ elif [ "$(findmnt -no FSTYPE /boot 2>/dev/null || true)" = "vfat" ]; then
   WIN_NOTE=""
   if [ -d /boot/EFI/Microsoft/Boot ]; then
     WIN_NOTE="; Windows Boot Manager on the same ESP - will appear in systemd-boot menu"
+    say WARN "Windows shares ESP at /boot; /boot/efi + GRUB is safer for dual-boot" "RECOMMENDED"
   fi
   if [ -n "${BOOT_SIZE_KB:-}" ] && [ "$BOOT_SIZE_KB" -lt 524288 ]; then
     say ALERT "ESP at /boot is only $((BOOT_SIZE_KB / 1024)) MiB - NixOS kernels may not fit" "USE /boot/efi"
@@ -548,7 +549,11 @@ EOF
 EOF
   fi
 elif [ "$(findmnt -no FSTYPE /boot/efi 2>/dev/null || true)" = "vfat" ]; then
-  say INFO "UEFI: ESP at /boot/efi, installing GRUB (Windows detected via os-prober)" "CONFIGURED"
+  if [ -d /boot/efi/EFI/Microsoft/Boot ]; then
+    say INFO "UEFI: ESP at /boot/efi, Windows Boot Manager found, installing GRUB" "CONFIGURED"
+  else
+    say INFO "UEFI: ESP at /boot/efi, installing GRUB (os-prober enabled)" "CONFIGURED"
+  fi
   cat > "$BOOT" <<'EOF'
 { ... }:
 {
@@ -565,6 +570,10 @@ elif [ "$(findmnt -no FSTYPE /boot/efi 2>/dev/null || true)" = "vfat" ]; then
 EOF
 else
   die "UEFI: ESP (vfat) is mounted at neither /boot nor /boot/efi. Mount the Windows ESP at /boot/efi (without formatting) and rerun the installer."
+fi
+
+if [ -d /boot/EFI/Microsoft/Boot ] || [ -d /boot/efi/EFI/Microsoft/Boot ]; then
+  say WARN "Windows dual-boot: disable Fast Startup/hibernation (powercfg /h off) and suspend BitLocker in Windows before reboot" "WINDOWS"
 fi
 
 if [ -d "$DEST/.git" ]; then
