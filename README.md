@@ -728,7 +728,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.3+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.4+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -750,14 +750,14 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
 GitHub и NixOS-кэши — чтобы `nixos-rebuild`/загрузка исходников не залипали
 при блокировке SNI), остальной трафик идёт напрямую.
 
-Сейчас используется профиль, переписанный с `Domain TLS` из Windows-пресета
-[`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube)
-(`general.bat`): `multisplit`, `split-pos=1`, `seqovl=568` и паттерн
-`tls_clienthello_4pda_to.bin` (284 байта, встроен в `modules/zapret.nix`).
-Сам Windows-пресет напрямую не подходит: он запускает `winws2.exe` (zapret2)
-с Lua и WinDivert, а в nixpkgs — legacy `nfqws` без Lua. Параметры десинка
-зависят от провайдера: если не работает — подбери их от root и вставь в
-`services.zapret.params`:
+Сейчас используется профиль `Domain TLS` из пресета
+[`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube):
+`multisplit`, `split-pos=1`, `seqovl=568` и паттерн
+`tls_clienthello_4pda_to.bin` (284 байта, встроен в `modules/zapret.nix`;
+совпадает с legacy-веткой `zapret1` Flowseal). Сам `general.bat` напрямую не
+подходит: он запускает `winws2.exe` (zapret2) с Lua и WinDivert, а в nixpkgs —
+legacy `nfqws` без Lua. Параметры десинка зависят от провайдера: если не
+работает — подбери их от root и вставь в `services.zapret.params`:
 
 ```bash
 sudo nix-shell -p zapret iptables --command blockcheck
