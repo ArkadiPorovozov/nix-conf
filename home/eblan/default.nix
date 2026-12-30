@@ -909,15 +909,17 @@ in
       spiced="${config.programs.spicetify.spicedSpotify}"
 
       kill_spotify() {
-        local sig="$1" proc pid exe cmd killed=0
+        local sig="$1" proc pid exe comm cmd killed=0
         for proc in /proc/[0-9]*; do
-          [ -r "$proc/exe" ] || continue
           pid="''${proc#/proc/}"
           [ "$pid" = "$$" ] && continue
+          comm="$(${pkgs.coreutils}/bin/cat "$proc/comm" 2>/dev/null || true)"
           exe="$(${pkgs.coreutils}/bin/readlink -f "$proc/exe" 2>/dev/null || true)"
           cmd="$(${pkgs.coreutils}/bin/tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
-          case "$exe $cmd" in
-            */share/spotify/*|*/.spotify-wrapped*|*/spicetify-Win98/*)
+          # Ловим любой Spotify: Nix-пакет, старый ручной/Flatpak/AppImage,
+          # launcher и дочерние CEF-процессы (у них comm может быть обрезан).
+          case "$comm $exe $cmd" in
+            *[Ss]potify*|*[Ss]potify*/*|*/.spotify*|*spotify-launcher*|*com.spotify.Client*)
               kill "-$sig" "$pid" 2>/dev/null && killed=1 || true
               ;;
           esac
@@ -959,6 +961,16 @@ in
         "$HOME/.config/spotify/Default/Session Storage" \
         "$HOME/.config/spotify/Default/Shared Dictionary" \
         "$HOME/.config/spotify/Default/blob_storage" 2>/dev/null || true
+
+      # Старый SingletonLock/Socket заставляет новый Spotify просто передать
+      # URL уже запущенному старому процессу вместо создания своего окна.
+      ${pkgs.coreutils}/bin/rm -f \
+        "$HOME/.config/spotify/SingletonLock" \
+        "$HOME/.config/spotify/SingletonSocket" \
+        "$HOME/.config/spotify/SingletonCookie" \
+        "$HOME/.cache/spotify/SingletonLock" \
+        "$HOME/.cache/spotify/SingletonSocket" \
+        "$HOME/.cache/spotify/SingletonCookie" 2>/dev/null || true
 
       if [ -d "$HOME/.local/share/applications" ]; then
         ${pkgs.coreutils}/bin/touch "$HOME/.local/share/applications" 2>/dev/null || true

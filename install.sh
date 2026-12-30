@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.1"
+INSTALLER_BUILD="2026-12-30.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -918,17 +918,34 @@ say OK "System switched" "SUCCESSFUL"
 # Spotify: дожимаем переустановку после пересборки. Гасим оставшийся старый
 # процесс (из прошлого поколения/ручной установки) и проверяем, что ярлык
 # ведёт на свежий spiced-бинарник, а не на старый Spotify.
-if pgrep -f '/(share/spotify|spicetify-Win98)/' >/dev/null 2>&1; then
+SPOTIFY_KILL_RE='/(share/spotify|spicetify-Win98|extra/spotify)/|/spotify/spotify|spotify-launcher|com\.spotify\.Client|\.local/share/spotify'
+if pgrep -f "$SPOTIFY_KILL_RE" >/dev/null 2>&1; then
   say INFO "Stopping old Spotify process" "REINSTALL"
-  pkill -TERM -f '/(share/spotify|spicetify-Win98)/' 2>/dev/null || true
+  pkill -TERM -f "$SPOTIFY_KILL_RE" 2>/dev/null || true
   sleep 1
-  pkill -KILL -f '/(share/spotify|spicetify-Win98)/' 2>/dev/null || true
+  pkill -KILL -f "$SPOTIFY_KILL_RE" 2>/dev/null || true
 fi
+rm -f "$HOME/.config/spotify/SingletonLock" \
+      "$HOME/.config/spotify/SingletonSocket" \
+      "$HOME/.config/spotify/SingletonCookie" \
+      "$HOME/.cache/spotify/SingletonLock" \
+      "$HOME/.cache/spotify/SingletonSocket" \
+      "$HOME/.cache/spotify/SingletonCookie" 2>/dev/null || true
 SPOTIFY_LAUNCHER="$HOME/.local/bin/spotify"
 if [ -L "$SPOTIFY_LAUNCHER" ] || [ -x "$SPOTIFY_LAUNCHER" ]; then
   SPOTIFY_TARGET="$(readlink -f "$SPOTIFY_LAUNCHER" 2>/dev/null || printf '%s' "$SPOTIFY_LAUNCHER")"
   case "$SPOTIFY_TARGET" in
-    *spicetify-Win98*) say OK "Spotify Win98 launcher ready" "SPOTIFY" ;;
+    *spicetify-Win98*)
+      SPOTIFY_STORE="${SPOTIFY_TARGET%/bin/spotify}"
+      if [ -f "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" ] \
+         && grep -q 'win98-titlebar.js' "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" \
+         && grep -q 'user.css' "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" \
+         && grep -q 'cef_noframe.so' "$SPOTIFY_STORE/bin/spotify"; then
+        say OK "Spotify Win98 theme, titlebar and cef_noframe verified" "SPOTIFY"
+      else
+        say ALERT "Spotify package is missing Win98/cef_noframe patches: $SPOTIFY_TARGET" "SPOTIFY"
+      fi
+      ;;
     *) say ALERT "Spotify launcher points to unexpected binary: $SPOTIFY_TARGET" "SPOTIFY" ;;
   esac
 else

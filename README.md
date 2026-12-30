@@ -512,10 +512,14 @@ CEF на тайловых WM, а не GTK/DOM) убрана LD_PRELOAD-шимо�
 `attachShadow`). Ярлык Spotify (`~/.local/share/applications/spotify.desktop`)
 и `~/.local/bin/spotify` жёстко указывают на свежий `spicetify-Win98`, чтобы
 не запускался старый бинарник из PATH/прошлого поколения. При пересборке
-`home.activation.restartOldSpotify` завершает **все** процессы Spotify, чистит
+`home.activation.restartOldSpotify` завершает **все** процессы Spotify (включая
+старые ручные/Flatpak/AppImage), удаляет stale `SingletonLock/Socket`, чистит
 CEF-кэш и один раз удаляет старые `~/.config/spicetify`, `~/.local/share/spotify`
 и Flatpak-данные Spotify; cookies/логин в `~/.config/spotify` сохраняются.
-После обновления Spotify нужно запустить заново.
+`cef_noframe` проверен на CEF 146.0.10 (Spotify 1.2.95): размер делегата 312,
+смещения `is_frameless`/`with_standard_window_buttons` — 208/216; при другом
+размере делегата шим теперь безопасно пропускает патч и пишет предупреждение
+вместо порчи памяти. После обновления Spotify нужно запустить заново.
 Размер окна:
 `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,

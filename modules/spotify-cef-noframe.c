@@ -1,31 +1,40 @@
 /*
- * cef_noframe - убирает белую CEF-полосу заголовка Spotify ("Spotify
- * Premium" с кнопкой закрытия), которую Chromium Embedded Framework рисует
- * сам на тайловых WM (Niri/Sway/Hyprland), когда композитор не даёт
- * server-side decorations. Это не GTK CSD и не DOM, поэтому ни GTK-тема,
- * ни Spicetify user.css её не убирают.
+ * cef_noframe - remove Spotify's CEF Views title bar ("Spotify Premium").
  *
- * Шим перехватывает экспортируемый CEF C API
- *     cef_window_t *cef_window_create_top_level(cef_window_delegate_t *)
- * и подменяет два колбэка в переданном делегате:
- *     is_frameless()                 -> 1 (окно без рамки CEF)
- *     with_standard_window_buttons() -> 0 (без кнопок окна CEF)
+ * Spotify creates its main window through CEF's Views API:
+ *     cef_window_t *cef_window_create_top_level(cef_window_delegate_t *);
+ * On tiling Wayland WMs (Niri/Sway/Hyprland) without server-side decorations
+ * CEF draws its own white title bar. It is not GTK CSD and not part of the
+ * xpui DOM, so neither the GTK theme nor Spicetify CSS can remove it.
  *
- * Spotify сам рисует перетаскиваемую область (.body-drag-top), поэтому
- * frameless-окно остаётся управляемым.
+ * The shim interposes the exported CEF C API function and replaces two
+ * callbacks in the delegate before calling the real implementation:
+ *     is_frameless()                 -> 1 (CEF draws no frame)
+ *     with_standard_window_buttons() -> 0 (CEF draws no window buttons)
+ * Spotify already has its own drag region (.body-drag-top), and the Win98
+ * title bar itself is rendered in the DOM by spicetify/win98-titlebar.js.
  *
- * Раскладка cef_window_delegate_t (x86-64, 8-байтные указатели):
- *   cef_base_ref_counted_t  40  (size_t size + 4 указателя)
- *   cef_view_delegate_t    +88  (11 методов)
- *   cef_panel_delegate_t    +0
- *   cef_window_delegate_t: is_frameless = метод #11, +80
- *     => is_frameless                @ 208
- *     => with_standard_window_buttons @ 216
- * Смещения проверены на CEF 7559 (chromium-144) и 7922 (chromium-151).
- * Перед записью проверяем self-reported размер делегата: если CEF сменит
- * раскладку, шим молча ничего не делает, а не портит память.
+ * cef_window_delegate_t layout (x86-64, 8-byte pointers, flattened C API):
+ *   cef_base_ref_counted_t   40  (size_t size + 4 fn pointers)
+ *   CefViewDelegate         +88  (11 methods)
+ *   CefPanelDelegate         +0
+ *   CefWindowDelegate:
+ *     is_frameless                 @ +80  => 208
+ *     with_standard_window_buttons @ +88  => 216
+ *     (23 methods total => struct size 312)
+ * Verified against Spotify 1.2.95.453.g0eeebbed with CEF 146.0.10
+ * (chromium-146.0.7680.179): runtime delegate size is 312 and offsets
+ * 208/216 are correct. The size check below makes a future CEF ABI change
+ * fail safe (no patch) instead of corrupting callbacks.
  *
- * License: MIT (подход AlpSha/spotify-no-titlebar).
+ * Runtime env vars:
+ *   CEF_NOFRAME_DEBUG=1           log what it does to stderr
+ *   CEF_NOFRAME_DISABLE=1         passthrough, patch nothing
+ *   CEF_NOFRAME_OFFSET=<n>        override is_frameless byte offset
+ *   CEF_NOFRAME_BTNS_OFFSET=<n>   override with_standard_window_buttons offset
+ *   CEF_NOFRAME_ALLOW_ANY_SIZE=1  allow offsets on an unknown delegate size
+ *
+ * License: MIT (approach: AlpSha/spotify-no-titlebar).
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -35,6 +44,7 @@
 
 #define CEF_NOFRAME_OFF_IS_FRAMELESS  208
 #define CEF_NOFRAME_OFF_STD_BUTTONS   216
+#define CEF_NOFRAME_KNOWN_SIZE        312
 
 typedef int (*cef_callback_t)(void *self, void *window);
 typedef void *(*cef_create_top_level_t)(void *delegate);
@@ -82,8 +92,14 @@ void *cef_window_create_top_level(void *delegate) {
         long off_frameless = cef_env_offset("CEF_NOFRAME_OFFSET", CEF_NOFRAME_OFF_IS_FRAMELESS);
         long off_buttons = cef_env_offset("CEF_NOFRAME_BTNS_OFFSET", CEF_NOFRAME_OFF_STD_BUTTONS);
         long need = (off_frameless > off_buttons ? off_frameless : off_buttons) + (long)sizeof(void *);
+        int any_size = getenv("CEF_NOFRAME_ALLOW_ANY_SIZE") != NULL;
 
-        if ((long)size >= need && off_frameless > 0) {
+        if (!any_size && size != CEF_NOFRAME_KNOWN_SIZE) {
+            fprintf(stderr,
+                    "[cef-noframe] WARN: unsupported cef_window_delegate_t size=%zu (expected %d); "
+                    "skipping patch to avoid memory corruption\n",
+                    size, CEF_NOFRAME_KNOWN_SIZE);
+        } else if ((long)size >= need && off_frameless > 0) {
             *(cef_callback_t *)((char *)delegate + off_frameless) = cef_force_frameless;
             if (off_buttons > 0) {
                 *(cef_callback_t *)((char *)delegate + off_buttons) = cef_force_no_buttons;
