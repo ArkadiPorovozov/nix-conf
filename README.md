@@ -221,10 +221,9 @@ exit 1
 `# WIN98_INSTALLER_EOF` и только потом запускает.
 
 Необязательные приложения (Steam, Discord, PineconeMC/ElyPrismLauncher,
-PhotoCraft, LuaTools для Steam, VSCord) включаются автоматически: установщик
-смотрит объём RAM — если больше 10 ГиБ, ставится полный профиль `extras`,
-если 10 ГиБ или меньше — базовый без них. `EXTRAS=1` / `EXTRAS=0` перед
-командой по-прежнему можно указать вручную, чтобы переопределить авто-выбор.
+PhotoCraft, LuaTools для Steam, VSCord) устанавливаются всегда: установщик
+всегда выбирает полный профиль `extras`. Отключить их можно только явно,
+указав `EXTRAS=0` перед командой.
 
 `raw.githubusercontent.com` — основной источник свежего файла (без долгого
 кэша), gh-прокси (`gh-proxy.com`, `gh-proxy.org`, `ghproxy.net`) —
@@ -676,8 +675,8 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 ### Необязательные приложения (extras)
 
-Профиль `nixos-extras` / `vm-extras` выбирается автоматически при RAM > 10 ГиБ
-(или вручную `EXTRAS=1`) и добавляет:
+Профиль `nixos-extras` / `vm-extras` выбирается всегда (отключить можно только
+явно через `EXTRAS=0`) и добавляет:
 
 * **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
 * **Discord** — обычный клиент из nixpkgs;

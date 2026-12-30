@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.11"
+INSTALLER_BUILD="2026-12-30.12"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -31,9 +31,9 @@ case "$EXTRAS" in
     EXTRAS=0
     ;;
   *)
-    # Полная версия (extras с PhotoCraft, Steam, Discord и т.д.) выбирается
-    # автоматически по объёму RAM: больше 10 ГиБ — ставим, иначе база.
-    if [ "$MEM_MB" -gt 10240 ]; then EXTRAS=1; else EXTRAS=0; fi
+    # Полная версия (extras с PhotoCraft, Steam, Discord и т.д.) ставится всегда.
+    # Отключить можно только явно: EXTRAS=0.
+    EXTRAS=1
     ;;
 esac
 
