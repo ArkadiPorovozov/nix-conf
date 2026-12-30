@@ -16,7 +16,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `hosts/nixos/hardware-configuration.nix` | заглушка, перезаписывается установщиком |
 | `hosts/nixos/local.nix` | профиль машины (RAM/наличие NVIDIA); генерируется установщиком |
 | `modules/low-memory.nix` | профиль для 2–3 ГБ RAM: zram 100%, earlyoom, сборка в 1 поток |
-| `modules/nvidia.nix` | проприетарный NVIDIA + Wayland-переменные |
+| `modules/nvidia.nix` | NVIDIA (открытые модули Turing+), suspend/resume и Wayland-переменные |
 | `modules/desktop.nix` | Niri, pipewire, greetd/greet98, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
@@ -575,7 +575,12 @@ nodejs/npm, lua 5.4, JDK, python3.
 * **live zram-swap в установщике** на RAM < 3 ГБ, чтобы локальные пакеты
   (Noctalia, dicons, wswitcher, win98-pin) не ушли в OOM до первого `switch`;
 * **NVIDIA автоматически выключается** на машинах без NVIDIA GPU (HP 625 —
-  Radeon HD 4200 на свободном Mesa/radeon), не тянется лишний драйвер;
+  Radeon HD 4200 на свободном Mesa/radeon), не тянется лишний драйвер. На
+  NVIDIA Turing+ (GTX 16xx/RTX 20xx, в том числе GTX 1660 Super) включены
+  открытые модули ядра, `modesetting`/`fbdev`, VA-API и сохранение VRAM при
+  suspend/resume;
+* **микрокод AMD** (`hardware.cpu.amd.updateMicrocode`) включён по умолчанию
+  для Ryzen и других AMD CPU;
 * **Niri без анимаций** (`animations { off }`) — мгновенные переключения без
   лишней нагрузки на CPU/GPU;
 * **Noctalia**: выключены анимации, тени, системный монитор (опрос CPU/RAM/
@@ -789,9 +794,13 @@ systemd-boot; UEFI + ESP в `/boot/efi` → GRUB с `os-prober` для Windows.
 Если правишь вручную — правь этот файл, а не `default.nix`.
 
 **Другая видеокарта** — убери `modules/nvidia.nix` из импортов и поставь
-`hardware.graphics.enable = true;` в `desktop.nix`.
+`hardware.graphics.enable = true;` в `desktop.nix` (под AMD/Intel драйвер
+Mesa подхватится сам). Для старой NVIDIA (GTX 9xx/10xx, Maxwell–Volta) в
+`modules/nvidia.nix` нужны `open = false;` и ветка `legacy_580`.
 
-**Ноутбук** — в `modules/nvidia.nix` поставь `powerManagement.enable = true;`.
+**Ноутбук с NVIDIA** — в `modules/nvidia.nix` уже включён
+`powerManagement.enable = true` (сохранение VRAM при suspend); для Optimus
+дополнительно настрой `hardware.nvidia.prime.*`.
 
 **Другой ник** — `users.users.<ник>` в хосте и `home.username`/`homeDirectory`
 в `home/<ник>/default.nix`, плюс `home-manager.users.<ник>` в `flake.nix`.

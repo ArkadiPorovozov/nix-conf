@@ -135,6 +135,9 @@
 
   # wifi/bt/видео-прошивки
   hardware.enableRedistributableFirmware = true;
+  # Микрокод AMD (Ryzen 5 5600 и другие); mkDefault, чтобы не спорить с
+  # hardware-configuration.nix, который установщик копирует с машины.
+  hardware.cpu.amd.updateMicrocode = lib.mkDefault true;
 
   system.stateVersion = "26.11";
 }

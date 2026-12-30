@@ -38,13 +38,16 @@ in
     hardware.nvidia = lib.mkIf cfg.enable {
       modesetting.enable = true;
 
-      # Ноутбук? Поставь true (сохранение VRAM при suspend).
-      # На десктопе лучше false.
-      powerManagement.enable = false;
+      # Сохранение VRAM при suspend/resume и сервисы NVIDIA для сна.
+      # Нужно и на десктопе: иначе после suspend приложения могут потерять
+      # содержимое VRAM. На открытых модулях 595+ используется kernel
+      # suspend notifier, на закрытых — nvidia-suspend/resume.
+      powerManagement.enable = true;
 
-      # open = true поддерживается на Turing/RTX 20xx и новее.
-      # Для старых карт (GTX 10xx и древнее) оставляй false.
-      open = false;
+      # Открытые модули ядра: Turing (GTX 16xx, RTX 20xx) и новее.
+      # GTX 1660 Super — Turing, для него это рекомендуемый вариант.
+      # Для старых карт (GTX 9xx/10xx, legacy_580) поставь false.
+      open = true;
 
       nvidiaSettings = true;
       package = config.boot.kernelPackages.nvidiaPackages.stable;
