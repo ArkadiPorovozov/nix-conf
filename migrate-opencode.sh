@@ -16,6 +16,7 @@ set -euo pipefail
 USER_NAME="$(id -un)"
 BUNDLE="${1:-${OPENCODE_MIGRATION_BUNDLE:-}}"
 FOUND_BUNDLE=""
+INCOMPLETE_SEEN=""
 MOUNTED_DEV=""
 MOUNTED_BY_US=0
 
@@ -29,33 +30,70 @@ cleanup() {
 }
 trap cleanup EXIT
 
+bundle_missing() {
+  local d="${1:-}" rel missing=""
+  if [ -z "$d" ] || [ ! -d "$d" ]; then
+    printf '%s' "каталог отсутствует"
+    return 0
+  fi
+  for rel in config/opencode.jsonc data/opencode.db env.sh KEYSUMS; do
+    if [ ! -f "$d/$rel" ]; then
+      missing="${missing:+$missing, }$rel"
+    fi
+  done
+  printf '%s' "$missing"
+}
+
 is_bundle_dir() {
+  [ -n "${1:-}" ] && [ -d "${1:-}" ] && [ -z "$(bundle_missing "$1")" ]
+}
+
+remember_incomplete() {
+  local d="${1:-}" missing
+  [ -n "$d" ] && [ -d "$d" ] || return 0
+  missing="$(bundle_missing "$d")"
+  [ -n "$missing" ] || return 0
+  if [ -z "$INCOMPLETE_SEEN" ]; then
+    INCOMPLETE_SEEN="$d (нет: $missing)"
+  else
+    INCOMPLETE_SEEN="$INCOMPLETE_SEEN; $d (нет: $missing)"
+  fi
+}
+
+check_candidate() {
   local d="${1:-}"
-  [ -n "$d" ] && [ -d "$d" ] \
-    && [ -f "$d/config/opencode.jsonc" ] \
-    && [ -f "$d/data/opencode.db" ] \
-    && [ -f "$d/env.sh" ] \
-    && [ -f "$d/KEYSUMS" ]
+  [ -n "$d" ] && [ -d "$d" ] || return 1
+  if is_bundle_dir "$d"; then
+    FOUND_BUNDLE="$d"
+    return 0
+  fi
+  remember_incomplete "$d"
+  return 1
 }
 
 find_existing_bundle() {
-  local p
+  local p line mnt
   for p in \
-    "${OPENCODE_MIGRATION_BUNDLE:-}" \
     "$HOME/opencode-migration" \
     "/mnt/data/opencode-migration" \
     "/mnt/storage/opencode-migration" \
-    "/run/media/$USER_NAME/Новый том/opencode-migration" \
-    "/media/$USER_NAME/Новый том/opencode-migration" \
+    "/mnt/D/opencode-migration" \
+    "/mnt/d/opencode-migration" \
+    "/media/$USER_NAME/opencode-migration" \
     "/run/media/$USER_NAME/"*"/opencode-migration" \
     "/media/$USER_NAME/"*"/opencode-migration" \
+    "/run/media/$USER_NAME/"*/*"/opencode-migration" \
+    "/media/$USER_NAME/"*/*"/opencode-migration" \
     "/mnt/"*"/opencode-migration"
   do
-    if is_bundle_dir "$p"; then
-      FOUND_BUNDLE="$p"
-      return 0
-    fi
+    check_candidate "$p" && return 0
   done
+  # Любой смонтированный том (включая NTFS с произвольной меткой).
+  while IFS= read -r line; do
+    mnt="$(blk_field "$line" MOUNTPOINT)"
+    [ -n "$mnt" ] || continue
+    check_candidate "$mnt/opencode-migration" && return 0
+  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
   return 1
 }
 
@@ -63,25 +101,33 @@ blk_field() {
   printf '%s\n' "$1" | sed -n "s/.*$2=\"\\([^\"]*\\)\".*/\\1/p"
 }
 
-find_ntfs_bundle() {
-  local line dev label fstype mnt
-  # 1. Already mounted NTFS volumes (e.g. /mnt/data or opened in PCManFM).
-  while IFS= read -r line; do
-    dev="$(blk_field "$line" NAME)"
-    label="$(blk_field "$line" LABEL)"
-    fstype="$(blk_field "$line" FSTYPE)"
-    mnt="$(blk_field "$line" MOUNTPOINT)"
-    case "$fstype" in
-      ntfs|ntfs3|fuseblk) ;;
-      *) continue ;;
-    esac
-    if [ -n "$mnt" ] && is_bundle_dir "$mnt/opencode-migration"; then
-      FOUND_BUNDLE="$mnt/opencode-migration"
-      return 0
-    fi
-  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
+device_label() {
+  local dev="$1" out=""
+  if command -v blkid >/dev/null 2>&1; then
+    out="$(blkid -o value -s LABEL "$dev" 2>/dev/null | sed -n '1p' || true)"
+  fi
+  if [ -z "$out" ]; then
+    out="$(lsblk -nro LABEL "$dev" 2>/dev/null | sed -n '1p' || true)"
+  fi
+  printf '%s' "$out"
+}
 
-  # 2. Shared D: is unmounted: mount only the expected NTFS label, read-only.
+is_d_label() {
+  local l
+  l="$(printf '%s' "$1" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  case "$l" in
+    "Новый том"|"новый том"|"НОВЫЙ ТОМ"|"Новый Том"|"New Volume"|"NEW VOLUME"|"new volume")
+      return 0
+      ;;
+  esac
+  [ "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" = "новый том" ] && return 0
+  return 1
+}
+
+find_ntfs_bundle() {
+  local line dev label fstype mnt real_label
+  # Общий D: не смонтирован: монтируем только NTFS с меткой «Новый том»
+  # (или New Volume) и только read-only.
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
@@ -92,16 +138,18 @@ find_ntfs_bundle() {
       *) continue ;;
     esac
     [ -z "$mnt" ] || continue
-    [ "$label" = "Новый том" ] || continue
-    say "Монтирую общий диск D: ($dev) только для чтения..."
+    real_label="$(device_label "$dev")"
+    [ -n "$real_label" ] || real_label="$label"
+    is_d_label "$real_label" || continue
+    say "Монтирую общий диск D: ($dev, метка «$real_label») только для чтения..."
     if LC_ALL=C udisksctl mount -b "$dev" --options ro --no-user-interaction >/dev/null 2>&1; then
       mnt="$(lsblk -nro MOUNTPOINT "$dev" 2>/dev/null | sed -n '1p')"
-      if [ -n "$mnt" ] && is_bundle_dir "$mnt/opencode-migration"; then
+      if [ -n "$mnt" ] && check_candidate "$mnt/opencode-migration"; then
         MOUNTED_DEV="$dev"
         MOUNTED_BY_US=1
-        FOUND_BUNDLE="$mnt/opencode-migration"
         return 0
       fi
+      say "На $dev не найден полный бандл; отмонтирую."
       LC_ALL=C udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
     else
       say "Не удалось смонтировать $dev read-only (Windows мог оставить NTFS в гибернации/грязном состоянии)."
@@ -118,14 +166,24 @@ if pgrep -u "$USER_NAME" -x opencode >/dev/null 2>&1 \
 fi
 
 if [ -n "$BUNDLE" ]; then
-  is_bundle_dir "$BUNDLE" || die "В '$BUNDLE' нет полного бандла opencode-migration."
+  if ! is_bundle_dir "$BUNDLE"; then
+    if [ -d "$BUNDLE" ]; then
+      die "В '$BUNDLE' неполный бандл: нет $(bundle_missing "$BUNDLE")."
+    fi
+    die "Каталог '$BUNDLE' не найден."
+  fi
 else
   if find_existing_bundle; then
     BUNDLE="$FOUND_BUNDLE"
   elif find_ntfs_bundle; then
     BUNDLE="$FOUND_BUNDLE"
   else
-    die "Не найден D:\\opencode-migration. Смонтируй D: в PCManFM или передай путь: curl .../migrate-opencode.sh | bash -s -- '/путь/opencode-migration'"
+    if [ -n "$INCOMPLETE_SEEN" ]; then
+      printf 'migrate-opencode: найдены неполные бандлы:\n  %s\n' "$INCOMPLETE_SEEN" >&2
+    fi
+    printf 'migrate-opencode: тома и точки монтирования:\n' >&2
+    lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null | sed 's/^/  /' >&2 || true
+    die "Не найден полный D:\\opencode-migration. Смонтируй D: в PCManFM или передай путь: curl .../migrate-opencode.sh | bash -s -- '/путь/opencode-migration'"
   fi
 fi
 
@@ -177,5 +235,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.4+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.5+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."
