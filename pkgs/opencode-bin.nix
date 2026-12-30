@@ -10,9 +10,12 @@
 # 2.3.0, but the Windows chat database is written by 2.6.6 (event-sourced
 # schema); use the matching 2.6.6 release so all chats open on NixOS.
 #
-# The upstream binary has interpreter /lib64/ld-linux-x86-64.so.2. Instead of
-# patching its ELF (the bun binary has an embedded payload), the wrapper
-# invokes it through NixOS glibc's loader with the needed libraries.
+# The upstream binary has interpreter /lib64/ld-linux-x86-64.so.2 (provided by
+# programs.nix-ld in this config), so we execute it directly instead of
+# invoking glibc's loader manually: direct exec keeps /proc/self/exe pointing
+# at the real opencode binary, which is required when OpenCode spawns its
+# background server (`opencode serve --service`). NIX_LD_LIBRARY_PATH is
+# translated to LD_LIBRARY_PATH by nix-ld for the binary and its children.
 let
   version = "2.6.6";
   libs = lib.makeLibraryPath [
@@ -48,7 +51,9 @@ stdenv.mkDerivation {
 #!/bin/sh
 export OPENCODE_DISABLE_AUTOUPDATE=true
 export PATH="@RIPGREP@/bin:$PATH"
-exec @GLIBC@/lib/ld-linux-x86-64.so.2 --library-path "@LIBS@" "@OUT@/libexec/opencode" "$@"
+export NIX_LD="@GLIBC@/lib/ld-linux-x86-64.so.2"
+export NIX_LD_LIBRARY_PATH="@LIBS@''${NIX_LD_LIBRARY_PATH:+:$NIX_LD_LIBRARY_PATH}"
+exec "@OUT@/libexec/opencode" "$@"
 EOF
     chmod +x "$out/bin/opencode"
     substituteInPlace "$out/bin/opencode" \
