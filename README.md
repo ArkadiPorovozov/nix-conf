@@ -524,6 +524,9 @@ CEF на тайловых WM, а не GTK/DOM) убрана LD_PRELOAD-шимо�
 `modules/packages.nix`, а вместо неё расширение Spicetify
 `spicetify/win98-titlebar.js` добавляет стандартный 26px Win98-заголовок
 окна (Monocraft, «Spotify» по центру, кнопки свернуть/развернуть/закрыть).
+Оформление заголовка лежит в `user.css` (внешний файл не блокируется CSP,
+в отличие от инлайнового `<style>`), а `body::before` рисует серую полосу
+как аварийный вариант, пока расширение не добавило DOM с кнопками.
 Шрифт Monocraft задан и через системный `local()`-алиас `Win98Mono`, и
 жёстко для всех элементов/Encore-переменных и всех Shadow DOM (перехват
 `attachShadow`). Ярлык Spotify (`~/.local/share/applications/spotify.desktop`)

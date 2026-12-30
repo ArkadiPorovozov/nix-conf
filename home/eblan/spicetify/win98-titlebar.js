@@ -2,249 +2,16 @@
 // Adds a 26px Win98-style title strip above Spotify's UI with working
 // minimize/maximize/close buttons and keeps Monocraft applied even if
 // user.css fonts are overridden by Spotify's own stylesheets.
+//
+// Вся визуальная часть заголовка лежит в user.css: инлайновый <style> может
+// блокироваться CSP Spotify, а внешний user.css загружается всегда.
+// (user.css также рисует body::before как аварийную серую полосу, пока DOM
+// заголовка ещё не добавлен.)
 (function Win98SpotifyChrome() {
   "use strict";
 
   const BAR_ID = "win98-spotify-titlebar";
-  const STYLE_ID = "win98-spotify-chrome-style";
   const WINDOW_STATE_SERVICE = "spotify.desktop.window_state_esperanto.proto.DesktopWindowState";
-
-  const FONT_FACE = `
-@font-face {
-  font-family: "Win98Mono";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
-       local("Monocraft No Ligatures"), local("Monocraft Nerd Font"),
-       local("Monocraft NL"), local("Monocraft-Light");
-  font-weight: 100 900;
-  font-style: normal;
-}
-@font-face {
-  font-family: "SpotifyMixUI";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
-       local("Monocraft Nerd Font");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "SpotifyMixUITitle";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
-       local("Monocraft Nerd Font");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "SpotifyMix";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
-       local("Monocraft Nerd Font");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
-       local("Monocraft Nerd Font");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp-Arab";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp-Hebr";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp-Cyrl";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp-Grek";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular");
-  font-weight: 100 900;
-}
-@font-face {
-  font-family: "CircularSp-Deva";
-  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular");
-  font-weight: 100 900;
-}
-html, body, body *, body *::before, body *::after,
-button, input, select, textarea, [role="button"], [role="menuitem"],
-.main-contextMenu-menuItemButton, .main-contextMenu-menu,
-.main-userWidget-box, .main-nowPlayingBar-container,
-.main-globalNav-searchInputContainer input {
-  font-family: "Win98Mono", "Monocraft", monospace !important;
-}
-* {
-  --encore-font-family: "Win98Mono", "Monocraft", monospace !important;
-  --encore-font-family-body: "Win98Mono", "Monocraft", monospace !important;
-  --encore-font-family-title: "Win98Mono", "Monocraft", monospace !important;
-  --encore-body-font-stack: "Win98Mono", "Monocraft", monospace !important;
-  --encore-title-font-stack: "Win98Mono", "Monocraft", monospace !important;
-  --font-family: "Win98Mono", "Monocraft", monospace !important;
-  --fallback-fonts: "Win98Mono", "Monocraft", monospace !important;
-}
-`;
-
-  const CHROME_CSS = `
-html, body {
-  width: 100% !important;
-  height: 100% !important;
-  overflow: hidden !important;
-}
-body {
-  padding-top: 26px !important;
-  box-sizing: border-box !important;
-  background-color: #101010 !important;
-}
-#main, .Root {
-  height: 100% !important;
-  max-height: 100% !important;
-}
-.Root__top-container {
-  height: calc(100vh - 26px) !important;
-  max-height: calc(100vh - 26px) !important;
-}
-#win98-spotify-titlebar {
-  position: fixed !important;
-  top: 0 !important;
-  left: 0 !important;
-  right: 0 !important;
-  height: 26px !important;
-  min-height: 26px !important;
-  max-height: 26px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  background-color: #242424 !important;
-  background-image: none !important;
-  color: #ffffff !important;
-  font-family: "Win98Mono", "Monocraft", monospace !important;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  line-height: 26px !important;
-  z-index: 2147483647 !important;
-  user-select: none !important;
-  -webkit-user-select: none !important;
-  -webkit-app-region: drag !important;
-  box-sizing: border-box !important;
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-  margin: 0 !important;
-}
-#win98-spotify-titlebar .win98-spotify-title {
-  display: block !important;
-  max-width: calc(100vw - 160px) !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-  color: #ffffff !important;
-  font-family: "Win98Mono", "Monocraft", monospace !important;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  line-height: 26px !important;
-  text-align: center !important;
-  pointer-events: none !important;
-  -webkit-app-region: drag !important;
-}
-#win98-spotify-titlebar .win98-spotify-buttons {
-  position: absolute !important;
-  top: 0 !important;
-  right: 0 !important;
-  height: 26px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: flex-end !important;
-  gap: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  -webkit-app-region: no-drag !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn {
-  position: relative !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  width: 20px !important;
-  height: 20px !important;
-  min-width: 20px !important;
-  min-height: 20px !important;
-  max-width: 20px !important;
-  max-height: 20px !important;
-  margin: 1px !important;
-  padding: 0 !important;
-  background-color: transparent !important;
-  background-image: none !important;
-  border: none !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  outline: none !important;
-  color: #ffffff !important;
-  font-family: "Win98Mono", "Monocraft", monospace !important;
-  cursor: pointer !important;
-  -webkit-app-region: no-drag !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn:hover {
-  background-color: #1a1a1a !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn:active {
-  background-color: #101010 !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.min::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 5px !important;
-  bottom: 5px !important;
-  width: 10px !important;
-  height: 2px !important;
-  background-color: #ffffff !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.max::before {
-  content: "" !important;
-  position: absolute !important;
-  left: 5px !important;
-  top: 5px !important;
-  width: 10px !important;
-  height: 10px !important;
-  border: 1px solid #ffffff !important;
-  box-sizing: border-box !important;
-  background-color: transparent !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.max.restore::before {
-  left: 7px !important;
-  top: 4px !important;
-  width: 8px !important;
-  height: 8px !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.max.restore::after {
-  content: "" !important;
-  position: absolute !important;
-  left: 4px !important;
-  top: 7px !important;
-  width: 8px !important;
-  height: 8px !important;
-  border: 1px solid #ffffff !important;
-  border-top-color: transparent !important;
-  border-right-color: transparent !important;
-  box-sizing: border-box !important;
-  background-color: transparent !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.close span {
-  display: block !important;
-  color: #ff5555 !important;
-  font-family: "Win98Mono", "Monocraft", monospace !important;
-  font-size: 15px !important;
-  line-height: 18px !important;
-  font-weight: 400 !important;
-  pointer-events: none !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.close:hover {
-  background-color: #7a0d0d !important;
-}
-#win98-spotify-titlebar .win98-spotify-btn.close:hover span {
-  color: #ffffff !important;
-}
-`;
 
   function isTransport(value) {
     return Boolean(value) && typeof value.callSingle === "function";
@@ -264,7 +31,7 @@ body {
 
   function getTransport() {
     try {
-      const platform = Spicetify?.Platform;
+      const platform = globalThis.Spicetify?.Platform;
       if (!platform) return null;
 
       const direct = [
@@ -346,7 +113,7 @@ body {
 
   function minimizeWindow() {
     if (!callWindowState("SetWindowState", new Uint8Array([8, 3]))) {
-      const native = Spicetify?.Platform?.NativeAPI;
+      const native = globalThis.Spicetify?.Platform?.NativeAPI;
       if (native?.minimizeWindow) native.minimizeWindow();
       else if (native?.minimize) native.minimize();
     }
@@ -355,7 +122,7 @@ body {
   function toggleMaximize() {
     const maximized = isWindowMaximized();
     if (!callWindowState("SetWindowState", new Uint8Array([8, maximized ? 1 : 2]))) {
-      const native = Spicetify?.Platform?.NativeAPI;
+      const native = globalThis.Spicetify?.Platform?.NativeAPI;
       if (native?.toggleMaximize) {
         native.toggleMaximize();
       } else if (maximized) {
@@ -378,11 +145,11 @@ body {
   function closeWindow() {
     if (!callWindowState("CloseWindow", new Uint8Array(0))) {
       try {
-        const lifecycle = Spicetify?.Platform?.LifecycleAPI;
+        const lifecycle = globalThis.Spicetify?.Platform?.LifecycleAPI;
         if (lifecycle?.shutdown) {
           Promise.resolve(lifecycle.shutdown()).catch(() => window.close());
-        } else if (Spicetify?.CosmosAsync?.post) {
-          Spicetify.CosmosAsync.post("sp://desktop/v1/shutdown", {}).catch(() => window.close());
+        } else if (globalThis.Spicetify?.CosmosAsync?.post) {
+          globalThis.Spicetify.CosmosAsync.post("sp://desktop/v1/shutdown", {}).catch(() => window.close());
         } else {
           window.close();
         }
@@ -392,28 +159,8 @@ body {
     }
   }
 
-  function injectStyle() {
-    if (!document.head) return;
-    let style = document.getElementById(STYLE_ID);
-    if (!style) {
-      style = document.createElement("style");
-      style.id = STYLE_ID;
-      style.type = "text/css";
-      document.head.appendChild(style);
-    }
-    const css = FONT_FACE + CHROME_CSS;
-    if (style.textContent !== css) {
-      style.textContent = css;
-    }
-  }
-
-  function enhanceShadowRoot(root) {
-    if (!root) return;
-    try {
-      if (!root.querySelector("style[data-win98-spotify]")) {
-        const style = document.createElement("style");
-        style.setAttribute("data-win98-spotify", "1");
-        style.textContent = `
+  function shadowCss() {
+    return `
 @font-face {
   font-family: "Win98Mono";
   src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
@@ -426,6 +173,40 @@ body {
   font-family: "Win98Mono", "Monocraft", monospace !important;
 }
 `;
+  }
+
+  let shadowSheet = null;
+  let shadowSheetTried = false;
+
+  function getShadowSheet() {
+    if (shadowSheetTried) return shadowSheet;
+    shadowSheetTried = true;
+    try {
+      if (typeof CSSStyleSheet === "function") {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(shadowCss());
+        shadowSheet = sheet;
+      }
+    } catch (e) {
+      shadowSheet = null;
+    }
+    return shadowSheet;
+  }
+
+  function enhanceShadowRoot(root) {
+    if (!root) return;
+    try {
+      const sheet = getShadowSheet();
+      if (sheet && root.adoptedStyleSheets) {
+        if (!root.adoptedStyleSheets.includes(sheet)) {
+          root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+        }
+        return;
+      }
+      if (!root.querySelector("style[data-win98-spotify]")) {
+        const style = document.createElement("style");
+        style.setAttribute("data-win98-spotify", "1");
+        style.textContent = shadowCss();
         root.appendChild(style);
       }
     } catch (e) {}
@@ -460,7 +241,6 @@ body {
 
   function ensureTitlebar() {
     if (!document.body) return;
-    injectStyle();
     let bar = document.getElementById(BAR_ID);
     if (!bar) {
       bar = document.createElement("div");
@@ -499,7 +279,7 @@ body {
     ensureTitlebar();
     window.addEventListener("resize", updateMaxButton);
     const observer = new MutationObserver((mutations) => {
-      if (!document.getElementById(BAR_ID) || !document.getElementById(STYLE_ID)) {
+      if (!document.getElementById(BAR_ID)) {
         ensureTitlebar();
       }
       for (const mutation of mutations) {
@@ -514,6 +294,9 @@ body {
     setTimeout(ensureTitlebar, 500);
     setTimeout(ensureTitlebar, 2000);
     setTimeout(ensureTitlebar, 5000);
+    setInterval(() => {
+      if (!document.getElementById(BAR_ID)) ensureTitlebar();
+    }, 1500);
   }
 
   patchAttachShadow();

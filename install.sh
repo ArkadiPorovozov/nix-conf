@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.3"
+INSTALLER_BUILD="2026-12-30.4"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -938,8 +938,10 @@ if [ -L "$SPOTIFY_LAUNCHER" ] || [ -x "$SPOTIFY_LAUNCHER" ]; then
     *spicetify-Win98*)
       SPOTIFY_STORE="${SPOTIFY_TARGET%/bin/spotify}"
       if [ -f "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" ] \
+         && [ -s "$SPOTIFY_STORE/share/spotify/Apps/xpui/extensions/win98-titlebar.js" ] \
          && grep -q 'win98-titlebar.js' "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" \
          && grep -q 'user.css' "$SPOTIFY_STORE/share/spotify/Apps/xpui/index.html" \
+         && grep -q '#win98-spotify-titlebar' "$SPOTIFY_STORE/share/spotify/Apps/xpui/user.css" \
          && grep -q 'cef_noframe.so' "$SPOTIFY_STORE/bin/spotify"; then
         say OK "Spotify Win98 theme, titlebar and cef_noframe verified" "SPOTIFY"
       else
