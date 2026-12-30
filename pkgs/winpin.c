@@ -9,6 +9,8 @@
  *     moved to that workspace via Niri IPC with focus=false, keeping size
  *     and on-screen position (Niri stores both across moves).
  * The focused window can be toggled with `win98-pin toggle` (Mod+P).
+ * `win98-pin resize width|height +/-PERCENT` resizes the pinned window on
+ * the active workspace via Niri IPC even when it is not focused.
  *
  * The daemon watches Niri's IPC event stream and keeps the actual window and
  * workspace state; clients only talk to its Unix socket in XDG_RUNTIME_DIR.
@@ -66,6 +68,7 @@ typedef struct {
     gboolean stream_established;
     guint64 focused_ws;
     guint64 focused_win;
+    guint64 last_pinned;
 
     int niri_fd;
     guint niri_watch;
@@ -311,6 +314,8 @@ static void prune_pinned(PinState *s)
         for (guint i = 0; i < dead->len; i++) {
             gint64 id = g_array_index(dead, gint64, i);
             g_hash_table_remove(s->pinned, &id);
+            if (s->last_pinned == (guint64) id)
+                s->last_pinned = 0;
         }
         save_pinned(s);
     }
@@ -399,6 +404,23 @@ static void niri_move_to_workspace(guint64 window_id, guint64 workspace_id)
                 "[win98-pin] move window %" G_GUINT64_FORMAT
                 " to workspace %" G_GUINT64_FORMAT "\n",
                 window_id, workspace_id);
+        niri_send_action(req);
+    }
+}
+
+static void niri_resize_window(guint64 id, gboolean height, int delta)
+{
+    char req[256];
+    int len = g_snprintf(req, sizeof(req),
+        "{\"Action\":{\"%s\":{\"id\":%" G_GUINT64_FORMAT ","
+        "\"change\":{\"AdjustProportion\":%.1f}}}}\n",
+        height ? "SetWindowHeight" : "SetWindowWidth", id, (double) delta);
+    if (len > 0 && (gsize) len < sizeof(req)) {
+        if (pin_debug())
+            fprintf(stderr,
+                "[win98-pin] resize window %" G_GUINT64_FORMAT
+                " %s by %d%%\n",
+                id, height ? "height" : "width", delta);
         niri_send_action(req);
     }
 }
@@ -891,6 +913,8 @@ static const char *toggle_pin(PinState *s)
 
     if (pinned_contains(s, id)) {
         pinned_remove(s, id);
+        if (s->last_pinned == id)
+            s->last_pinned = 0;
         save_pinned(s);
         if (pin_debug())
             fprintf(stderr, "[win98-pin] unpinned window %" G_GUINT64_FORMAT
@@ -899,12 +923,75 @@ static const char *toggle_pin(PinState *s)
     }
 
     pinned_add(s, id);
+    s->last_pinned = id;
     save_pinned(s);
     if (pin_debug())
         fprintf(stderr, "[win98-pin] pinned window %" G_GUINT64_FORMAT "\n",
             id);
     schedule_reconcile(s);
     return "pinned\n";
+}
+
+static guint64 resize_target_id(PinState *s)
+{
+    guint64 focused = focused_window_id(s);
+    if (focused != 0 && pinned_contains(s, focused))
+        return focused;
+
+    WsInfo *focused_ws = find_workspace(s, s->focused_ws);
+    guint64 active_ws = focused_ws ? focused_ws->id : 0;
+    if (focused_ws) {
+        WsInfo *active = find_active_workspace_for_output(s, focused_ws->output);
+        if (active)
+            active_ws = active->id;
+    }
+
+    if (s->last_pinned != 0 && pinned_contains(s, s->last_pinned)) {
+        WinInfo *last = find_window(s, s->last_pinned);
+        if (last && last->has_workspace && last->workspace_id == active_ws)
+            return s->last_pinned;
+    }
+
+    if (active_ws != 0 && s->windows) {
+        for (guint i = 0; i < s->windows->len; i++) {
+            WinInfo *win = g_ptr_array_index(s->windows, i);
+            if (win->has_workspace && win->workspace_id == active_ws
+                && pinned_contains(s, win->id))
+                return win->id;
+        }
+    }
+
+    if (s->last_pinned != 0 && pinned_contains(s, s->last_pinned))
+        return s->last_pinned;
+
+    if (s->pinned && g_hash_table_size(s->pinned) > 0) {
+        GHashTableIter iter;
+        gpointer key;
+        g_hash_table_iter_init(&iter, s->pinned);
+        if (g_hash_table_iter_next(&iter, &key, NULL))
+            return (guint64) *(gint64 *) key;
+    }
+    return 0;
+}
+
+static const char *resize_pinned(PinState *s, gboolean height, int delta)
+{
+    if (delta == 0)
+        return "error\n";
+    if (delta < -90)
+        delta = -90;
+    if (delta > 90)
+        delta = 90;
+
+    guint64 id = resize_target_id(s);
+    if (id == 0) {
+        if (pin_debug())
+            fprintf(stderr, "[win98-pin] resize: no pinned window\n");
+        return "none\n";
+    }
+
+    niri_resize_window(id, height, delta);
+    return "resized\n";
 }
 
 static gboolean ctrl_cb(gint fd, GIOCondition cond, gpointer data)
@@ -935,6 +1022,7 @@ static gboolean ctrl_cb(gint fd, GIOCondition cond, gpointer data)
                 send_all(cfd, resp, strlen(resp));
             } else if (strcmp(buf, "unpin-all") == 0) {
                 g_hash_table_remove_all(s->pinned);
+                s->last_pinned = 0;
                 save_pinned(s);
                 const char *resp = "ok\n";
                 send_all(cfd, resp, strlen(resp));
@@ -949,6 +1037,17 @@ static gboolean ctrl_cb(gint fd, GIOCondition cond, gpointer data)
                 }
                 send_all(cfd, out->str, out->len);
                 g_string_free(out, TRUE);
+            } else if (g_str_has_prefix(buf, "resize ")) {
+                char axis[16] = {0};
+                int delta = 0;
+                const char *resp = "error\n";
+                if (sscanf(buf, "resize %15s %d", axis, &delta) == 2) {
+                    if (strcmp(axis, "width") == 0)
+                        resp = resize_pinned(s, FALSE, delta);
+                    else if (strcmp(axis, "height") == 0)
+                        resp = resize_pinned(s, TRUE, delta);
+                }
+                send_all(cfd, resp, strlen(resp));
             } else {
                 const char *resp = "error\n";
                 send_all(cfd, resp, strlen(resp));
@@ -1071,15 +1170,35 @@ static void state_free(PinState *s)
 int main(int argc, char **argv)
 {
     if (argc >= 2) {
-        if (strcmp(argv[1], "toggle") == 0)
+        if (strcmp(argv[1], "toggle") == 0 && argc == 2)
             return run_client("toggle");
-        if (strcmp(argv[1], "unpin-all") == 0)
+        if (strcmp(argv[1], "unpin-all") == 0 && argc == 2)
             return run_client("unpin-all");
-        if (strcmp(argv[1], "list") == 0)
+        if (strcmp(argv[1], "list") == 0 && argc == 2)
             return run_client("list");
-        if (strcmp(argv[1], "--help") == 0
-            || strcmp(argv[1], "-h") == 0) {
-            printf("usage: win98-pin [toggle|unpin-all|list]\n");
+        if (strcmp(argv[1], "resize") == 0) {
+            if (argc == 4
+                && (strcmp(argv[2], "width") == 0
+                    || strcmp(argv[2], "height") == 0)) {
+                char *end = NULL;
+                long delta = strtol(argv[3], &end, 10);
+                if (end && *end == '\0' && delta >= -90 && delta <= 90
+                    && delta != 0) {
+                    char command[64];
+                    g_snprintf(command, sizeof(command), "resize %s %ld",
+                        argv[2], delta);
+                    return run_client(command);
+                }
+            }
+            fprintf(stderr,
+                "usage: win98-pin resize width|height +/-PERCENT\n");
+            return 2;
+        }
+        if ((strcmp(argv[1], "--help") == 0
+                || strcmp(argv[1], "-h") == 0)
+            && argc == 2) {
+            printf("usage: win98-pin [toggle|unpin-all|list|"
+                "resize width|height +/-PERCENT]\n");
             return 0;
         }
         fprintf(stderr, "win98-pin: unknown command '%s'\n", argv[1]);

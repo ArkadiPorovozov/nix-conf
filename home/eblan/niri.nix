@@ -239,6 +239,19 @@ in
         Mod+Ctrl+Shift+WheelScrollUp { set-window-height "+5%"; }
         Mod+Ctrl+Shift+WheelScrollDown { set-window-height "-5%"; }
 
+        // Размер закреплённого окна (Mod+P) по горизонтали и вертикали.
+        // Mod+Alt работает и без фокуса на закреплённом окне; обычные
+        // Mod+Minus/Equal и Mod+Shift+Minus/Equal меняют размер, когда
+        // закреплённое окно в фокусе.
+        Mod+Alt+Left { spawn "${windowPin}/bin/win98-pin" "resize" "width" "-10"; }
+        Mod+Alt+Right { spawn "${windowPin}/bin/win98-pin" "resize" "width" "+10"; }
+        Mod+Alt+Down { spawn "${windowPin}/bin/win98-pin" "resize" "height" "-10"; }
+        Mod+Alt+Up { spawn "${windowPin}/bin/win98-pin" "resize" "height" "+10"; }
+        Mod+Alt+Minus { spawn "${windowPin}/bin/win98-pin" "resize" "width" "-10"; }
+        Mod+Alt+Equal { spawn "${windowPin}/bin/win98-pin" "resize" "width" "+10"; }
+        Mod+Alt+Shift+Minus { spawn "${windowPin}/bin/win98-pin" "resize" "height" "-10"; }
+        Mod+Alt+Shift+Equal { spawn "${windowPin}/bin/win98-pin" "resize" "height" "+10"; }
+
         // --- раскладка окон ---
         Mod+V { toggle-window-floating; }
         Mod+Shift+V { switch-focus-between-floating-and-tiling; }
