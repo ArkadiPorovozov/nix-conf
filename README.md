@@ -728,14 +728,14 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.5+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.6+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
    ```
 
    Скрипт сам найдёт `D:\opencode-migration` на любом смонтированном томе
-   (при необходимости смонтирует NTFS-том с меткой «Новый том» / New Volume
+   (при необходимости смонтирует NTFS-том с меткой «Новый том» / «новый-том» / New Volume
    read-only через udisks2), проверит `KEYSUMS`, остановится, если OpenCode
    запущен, сохранит старые каталоги как `*.bak-ГГГГММДД-ЧЧММСС` и перенесёт
    данные. Ключи попадают в `~/.config/opencode/env.sh` (`chmod 600`), который

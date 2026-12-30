@@ -113,21 +113,25 @@ device_label() {
 }
 
 is_d_label() {
-  local l
+  local l norm lower
   l="$(printf '%s' "$1" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-  case "$l" in
-    "Новый том"|"новый том"|"НОВЫЙ ТОМ"|"Новый Том"|"New Volume"|"NEW VOLUME"|"new volume")
+  # «новый-том», «Новый том», «new-volume» и т.п. -> один вид
+  norm="$(printf '%s' "$l" | sed 's/[[:space:]_-][[:space:]_-]*/ /g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+  lower="$(printf '%s' "$norm" \
+    | sed 'y/АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ/абвгдеёжзийклмнопрстуфхцчшщъыьэюя/' \
+    | tr '[:upper:]' '[:lower:]')"
+  case "$lower" in
+    "новый том"|"new volume")
       return 0
       ;;
   esac
-  [ "$(printf '%s' "$l" | tr '[:upper:]' '[:lower:]')" = "новый том" ] && return 0
   return 1
 }
 
 find_ntfs_bundle() {
   local line dev label fstype mnt real_label
-  # Общий D: не смонтирован: монтируем только NTFS с меткой «Новый том»
-  # (или New Volume) и только read-only.
+  # Общий D: не смонтирован: монтируем только NTFS с меткой «Новый том» /
+  # «новый-том» / New Volume и только read-only.
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
@@ -235,5 +239,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.5+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.6+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."
