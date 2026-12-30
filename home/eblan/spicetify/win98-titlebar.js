@@ -246,23 +246,68 @@ body {
 }
 `;
 
+  function isTransport(value) {
+    return Boolean(value) && typeof value.callSingle === "function";
+  }
+
+  function transportFrom(value) {
+    if (!value || typeof value !== "object") return null;
+    try {
+      if (isTransport(value)) return value;
+      if (isTransport(value.transport)) return value.transport;
+      if (isTransport(value._updateUiClient?.transport)) return value._updateUiClient.transport;
+      if (isTransport(value._client?.transport)) return value._client.transport;
+      if (isTransport(value._transport)) return value._transport;
+    } catch (e) {}
+    return null;
+  }
+
   function getTransport() {
     try {
-      return (
-        Spicetify.Platform?.ControlMessageAPI?._updateUiClient?.transport ||
-        Spicetify.Platform?.Registry?.resolve?.("EsperantoTransport") ||
-        Spicetify.Platform?.Registry?.resolve?.("Transport") ||
-        Spicetify.Platform?.EsperantoTransport ||
-        null
-      );
-    } catch (e) {
-      return null;
-    }
+      const platform = Spicetify?.Platform;
+      if (!platform) return null;
+
+      const direct = [
+        platform.ControlMessageAPI,
+        platform.NativeAPI,
+        platform.ExposedPlatform,
+        platform.PlatformData,
+        platform.EsperantoTransport,
+        platform.Transport,
+      ];
+      for (const item of direct) {
+        const found = transportFrom(item);
+        if (found) return found;
+      }
+
+      for (const key of Object.keys(platform)) {
+        try {
+          const found = transportFrom(platform[key]);
+          if (found) return found;
+        } catch (e) {}
+      }
+
+      const map = platform.Registry?._map;
+      if (map && typeof map.keys === "function") {
+        for (const key of map.keys()) {
+          try {
+            const found = transportFrom(platform.Registry.resolve(key));
+            if (found) return found;
+          } catch (e) {}
+        }
+      }
+
+      for (const name of ["EsperantoTransport", "Transport"]) {
+        const found = transportFrom(platform.Registry?.resolve?.(name));
+        if (found) return found;
+      }
+    } catch (e) {}
+    return null;
   }
 
   function callWindowState(method, payload) {
     const transport = getTransport();
-    if (!transport || typeof transport.callSingle !== "function") {
+    if (!transport) {
       return false;
     }
     try {
@@ -333,7 +378,10 @@ body {
   function closeWindow() {
     if (!callWindowState("CloseWindow", new Uint8Array(0))) {
       try {
-        if (Spicetify?.CosmosAsync?.post) {
+        const lifecycle = Spicetify?.Platform?.LifecycleAPI;
+        if (lifecycle?.shutdown) {
+          Promise.resolve(lifecycle.shutdown()).catch(() => window.close());
+        } else if (Spicetify?.CosmosAsync?.post) {
           Spicetify.CosmosAsync.post("sp://desktop/v1/shutdown", {}).catch(() => window.close());
         } else {
           window.close();
@@ -365,8 +413,19 @@ body {
       if (!root.querySelector("style[data-win98-spotify]")) {
         const style = document.createElement("style");
         style.setAttribute("data-win98-spotify", "1");
-        style.textContent =
-          '* { font-family: "Win98Mono", "Monocraft", monospace !important; }';
+        style.textContent = `
+@font-face {
+  font-family: "Win98Mono";
+  src: local("Monocraft"), local("Monocraft Regular"), local("Monocraft-Regular"),
+       local("Monocraft No Ligatures"), local("Monocraft Nerd Font"),
+       local("Monocraft NL"), local("Monocraft-Light");
+  font-weight: 100 900;
+  font-style: normal;
+}
+*, *::before, *::after {
+  font-family: "Win98Mono", "Monocraft", monospace !important;
+}
+`;
         root.appendChild(style);
       }
     } catch (e) {}
@@ -383,6 +442,20 @@ body {
         scanShadowRoots(child);
       }
     }
+  }
+
+  function patchAttachShadow() {
+    if (window.__win98SpotifyShadowPatched || !window.Element) return;
+    const original = Element.prototype.attachShadow;
+    if (typeof original !== "function") return;
+    window.__win98SpotifyShadowPatched = true;
+    Element.prototype.attachShadow = function (init) {
+      const root = original.call(this, init);
+      try {
+        enhanceShadowRoot(root);
+      } catch (e) {}
+      return root;
+    };
   }
 
   function ensureTitlebar() {
@@ -422,11 +495,17 @@ body {
   }
 
   function start() {
+    patchAttachShadow();
     ensureTitlebar();
     window.addEventListener("resize", updateMaxButton);
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver((mutations) => {
       if (!document.getElementById(BAR_ID) || !document.getElementById(STYLE_ID)) {
         ensureTitlebar();
+      }
+      for (const mutation of mutations) {
+        for (const added of mutation.addedNodes) {
+          if (added.nodeType === Node.ELEMENT_NODE) scanShadowRoots(added);
+        }
       }
     });
     if (document.body) {
@@ -434,7 +513,10 @@ body {
     }
     setTimeout(ensureTitlebar, 500);
     setTimeout(ensureTitlebar, 2000);
+    setTimeout(ensureTitlebar, 5000);
   }
+
+  patchAttachShadow();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });

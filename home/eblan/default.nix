@@ -856,6 +856,26 @@ in
     };
   };
 
+  # Ярлык Spotify в меню/таскбаре всегда запускает именно свежий
+  # spicetify-пакет по абсолютному пути, а не старый бинарник из PATH или
+  # прошлого поколения. Лежит в XDG_DATA_HOME и перекрывает desktop-файл из
+  # home.packages.
+  xdg.dataFile."applications/spotify.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Version=1.0
+    Name=Spotify
+    GenericName=Music Player
+    Comment=Spotify with Win98Dark theme (Spicetify)
+    Exec=${config.programs.spicetify.spicedSpotify}/bin/spotify %U
+    TryExec=${config.programs.spicetify.spicedSpotify}/bin/spotify
+    Icon=spotify-client
+    Terminal=false
+    MimeType=x-scheme-handler/spotify;
+    Categories=Audio;Music;Player;AudioVideo;
+    StartupWMClass=spotify
+  '';
+
   # VSCodium: сюда перенесён рабочий settings.json (Monocraft, тёмные цвета,
   # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
   # Тема Win98 X целиком задаётся настройками поверх встроенной Visual Studio Dark:
@@ -878,46 +898,71 @@ in
       rm -rf "$HOME/.vscode-oss/extensions/win98-x-theme"
     '';
 
-  # Spicetify собирается в новый store-путь при каждой правке темы, но старый
-  # процесс Spotify (иногда остаётся в фоне после закрытия окна) держит старый
-  # интерфейс и не даёт новому экземпляру запуститься. При пересборке гасим
-  # только процессы Spotify из других поколений и чистим CEF-кэш; логин и
-  # настройки в ~/.config/spotify не трогаем.
+  # При пересборке полностью перезапускаем Spotify: старый процесс (в том
+  # числе оставшийся в фоне или запущенный из другого поколения/старого
+  # бинарника) держит старый интерфейс и не даёт запуститься новому. Гасим
+  # все процессы Spotify, чистим CEF-кэш, один раз убираем старые
+  # spicetify/spotify-данные и подменяем возможный старый ~/.local/bin/spotify
+  # на свежий spiced-бинарник. Cookies/логин в ~/.config/spotify сохраняются.
   home.activation.restartOldSpotify =
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
-      new_store="${config.programs.spicetify.spicedSpotify}"
-      killed=0
-      for proc in /proc/[0-9]*; do
-        [ -r "$proc/exe" ] || continue
-        pid="''${proc#/proc/}"
-        exe="$(${pkgs.coreutils}/bin/readlink -f "$proc/exe" 2>/dev/null || true)"
-        case "$exe" in
-          /nix/store/*/share/spotify/*)
-            old_store="''${exe%%/share/spotify/*}"
-            if [ "$old_store" != "$new_store" ]; then
-              kill -TERM "$pid" 2>/dev/null && killed=1 || true
-            fi
-            ;;
-        esac
-      done
-      if [ "$killed" = 1 ]; then
-        ${pkgs.coreutils}/bin/sleep 1
+      spiced="${config.programs.spicetify.spicedSpotify}"
+
+      kill_spotify() {
+        local sig="$1" proc pid exe cmd killed=0
         for proc in /proc/[0-9]*; do
           [ -r "$proc/exe" ] || continue
           pid="''${proc#/proc/}"
+          [ "$pid" = "$$" ] && continue
           exe="$(${pkgs.coreutils}/bin/readlink -f "$proc/exe" 2>/dev/null || true)"
-          case "$exe" in
-            /nix/store/*/share/spotify/*)
-              old_store="''${exe%%/share/spotify/*}"
-              [ "$old_store" = "$new_store" ] || kill -KILL "$pid" 2>/dev/null || true
+          cmd="$(${pkgs.coreutils}/bin/tr '\0' ' ' < "$proc/cmdline" 2>/dev/null || true)"
+          case "$exe $cmd" in
+            */share/spotify/*|*/.spotify-wrapped*|*/spicetify-Win98/*)
+              kill "-$sig" "$pid" 2>/dev/null && killed=1 || true
               ;;
           esac
         done
+        [ "$killed" = 1 ]
+      }
+
+      if kill_spotify TERM; then
+        ${pkgs.coreutils}/bin/sleep 1
+        kill_spotify KILL || true
       fi
-      ${pkgs.coreutils}/bin/rm -rf "$HOME/.cache/spotify" \
-             "$HOME/.config/spotify/Default/Cache" \
-             "$HOME/.config/spotify/Default/Code Cache" \
-             "$HOME/.config/spotify/Default/GPUCache" 2>/dev/null || true
+
+      ${pkgs.coreutils}/bin/mkdir -p "$HOME/.local/bin" "$HOME/.local/state"
+      ${pkgs.coreutils}/bin/ln -sfn "$spiced/bin/spotify" "$HOME/.local/bin/spotify"
+
+      marker="$HOME/.local/state/win98-spotify-reinstall"
+      if [ ! -e "$marker" ]; then
+        ${pkgs.coreutils}/bin/rm -rf \
+          "$HOME/.config/spicetify" \
+          "$HOME/.local/share/spotify" \
+          "$HOME/.cache/spotify" \
+          "$HOME/.config/autostart/spotify.desktop" \
+          "$HOME/.var/app/com.spotify.Client" 2>/dev/null || true
+        if [ -e "$HOME/bin/spotify" ] && [ ! -L "$HOME/bin/spotify" ]; then
+          ${pkgs.coreutils}/bin/rm -f "$HOME/bin/spotify" 2>/dev/null || true
+        fi
+        ${pkgs.coreutils}/bin/touch "$marker"
+      fi
+
+      ${pkgs.coreutils}/bin/rm -rf \
+        "$HOME/.cache/spotify" \
+        "$HOME/.config/spotify/Default/Cache" \
+        "$HOME/.config/spotify/Default/Code Cache" \
+        "$HOME/.config/spotify/Default/GPUCache" \
+        "$HOME/.config/spotify/Default/GPU Cache" \
+        "$HOME/.config/spotify/Default/DawnCache" \
+        "$HOME/.config/spotify/Default/DawnGraphiteCache" \
+        "$HOME/.config/spotify/Default/Service Worker" \
+        "$HOME/.config/spotify/Default/Session Storage" \
+        "$HOME/.config/spotify/Default/Shared Dictionary" \
+        "$HOME/.config/spotify/Default/blob_storage" 2>/dev/null || true
+
+      if [ -d "$HOME/.local/share/applications" ]; then
+        ${pkgs.coreutils}/bin/touch "$HOME/.local/share/applications" 2>/dev/null || true
+      fi
     '';
 
   # Firefox: системный заголовок (квадратный), userChrome убирает скругления,

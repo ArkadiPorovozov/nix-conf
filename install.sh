@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-29.25"
+INSTALLER_BUILD="2026-12-30.1"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -914,6 +914,26 @@ if [ "${#PERM_SKIPPED[@]}" -gt 0 ]; then
 fi
 
 say OK "System switched" "SUCCESSFUL"
+
+# Spotify: дожимаем переустановку после пересборки. Гасим оставшийся старый
+# процесс (из прошлого поколения/ручной установки) и проверяем, что ярлык
+# ведёт на свежий spiced-бинарник, а не на старый Spotify.
+if pgrep -f '/(share/spotify|spicetify-Win98)/' >/dev/null 2>&1; then
+  say INFO "Stopping old Spotify process" "REINSTALL"
+  pkill -TERM -f '/(share/spotify|spicetify-Win98)/' 2>/dev/null || true
+  sleep 1
+  pkill -KILL -f '/(share/spotify|spicetify-Win98)/' 2>/dev/null || true
+fi
+SPOTIFY_LAUNCHER="$HOME/.local/bin/spotify"
+if [ -L "$SPOTIFY_LAUNCHER" ] || [ -x "$SPOTIFY_LAUNCHER" ]; then
+  SPOTIFY_TARGET="$(readlink -f "$SPOTIFY_LAUNCHER" 2>/dev/null || printf '%s' "$SPOTIFY_LAUNCHER")"
+  case "$SPOTIFY_TARGET" in
+    *spicetify-Win98*) say OK "Spotify Win98 launcher ready" "SPOTIFY" ;;
+    *) say ALERT "Spotify launcher points to unexpected binary: $SPOTIFY_TARGET" "SPOTIFY" ;;
+  esac
+else
+  say ALERT "Spotify Win98 launcher was not created" "SPOTIFY"
+fi
 
 mkdir -p "$(dirname "$EXTRAS_STATE")"
 if [ "$EXTRAS" = 1 ]; then

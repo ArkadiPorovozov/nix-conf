@@ -508,10 +508,14 @@ CEF на тайловых WM, а не GTK/DOM) убрана LD_PRELOAD-шимо�
 `spicetify/win98-titlebar.js` добавляет стандартный 26px Win98-заголовок
 окна (Monocraft, «Spotify» по центру, кнопки свернуть/развернуть/закрыть).
 Шрифт Monocraft задан и через системный `local()`-алиас `Win98Mono`, и
-жёстко для всех элементов/Encore-переменных. При пересборке
-`home.activation.restartOldSpotify` завершает старый процесс Spotify из
-предыдущего store-поколения и чистит CEF-кэш, чтобы после запуска
-применились новая тема/заголовок/шрифт (логин и настройки не трогаются).
+жёстко для всех элементов/Encore-переменных и всех Shadow DOM (перехват
+`attachShadow`). Ярлык Spotify (`~/.local/share/applications/spotify.desktop`)
+и `~/.local/bin/spotify` жёстко указывают на свежий `spicetify-Win98`, чтобы
+не запускался старый бинарник из PATH/прошлого поколения. При пересборке
+`home.activation.restartOldSpotify` завершает **все** процессы Spotify, чистит
+CEF-кэш и один раз удаляет старые `~/.config/spicetify`, `~/.local/share/spotify`
+и Flatpak-данные Spotify; cookies/логин в `~/.config/spotify` сохраняются.
+После обновления Spotify нужно запустить заново.
 Размер окна:
 `Mod+F` — полный
 экран, `Mod+Shift+F` — половина, `Mod+Ctrl+F` — на всю колонку,
