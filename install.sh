@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.6"
+INSTALLER_BUILD="2026-12-30.7"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -363,6 +363,21 @@ if [ -z "${REMOTE_REV:-}" ] && [ -n "${REV_TMP:-}" ]; then
   esac
   if [ -n "$REMOTE_REV" ]; then
     say INFO "Source revision pinned to ${REMOTE_REV:0:12}" "REVISION"
+  fi
+fi
+# Запасной способ получить SHA, если git ls-remote недоступен (порт/прокси
+# режет git-протокол): GitHub API. Без этого установщик качал архив ветки и
+# оставлял в revision старый SHA, хотя пакет уже собирался из свежих исходников.
+if [ -z "${REMOTE_REV:-}" ] && command -v curl >/dev/null 2>&1; then
+  REMOTE_REV="$(curl -fsSL --connect-timeout 4 --max-time 8 \
+      "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null \
+      | sed -n 's/^[[:space:]]*"sha":[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' \
+      | head -n1 || true)"
+  case "$REMOTE_REV" in
+    *[!0-9a-f]*|"") REMOTE_REV="" ;;
+  esac
+  if [ -n "$REMOTE_REV" ]; then
+    say INFO "Source revision pinned to ${REMOTE_REV:0:12} (API)" "REVISION"
   fi
 fi
 
@@ -978,6 +993,8 @@ mkdir -p "$(dirname "$REV_STATE")"
 printf '%s\n' "$INSTALLER_BUILD" >"$HOME/.config/nixos-config/build"
 if [ -n "${REMOTE_REV:-}" ]; then
   printf '%s\n' "$REMOTE_REV" >"$REV_STATE"
+else
+  printf 'unpinned\n' >"$REV_STATE"
 fi
 
 sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true

@@ -5,6 +5,9 @@
 set -u
 
 CHECKED=""
+ANY_PROC=0
+GOOD_STORE=0
+BAD_STORE=0
 
 sec() {
   printf '\n===== %s =====\n' "$*"
@@ -14,11 +17,53 @@ has() {
   command -v "$1" >/dev/null 2>&1
 }
 
-check_store() {
-  local label="$1" store="$2" xp f
-  case "$store" in
-    */bin/spotify) store="${store%/bin/spotify}" ;;
+# /nix/store/<hash>-<name>/... -> /nix/store/<hash>-<name>
+store_root() {
+  case "$1" in
+    /nix/store/*)
+      local rest="${1#/nix/store/}"
+      local name="${rest%%/*}"
+      if [ -n "$name" ]; then
+        printf '/nix/store/%s\n' "$name"
+      else
+        printf '%s\n' "$1"
+      fi
+      ;;
+    *)
+      printf '%s\n' "$1"
+      ;;
   esac
+}
+
+# Имя команды из PATH или путь -> канонический путь (readlink -f).
+resolve_target() {
+  local target="$1" p=""
+  case "$target" in
+    ""|spotify)
+      p="$(command -v spotify 2>/dev/null || true)"
+      [ -n "$p" ] || p="/etc/profiles/per-user/$(id -un 2>/dev/null)/bin/spotify"
+      [ -e "$p" ] || p="$HOME/.local/bin/spotify"
+      [ -n "$p" ] && target="$p"
+      ;;
+    */*) ;;
+    *)
+      p="$(command -v "$target" 2>/dev/null || true)"
+      [ -n "$p" ] && target="$p"
+      ;;
+  esac
+  [ -n "$target" ] || return 0
+  readlink -f "$target" 2>/dev/null || printf '%s\n' "$target"
+}
+
+check_store() {
+  local label="$1" store xp f ok=1
+  store="$(resolve_target "$2")"
+  if [ -z "$store" ]; then
+    printf '\n--- %s: NOT FOUND ---\n' "$label"
+    BAD_STORE=$((BAD_STORE + 1))
+    return 0
+  fi
+  store="$(store_root "$store")"
   [ -n "$store" ] || return 0
   case " $CHECKED " in
     *" $store "*) return 0 ;;
@@ -26,8 +71,17 @@ check_store() {
   CHECKED="$CHECKED $store"
 
   printf '\n--- %s: %s ---\n' "$label" "$store"
-  if [ ! -e "$store" ]; then
+  case "$store" in
+    /nix/store/*) ;;
+    *)
+      echo "UNEXPECTED STORE PATH: $store"
+      BAD_STORE=$((BAD_STORE + 1))
+      return 0
+      ;;
+  esac
+  if [ ! -d "$store" ]; then
     echo 'STORE PATH MISSING'
+    BAD_STORE=$((BAD_STORE + 1))
     return 0
   fi
 
@@ -35,6 +89,7 @@ check_store() {
   for f in \
     "$store/bin/spotify" \
     "$store/share/spotify/spotify" \
+    "$store/share/spotify/.spotify-wrapped" \
     "$xp/index.html" \
     "$xp/user.css" \
     "$xp/extensions/win98-titlebar.js"
@@ -43,20 +98,30 @@ check_store() {
       printf 'FILE %s (%s bytes)\n' "$f" "$(stat -c '%s' "$f" 2>/dev/null || echo '?')"
     else
       printf 'MISSING %s\n' "$f"
+      ok=0
     fi
   done
 
   if [ -r "$xp/index.html" ]; then
-    printf 'index.html: titlebar_script=%s user_css=%s\n' \
-      "$(grep -c 'extensions/win98-titlebar.js' "$xp/index.html" 2>/dev/null || true)" \
-      "$(grep -c 'user.css' "$xp/index.html" 2>/dev/null || true)"
+    local nscript ncss
+    nscript="$(grep -c 'extensions/win98-titlebar.js' "$xp/index.html" 2>/dev/null || true)"
+    ncss="$(grep -c 'user.css' "$xp/index.html" 2>/dev/null || true)"
+    printf 'index.html: titlebar_script=%s user_css=%s\n' "${nscript:-0}" "${ncss:-0}"
+    [ "${nscript:-0}" -gt 0 ] && [ "${ncss:-0}" -gt 0 ] || ok=0
+  else
+    ok=0
   fi
 
   if [ -r "$xp/user.css" ]; then
+    local nid nfb
+    nid="$(grep -c '#win98-spotify-titlebar' "$xp/user.css" 2>/dev/null || true)"
+    nfb="$(grep -c 'body:has(#win98-spotify-titlebar)::before' "$xp/user.css" 2>/dev/null || true)"
     printf 'user.css: titlebar_id=%s fallback=%s hash=%s\n' \
-      "$(grep -c '#win98-spotify-titlebar' "$xp/user.css" 2>/dev/null || true)" \
-      "$(grep -c 'body:has(#win98-spotify-titlebar)::before' "$xp/user.css" 2>/dev/null || true)" \
+      "${nid:-0}" "${nfb:-0}" \
       "$(sha256sum "$xp/user.css" 2>/dev/null | awk '{print $1}')"
+    [ "${nid:-0}" -gt 0 ] || ok=0
+  else
+    ok=0
   fi
 
   if [ -r "$xp/extensions/win98-titlebar.js" ]; then
@@ -66,18 +131,28 @@ check_store() {
       "$(grep -c 'adoptedStyleSheets' "$xp/extensions/win98-titlebar.js" 2>/dev/null || true)" \
       "$(grep -c 'setInterval' "$xp/extensions/win98-titlebar.js" 2>/dev/null || true)" \
       "$(sha256sum "$xp/extensions/win98-titlebar.js" 2>/dev/null | awk '{print $1}')"
+  else
+    ok=0
   fi
 
   if [ -r "$store/bin/spotify" ]; then
-    printf 'bin/spotify: cef_noframe=%s ozone_x11=%s\n' \
-      "$(grep -c 'cef_noframe.so' "$store/bin/spotify" 2>/dev/null || true)" \
-      "$(grep -c -- '--ozone-platform=x11' "$store/bin/spotify" 2>/dev/null || true)"
+    printf 'bin/spotify: cef_noframe=%s\n' \
+      "$(grep -c 'cef_noframe.so' "$store/bin/spotify" 2>/dev/null || true)"
+    grep -q 'cef_noframe.so' "$store/bin/spotify" 2>/dev/null || ok=0
   fi
-
   if [ -r "$store/share/spotify/spotify" ]; then
     printf 'share/spotify/spotify: cef_noframe=%s ozone_x11=%s\n' \
       "$(grep -c 'cef_noframe.so' "$store/share/spotify/spotify" 2>/dev/null || true)" \
       "$(grep -c -- '--ozone-platform=x11' "$store/share/spotify/spotify" 2>/dev/null || true)"
+    grep -q 'cef_noframe.so' "$store/share/spotify/spotify" 2>/dev/null || ok=0
+  fi
+
+  if [ "$ok" -eq 1 ]; then
+    echo 'STORE CHECK: OK (Win98 titlebar/theme/cef_noframe present)'
+    GOOD_STORE=$((GOOD_STORE + 1))
+  else
+    echo 'STORE CHECK: INCOMPLETE'
+    BAD_STORE=$((BAD_STORE + 1))
   fi
 }
 
@@ -104,7 +179,8 @@ for p in \
   "/etc/profiles/per-user/$(id -un 2>/dev/null)/bin/spotify" \
   /run/current-system/sw/bin/spotify \
   /usr/bin/spotify \
-  /opt/spotify/spotify
+  /opt/spotify/spotify \
+  "$HOME/.local/share/spotify/spotify"
 do
   if [ -e "$p" ] || [ -L "$p" ]; then
     printf '%s -> %s\n' "$p" "$(readlink -f "$p" 2>/dev/null || echo '?')"
@@ -164,6 +240,12 @@ if has flatpak; then
   printf '\nflatpak spotify:\n'
   flatpak list --app 2>/dev/null | grep -i spotify || echo '(none)'
 fi
+if [ -d "$HOME/.config/spotify" ]; then
+  printf '\n~/.config/spotify: EXISTS\n'
+  ls -1 "$HOME/.config/spotify" 2>/dev/null | head -15
+else
+  printf '\n~/.config/spotify: absent\n'
+fi
 
 sec "processes"
 if has ps; then
@@ -176,11 +258,12 @@ for proc in /proc/[0-9]*; do
     *spotify*|*Spotify*|*spicetify*) ;;
     *) continue ;;
   esac
+  pid="${proc#/proc/}"
+  [ "$pid" = "$$" ] && continue
+  ANY_PROC=$((ANY_PROC + 1))
   case "$cmd" in
     *--type=*) continue ;;
   esac
-  pid="${proc#/proc/}"
-  [ "$pid" = "$$" ] && continue
   exe="$(readlink -f "$proc/exe" 2>/dev/null || true)"
   printf '\n--- main process pid=%s ---\n' "$pid"
   printf 'exe: %s\n' "${exe:-?}"
@@ -195,26 +278,30 @@ for proc in /proc/[0-9]*; do
     grep -m1 'cef_noframe' "$proc/maps" 2>/dev/null || echo 'NO'
   fi
   case "$exe" in
-    /nix/store/*/share/spotify/*) check_store "process:$pid" "${exe%%/share/spotify/*}" ;;
-    /nix/store/*/bin/spotify) check_store "process:$pid" "$exe" ;;
+    /nix/store/*) check_store "process:$pid" "$exe" ;;
   esac
 done
+if [ "$ANY_PROC" -eq 0 ]; then
+  echo 'NO SPOTIFY PROCESSES FOUND'
+  echo 'Spotify is not running right now: start it, wait 5-10 s, then run info_spot again.'
+fi
 
 sec "store inspection (launchers/desktop)"
 if [ -e "$HOME/.local/bin/spotify" ] || [ -L "$HOME/.local/bin/spotify" ]; then
-  check_store "~/.local/bin/spotify" "$(readlink -f "$HOME/.local/bin/spotify" 2>/dev/null || true)"
+  check_store "$HOME/.local/bin/spotify" "$HOME/.local/bin/spotify"
 fi
 if has spotify; then
-  check_store "PATH spotify" "$(readlink -f "$(command -v spotify)" 2>/dev/null || true)"
+  check_store "PATH spotify" "$(command -v spotify)"
 fi
 if [ -n "$DESKTOP_FILES" ]; then
-  printf '%s\n' "$DESKTOP_FILES" | while IFS= read -r df; do
+  while IFS= read -r df; do
     [ -n "$df" ] || continue
     ep="$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$df" 2>/dev/null | head -n1)"
+    ep="${ep#env }"
     if [ -n "$ep" ]; then
       check_store "desktop:$df" "$ep"
     fi
-  done
+  done <<< "$DESKTOP_FILES"
 fi
 
 sec "niri windows"
@@ -237,3 +324,11 @@ if has fc-match; then
 else
   echo '(fc-match not found in PATH)'
 fi
+
+sec "summary"
+printf 'spotify_processes=%s\n' "$ANY_PROC"
+printf 'checked_stores_ok=%s checked_stores_bad=%s\n' "$GOOD_STORE" "$BAD_STORE"
+if [ "$ANY_PROC" -eq 0 ]; then
+  printf 'NOTE: Spotify was not running during this check; processes/store of the live window were not inspected.\n'
+fi
+printf 'NOTE: Win98 titlebar/user.css live in xpui (after login). Spotify login window (login.app.spotify.com) is a separate page.\n'
