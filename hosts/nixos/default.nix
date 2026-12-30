@@ -138,6 +138,18 @@
 
   security.sudo.wheelNeedsPassword = true;
   security.polkit.enable = true;
+  # Общий диск D: — внутренний NTFS-раздел: udisks2 по умолчанию требует
+  # пароль администратора (filesystem-mount-system). Разрешаем eblan
+  # монтировать/отмонтировать файловые системы через udisks2 без пароля
+  # (только действия udisks2 над ФС, не произвольный root-доступ).
+  security.polkit.extraConfig = ''
+    polkit.addRule(function(action, subject) {
+      if (subject.user == "eblan" &&
+          action.id.indexOf("org.freedesktop.udisks2.filesystem-") === 0) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
 
   # wifi/bt/видео-прошивки
   hardware.enableRedistributableFirmware = true;

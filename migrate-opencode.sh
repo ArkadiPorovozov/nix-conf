@@ -10,7 +10,11 @@
 #   curl -fsSL .../migrate-opencode.sh | bash -s -- '/run/media/eblan/.../opencode-migration'
 #
 # If D: is not mounted, the script tries to mount the NTFS volume labelled
-# "Новый том" read-only through udisks2. Secrets are never printed.
+# "Новый том" read-only through udisks2. If the volume is mounted but not
+# accessible by the user (root-only ntfs3), it is remounted read-only; as a
+# last resort a temporary read-only mount with correct uid/gid is made via
+# sudo (sudo asks for the password in the terminal, only for that mount).
+# Secrets are never printed.
 set -euo pipefail
 
 USER_NAME="$(id -un)"
@@ -18,14 +22,26 @@ BUNDLE="${1:-${OPENCODE_MIGRATION_BUNDLE:-}}"
 FOUND_BUNDLE=""
 INCOMPLETE_SEEN=""
 MOUNTED_DEV=""
+MOUNTED_POINT=""
 MOUNTED_BY_US=0
+SUDO_MOUNTED=0
 
 say() { printf '  %s\n' "$*"; }
 die() { printf 'migrate-opencode: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
   if [ "$MOUNTED_BY_US" = 1 ] && [ -n "$MOUNTED_DEV" ]; then
-    LC_ALL=C udisksctl unmount -b "$MOUNTED_DEV" --no-user-interaction >/dev/null 2>&1 || true
+    if [ "$SUDO_MOUNTED" = 1 ]; then
+      if [ -n "$MOUNTED_POINT" ]; then
+        sudo -n umount "$MOUNTED_POINT" >/dev/null 2>&1 \
+          || sudo umount "$MOUNTED_POINT" >/dev/null 2>&1 \
+          || true
+      fi
+    elif ! LC_ALL=C udisksctl unmount -b "$MOUNTED_DEV" --no-user-interaction >/dev/null 2>&1; then
+      if [ -n "$MOUNTED_POINT" ]; then
+        sudo -n umount "$MOUNTED_POINT" >/dev/null 2>&1 || true
+      fi
+    fi
   fi
 }
 trap cleanup EXIT
@@ -89,11 +105,11 @@ find_existing_bundle() {
     check_candidate "$p" && return 0
   done
   # Любой смонтированный том (включая NTFS с произвольной меткой).
-  while IFS= read -r line; do
-    mnt="$(blk_field "$line" MOUNTPOINT)"
+  # lsblk -nro MOUNTPOINT печатает путь как есть, с пробелами и кириллицей.
+  while IFS= read -r mnt; do
     [ -n "$mnt" ] || continue
     check_candidate "$mnt/opencode-migration" && return 0
-  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
+  done < <(lsblk -nro MOUNTPOINT 2>/dev/null || true)
   return 1
 }
 
@@ -128,37 +144,90 @@ is_d_label() {
   return 1
 }
 
+mount_readable() {
+  local mnt="${1:-}"
+  [ -n "$mnt" ] && [ -d "$mnt" ] && [ -r "$mnt" ] && [ -x "$mnt" ] \
+    && ls -A "$mnt" >/dev/null 2>&1
+}
+
+try_udisks_readonly() {
+  local dev="$1" label="$2" mnt=""
+  say "Монтирую общий диск D: ($dev, метка «$label») только для чтения..."
+  if LC_ALL=C udisksctl mount -b "$dev" --options ro --no-user-interaction >/dev/null 2>&1; then
+    mnt="$(lsblk -nro MOUNTPOINT "$dev" 2>/dev/null | sed -n '1p')"
+    if [ -n "$mnt" ] && check_candidate "$mnt/opencode-migration"; then
+      MOUNTED_DEV="$dev"
+      MOUNTED_POINT="$mnt"
+      MOUNTED_BY_US=1
+      return 0
+    fi
+    say "На $dev не найден полный бандл; отмонтирую."
+    LC_ALL=C udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
+  else
+    say "Не удалось смонтировать $dev через udisks2 read-only."
+  fi
+  return 1
+}
+
+try_sudo_readonly() {
+  local dev="$1" label="$2" tmp="$HOME/.cache/opencode-migration-mnt"
+  mkdir -p "$tmp"
+  say "Пробую временное read-only монтирование $dev через sudo (uid=$(id -u), gid=$(id -g))..."
+  if sudo mount -t ntfs3 -o "ro,uid=$(id -u),gid=$(id -g),umask=077" "$dev" "$tmp" 2>/dev/null \
+    || sudo ntfs-3g -o "ro,uid=$(id -u),gid=$(id -g),umask=077" "$dev" "$tmp" 2>/dev/null; then
+    if check_candidate "$tmp/opencode-migration"; then
+      MOUNTED_DEV="$dev"
+      MOUNTED_POINT="$tmp"
+      MOUNTED_BY_US=1
+      SUDO_MOUNTED=1
+      return 0
+    fi
+    say "На $dev по временному пути не найден полный бандл; отмонтирую."
+    sudo umount "$tmp" >/dev/null 2>&1 || true
+  else
+    say "Не удалось смонтировать $dev read-only (Windows мог оставить NTFS в гибернации/грязном состоянии)."
+  fi
+  return 1
+}
+
+remount_inaccessible_readonly() {
+  local dev="$1" label="$2" mnt="$3"
+  say "Том $dev смонтирован в «$mnt», но недоступен пользователю (вероятно, root-only ntfs3)."
+  if LC_ALL=C udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1; then
+    if try_udisks_readonly "$dev" "$label"; then
+      return 0
+    fi
+  fi
+  try_sudo_readonly "$dev" "$label"
+}
+
 find_ntfs_bundle() {
   local line dev label fstype mnt real_label
-  # Общий D: не смонтирован: монтируем только NTFS с меткой «Новый том» /
-  # «новый-том» / New Volume и только read-only.
+  # Только NTFS с меткой «Новый том» / «новый-том» / New Volume и только
+  # read-only. Уже смонтированный, но недоступный пользователю том (root-only
+  # ntfs3) перемонтируем read-only с корректными uid/gid.
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
     fstype="$(blk_field "$line" FSTYPE)"
-    mnt="$(blk_field "$line" MOUNTPOINT)"
     case "$fstype" in
       ntfs|ntfs3|fuseblk) ;;
       *) continue ;;
     esac
-    [ -z "$mnt" ] || continue
     real_label="$(device_label "$dev")"
     [ -n "$real_label" ] || real_label="$label"
     is_d_label "$real_label" || continue
-    say "Монтирую общий диск D: ($dev, метка «$real_label») только для чтения..."
-    if LC_ALL=C udisksctl mount -b "$dev" --options ro --no-user-interaction >/dev/null 2>&1; then
-      mnt="$(lsblk -nro MOUNTPOINT "$dev" 2>/dev/null | sed -n '1p')"
-      if [ -n "$mnt" ] && check_candidate "$mnt/opencode-migration"; then
-        MOUNTED_DEV="$dev"
-        MOUNTED_BY_US=1
+    mnt="$(lsblk -nro MOUNTPOINT "$dev" 2>/dev/null | sed -n '1p')"
+    if [ -n "$mnt" ]; then
+      if mount_readable "$mnt" && check_candidate "$mnt/opencode-migration"; then
         return 0
       fi
-      say "На $dev не найден полный бандл; отмонтирую."
-      LC_ALL=C udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
-    else
-      say "Не удалось смонтировать $dev read-only (Windows мог оставить NTFS в гибернации/грязном состоянии)."
+      remount_inaccessible_readonly "$dev" "$real_label" "$mnt" && return 0
+      continue
     fi
-  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
+    try_udisks_readonly "$dev" "$real_label" && return 0
+    try_sudo_readonly "$dev" "$real_label" && return 0
+  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE 2>/dev/null || true)
 
   return 1
 }
@@ -239,5 +308,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.6+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.7+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."
