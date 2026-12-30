@@ -31,9 +31,12 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
 | `pkgs/winpin.nix` | закрепление окна поверх остальных и на всех столах (win98-pin, GLib + json-glib, Mod+P) |
 | `pkgs/powermenu.nix` | Win98-диалог «Shut Down Windows» на Mod+Shift+Delete (GTK3 + gtk-layer-shell, подтверждения для Restart/Shut Down) |
+| `pkgs/opencode-bin.nix` | OpenCode 2.6.6 из официального Linux-релиза (совместим с базой чатов с Windows; nixpkgs закреплён на 2.3.0) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
+| `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
+| `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
 
 ## 1. Подготовка репозитория
 
@@ -706,6 +709,38 @@ luatools-moon-setup
 
 Скрипт запускается от обычного пользователя, ничего в NixOS не меняет и
 ставит стек в `~/.local/share/Lumen` + конфиг SLSsteam в `~/.config`.
+
+### OpenCode: перенос с Windows
+
+OpenCode уже установлен в профиль (сборка 2.6.6 из официального релиза, как и
+на Windows — чтобы открылись все сессии из новой схемы БД, а не только старые).
+Конфиг, API-подключения и чаты с Windows переносятся через общий D:, без
+секретов в git:
+
+1. В Windows собери бандл в `D:\opencode-migration` (из папки репозитория):
+
+   ```powershell
+   node prepare-opencode-migration.js
+   ```
+
+   Скрипт копирует `opencode.jsonc`/плагины, `auth.json`, online-backup
+   `opencode.db` (через `node:sqlite`, можно при запущенном OpenCode), нужное
+   состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
+   попадают `service.json`, логи, WAL/SHM, locks/pty.
+
+2. В NixOS обнови конфиг (сборка `2026-12-31.2+`) и выполни:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
+   ```
+
+   Скрипт сам найдёт `D:\opencode-migration` (при необходимости смонтирует
+   NTFS-том «Новый том» read-only через udisks2), проверит `KEYSUMS`,
+   остановится, если OpenCode запущен, сохранит старые каталоги как
+   `*.bak-ГГГГММДД-ЧЧММСС` и перенесёт данные. Ключи попадают в
+   `~/.config/opencode/env.sh` (`chmod 600`), который подхватывает обёртка
+   `opencode`; поэтому они работают и из терминала, и из лаунчера Noctalia.
+   После проверки удали `D:\opencode-migration` — там лежат ключи и база чатов.
 
 ### Обход блокировок: zapret
 

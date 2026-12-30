@@ -184,6 +184,22 @@ let
   # активный стол своего монитора (Mod+P — toggle).
   windowPin = pkgs.callPackage ../../pkgs/winpin.nix { };
 
+  # OpenCode 2.6.6 (официальный Linux-релиз): в закреплённом nixpkgs 2.3.0,
+  # а база чатов с Windows использует новую схему 2.6.6.
+  opencodeBin = pkgs.callPackage ../../pkgs/opencode-bin.nix { };
+
+  # OpenCode: обёртка подхватывает API-ключи, перенесённые с Windows в
+  # ~/.config/opencode/env.sh (в git не попадают). Работает и из терминала,
+  # и при запуске из лаунчера Noctalia.
+  opencodeWithEnv = pkgs.writeShellScriptBin "opencode" ''
+    if [ -f "$HOME/.config/opencode/env.sh" ]; then
+      set -a
+      . "$HOME/.config/opencode/env.sh"
+      set +a
+    fi
+    exec ${opencodeBin}/bin/opencode "$@"
+  '';
+
   # Пакеты, пропущенные установщиком после 10 ошибок (генерируется install.sh).
   skippedPkgs = import ../../hosts/nixos/skip-packages.nix;
   keepPkg =
@@ -453,7 +469,7 @@ in
     fzf
     wget
     unzip
-    opencode
+    opencodeWithEnv
     pavucontrol
     polkit_gnome
     papirus-icon-theme
