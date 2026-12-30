@@ -161,6 +161,11 @@ let
   # смене стола: номера всех столов, окна — только у занятых столов.
   workspaceSwitcher = pkgs.callPackage ../../pkgs/wswitcher.nix { };
 
+  # Закрепление окна поверх остальных (floating) и на всех рабочих столах:
+  # демон читает Niri IPC EventStream и переносит закреплённые окна на
+  # активный стол своего монитора (Mod+P — toggle).
+  windowPin = pkgs.callPackage ../../pkgs/winpin.nix { };
+
   # Пакеты, пропущенные установщиком после 10 ошибок (генерируется install.sh).
   skippedPkgs = import ../../hosts/nixos/skip-packages.nix;
   keepPkg =
@@ -443,6 +448,7 @@ in
     shellFallback
     desktopIcons
     workspaceSwitcher
+    windowPin
     brightnessctl
     playerctl
     # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
@@ -1167,6 +1173,29 @@ in
     };
     Service = {
       ExecStart = "${workspaceSwitcher}/bin/wswitcher";
+      KillMode = "process";
+      OOMPolicy = "continue";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  # win98-pin — закрепление активного окна поверх остальных (floating) и на
+  # всех рабочих столах. Слушает Niri IPC EventStream и переносит закреплённые
+  # окна на активный стол; Mod+P вызывает `win98-pin toggle`. Пересборка
+  # сервис не перезапускает (keep-old), падение не трогает окна.
+  systemd.user.services.win98-pin = {
+    Unit = {
+      Description = "Pin Niri window on top / all workspaces (win98-pin)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      ExecStart = "${windowPin}/bin/win98-pin";
       KillMode = "process";
       OOMPolicy = "continue";
       Restart = "on-failure";

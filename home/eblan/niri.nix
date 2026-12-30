@@ -6,6 +6,10 @@ let
   # Win98-диалог завершения работы на Mod+Shift+Delete (GTK3 + gtk-layer-shell).
   powerMenu = pkgs.callPackage ../../pkgs/powermenu.nix { };
 
+  # Закрепление активного окна поверх остальных (floating) и на всех рабочих
+  # столах: демон следит за Niri IPC и переносит закреплённые окна.
+  windowPin = pkgs.callPackage ../../pkgs/winpin.nix { };
+
   # Mod+колесо/тачпад: окна Niri в колонке по кругу, иначе вкладки
   # приложения через wtype (виртуальная клавиатура, без ydotool/uinput).
   wheelFlip = pkgs.writeShellScriptBin "win98-wheel-flip" ''
@@ -24,6 +28,7 @@ in
   home.packages = [
     powerMenu
     wheelFlip
+    windowPin
   ];
 
   xdg.configFile."niri/config.kdl".text = ''
@@ -139,6 +144,13 @@ in
         default-window-height { fixed 920; }
     }
 
+    // Мини-плеер Firefox (Picture-in-Picture) всегда плавающий поверх других
+    // окон. Mod+P закрепляет его (и любое активное окно) на всех столах.
+    window-rule {
+        match app-id=r#"firefox$"# title="^Picture-in-Picture$"
+        open-floating true
+    }
+
     // Нужен Noctalia для активации окон и действий из уведомлений
     debug {
         honor-xdg-activation-with-invalid-serial
@@ -230,6 +242,9 @@ in
         // --- раскладка окон ---
         Mod+V { toggle-window-floating; }
         Mod+Shift+V { switch-focus-between-floating-and-tiling; }
+        // Mod+P — закрепить/открепить активное окно: плавающее поверх
+        // остальных и переезжающее на активный стол каждого воркспейса.
+        Mod+P repeat=false { spawn "${windowPin}/bin/win98-pin" "toggle"; }
         Mod+W { toggle-column-tabbed-display; }
         Mod+BracketLeft { consume-or-expel-window-left; }
         Mod+BracketRight { consume-or-expel-window-right; }

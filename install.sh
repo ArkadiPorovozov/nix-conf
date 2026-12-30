@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.2"
+INSTALLER_BUILD="2026-12-30.3"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1131,6 +1131,18 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   elif command -v wswitcher >/dev/null 2>&1; then
     say INFO "Starting wswitcher" "START"
     setsid wswitcher >/dev/null 2>&1 < /dev/null &
+  fi
+
+  if pgrep -x win98-pin >/dev/null 2>&1 || pgrep -f '/bin/win98-pin' >/dev/null 2>&1; then
+    say INFO "win98-pin left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat win98-pin.service >/dev/null 2>&1; then
+    say INFO "Starting win98-pin (systemd)" "START"
+    systemctl --user reset-failed win98-pin.service >/dev/null 2>&1 || true
+    systemctl --user start win98-pin.service >/dev/null 2>&1 || true
+  elif command -v win98-pin >/dev/null 2>&1; then
+    say INFO "Starting win98-pin" "START"
+    setsid win98-pin >/dev/null 2>&1 < /dev/null &
   fi
 fi
 
