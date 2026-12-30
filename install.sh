@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.10"
+INSTALLER_BUILD="2026-12-30.11"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -18,7 +18,7 @@ cleanup_src() {
 }
 trap cleanup_src EXIT
 
-MEM_MB="$(awk '/^MemTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
+MEM_MB="$(awk '/^MemTotal:/ { printf "%.0f", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
 MEM_MB="${MEM_MB:-0}"
 
 EXTRAS_STATE="$HOME/.config/nixos-config/extras"
@@ -408,7 +408,7 @@ run_step() {
 ensure_live_swap() {
   [ "$LOW_MEM" -eq 1 ] || return 0
   local swap_mb zsize zdev
-  swap_mb="$(awk '/^SwapTotal:/ { printf \"%.0f\", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
+  swap_mb="$(awk '/^SwapTotal:/ { printf "%.0f", $2 / 1024 }' /proc/meminfo 2>/dev/null || printf '0')"
   swap_mb="${swap_mb:-0}"
   [ "$swap_mb" -lt 512 ] || return 0
   if ! command -v zramctl >/dev/null 2>&1 \
