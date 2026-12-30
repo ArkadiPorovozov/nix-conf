@@ -135,6 +135,24 @@ let
     exec ${pkgs.bash}/bin/bash ${./win98-info.sh} "$@"
   '';
 
+  # `info_spot` — диагностика Spotify Win98/Spicetify (версия, пути,
+  # desktop-файлы, процессы, LD_PRELOAD/cef_noframe и содержимое пакета).
+  infoSpotCmd = pkgs.writeShellScriptBin "info_spot" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        coreutils
+        gnugrep
+        gawk
+        gnused
+        procps
+        jq
+        niri
+        util-linux
+      ])
+    }:$PATH"
+    exec ${pkgs.bash}/bin/bash ${./info-spot.sh} "$@"
+  '';
+
   # Recovery terminal: ExecStopPost of noctalia.service opens xfce4-terminal
   # in the running Niri session when the desktop shell crashes (not on clean
   # stop/restart by the installer or logout).
@@ -445,6 +463,7 @@ in
     win98Icons
     perlinWallpaper
     infoCmd
+    infoSpotCmd
     shellFallback
     desktopIcons
     workspaceSwitcher
