@@ -146,8 +146,9 @@ manage-bde -status C:
 
 ## 3. Установка конфига одной командой
 
-После первого входа в установленную систему — одной строкой (перебор зеркал,
-jsDelivr в РФ блокируется РКН и оставлен только последним запасным):
+После первого входа в установленную систему — одной строкой (перебор зеркал
+с короткими таймаутами, jsDelivr в РФ блокируется РКН и оставлен только
+последним запасным):
 
 ```bash
 bash -c '
@@ -155,14 +156,15 @@ set -u
 f="$(mktemp)"
 for u in \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://github.com/ArkadiPorovozov/nix-conf/raw/main/get.sh \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/get.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/get.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/get.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/get.sh
 do
-  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 35 "$u" -o "$f" \
+  if curl -fsSL --connect-timeout 4 --max-time 90 \
+       --speed-time 8 --speed-limit 512 "$u" -o "$f" \
      && bash -n "$f" \
      && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_GET_EOF" ]
   then exec bash "$f"; fi
@@ -179,9 +181,11 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.s
 ```
 
 `get.sh` — крошечный загрузчик: качает актуальный `install.sh` с зеркал
-(raw, github, githack, ghproxy.net, gh-proxy.com, gh-proxy.org,
+(raw, gh-proxy.com, gh-proxy.org, ghproxy.net, github, githack,
 jsdelivr последним), проверяет `bash -n` и маркер конца
-`# WIN98_INSTALLER_EOF`, затем запускает его.
+`# WIN98_INSTALLER_EOF`, затем запускает его. Быстрый таймаут (4 с на
+соединение и обрыв, если 8 с скорость ниже 512 Б/с) не даёт зависнуть на
+заблокированном зеркале, но не убивает медленную рабочую загрузку.
 
 Если хочется без загрузчика — та же установка одним блоком:
 
@@ -191,15 +195,15 @@ set -u
 f="$(mktemp)"
 for u in \
   https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://github.com/ArkadiPorovozov/nix-conf/raw/main/install.sh \
-  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
-  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.com/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://gh-proxy.org/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://ghproxy.net/https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/install.sh \
+  https://github.com/ArkadiPorovozov/nix-conf/raw/main/install.sh \
+  https://raw.githack.com/ArkadiPorovozov/nix-conf/main/install.sh \
   https://cdn.jsdelivr.net/gh/ArkadiPorovozov/nix-conf@main/install.sh
 do
-  if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-       --connect-timeout 15 --max-time 120 "$u" -o "$f" \
+  if curl -fsSL --connect-timeout 6 --max-time 90 \
+       --speed-time 10 --speed-limit 1024 "$u" -o "$f" \
      && bash -n "$f" \
      && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
   then exec bash "$f"; fi
@@ -223,9 +227,9 @@ PhotoCraft, LuaTools для Steam, VSCord) включаются автомати
 командой по-прежнему можно указать вручную, чтобы переопределить авто-выбор.
 
 `raw.githubusercontent.com` — основной источник свежего файла (без долгого
-кэша), `github.com/.../raw` и `raw.githack.com`, а также gh-прокси
-(`ghproxy.net`, `gh-proxy.com`, `gh-proxy.org`) — запасные
-зеркала, если РКН режет GitHub. jsDelivr оставлен последним: в РФ он
+кэша), gh-прокси (`gh-proxy.com`, `gh-proxy.org`, `ghproxy.net`) —
+быстрые запасные зеркала, если РКН режет GitHub; `github.com/.../raw` и
+`raw.githack.com` идут после них. jsDelivr оставлен последним: в РФ он
 блокируется и вдобавок отдаёт закэшированный `install.sh`, поэтому основной
 командой выше лучше не пользоваться. Установщик при старте сам проверяет последний коммит ветки, скачивает `install.sh` этой ревизии и
 перезапускает установщик уже новой версией; дальше ставится ровно проверенная
@@ -251,8 +255,11 @@ NIX_CONFIG="experimental-features = nix-command flakes" nix run github:ArkadiPor
    `~/.config/nixos-config/revision`);
 2. скачивает репозиторий в `~/nixos-config`;
 3. копирует твой реальный `/etc/nixos/hardware-configuration.nix`;
-4. генерирует `hosts/nixos/local.nix`: low-memory профиль при RAM < 3 ГБ и
-   `my.nvidia.enable` по наличию NVIDIA GPU;
+4. замеряет скорость зеркал `cache.nixos.org` (официальный кэш + TUNA/BFSU/
+   SJTU/ZJU/NJU/CERNET) и генерирует `hosts/nixos/local.nix`: low-memory
+   профиль при RAM < 3 ГБ, `my.nvidia.enable` по наличию NVIDIA GPU и
+   `nix.settings.substituters` с самым быстрым зеркалом первым (остальные —
+   fallback'ами; выбор сохраняется для будущих `rebuild`);
 5. генерирует `hosts/nixos/boot.nix` под BIOS/UEFI и dual-boot;
 6. делает `nixos-rebuild switch --flake ~/nixos-config#<vm|nixos>`.
 
@@ -272,12 +279,21 @@ TTY) он просто завершается и ничего не трогае�
 при RAM < 3 ГБ — `max-jobs = 1`, `cores = 1`, плюс временный zram-swap в
 live-окружении (если swap ещё не включён); при RAM < 4 ГБ — 1 job / 2 потока.
 После установки на 2–3 ГБ RAM включается `modules/low-memory.nix`.
-Загрузка идёт с официального `cache.nixos.org`, а запасными substituter'ами
-(тот же кэш, подписанный ключом `cache.nixos.org`) указаны TUNA, USTC и BFSU:
-если основной кэш недоступен или тормозит, Nix возьмёт путь с зеркала.
-`http-connections = 50` качает больше файлов параллельно; зависшая загрузка
-обрывается через 60 секунд (`stalled-download-timeout`) и повторяется, а не
-висит 5 минут. Для Noctalia в патче включена оптимизация `-Doptimization=2`
+Перед загрузкой установщик параллельно проверяет скорость официального
+`cache.nixos.org` и зеркал TUNA, BFSU, SJTU, ZJU, NJU, CERNET (все подписаны
+ключом `cache.nixos.org`) и ставит самое быстрое первым через
+`?priority=1`, остальные — с возрастающим приоритетом как fallback. Это
+особенно заметно в РФ, где официальный кэш/GitHub могут быть задушены или
+недоступны, а зеркала — наоборот. Выбор записывается в `local.nix` и
+используется уже при префетче зависимостей от root (демон Nix принимает
+`substituters` от trusted-пользователя), а после `switch` попадает в
+`/etc/nix/nix.conf` — обычный `rebuild` тоже качает с быстрого зеркала.
+Скрипт и архив репозитория перебирают GitHub-прокси с короткими таймаутами
+(6 с на соединение и обрыв при скорости ниже 1 КБ/с), а не зависают на
+заблокированном `codeload.github.com`. `http-connections = 50` качает больше
+файлов параллельно; зависшая загрузка обрывается через 30 секунд
+(`stalled-download-timeout`) и повторяется до 5 раз, а не висит минутами.
+Для Noctalia в патче включена оптимизация `-Doptimization=2`
 вместо `-O3` из release — компиляция ~1200 C++ файлов заметно легче и быстрее
 на слабой VM. Полная пересборка Noctalia случается только когда меняется
 `pkgs/noctalia-square.patch`; конфиг без правки патча использует уже
@@ -691,8 +707,10 @@ luatools-moon-setup
 
 `modules/zapret.nix` включает [`services.zapret`](https://github.com/bol-van/zapret)
 из nixpkgs — DPI-обход через NFQUEUE (`nfqws`). Обходятся только домены из
-`whitelist` (YouTube/googlevideo, Discord, rutracker), остальной трафик идёт
-напрямую. Параметры десинка зависят от провайдера: если не работает —
+`whitelist` (YouTube/googlevideo, Discord, rutracker, а также GitHub и
+NixOS-кэши — чтобы `nixos-rebuild`/загрузка исходников не залипали при
+блокировке SNI), остальной трафик идёт напрямую. Параметры десинка зависят от
+провайдера: если не работает —
 подбери их от root и вставь в `services.zapret.params`:
 
 ```bash

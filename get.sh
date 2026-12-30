@@ -11,7 +11,7 @@ set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
-MIN_BUILD="2026-12-30.9"
+MIN_BUILD="2026-12-30.10"
 
 f="$(mktemp)"
 valid="$(mktemp)"
@@ -19,15 +19,15 @@ stamp="$(date +%s 2>/dev/null || printf '0')"
 RAW="https://raw.githubusercontent.com/$REPO/$BRANCH/install.sh"
 for u in \
   "$RAW?cb=$stamp" \
-  "https://github.com/$REPO/raw/$BRANCH/install.sh?cb=$stamp" \
-  "https://raw.githack.com/$REPO/$BRANCH/install.sh?cb=$stamp" \
-  "https://ghproxy.net/$RAW?cb=$stamp" \
   "https://gh-proxy.com/$RAW?cb=$stamp" \
   "https://gh-proxy.org/$RAW?cb=$stamp" \
+  "https://ghproxy.net/$RAW?cb=$stamp" \
+  "https://github.com/$REPO/raw/$BRANCH/install.sh?cb=$stamp" \
+  "https://raw.githack.com/$REPO/$BRANCH/install.sh?cb=$stamp" \
   "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/install.sh?cb=$stamp"
 do
-  if curl -fsSL --retry 1 --retry-delay 1 --connect-timeout 8 --max-time 90 \
-       --speed-time 20 --speed-limit 256 "$u" -o "$f" 2>/dev/null \
+  if curl -fsSL --connect-timeout 4 --max-time 90 \
+       --speed-time 8 --speed-limit 512 "$u" -o "$f" 2>/dev/null \
      && bash -n "$f" \
      && grep -q "^INSTALLER_BUILD=\"$MIN_BUILD\"" "$f" \
      && [ "$(tr -d '\r' <"$f" | tail -n 1)" = "# WIN98_INSTALLER_EOF" ]
@@ -44,3 +44,4 @@ if [ ! -s "$valid" ]; then
   exit 1
 fi
 exec bash "$valid" "$@"
+# WIN98_GET_EOF

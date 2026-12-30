@@ -61,18 +61,24 @@
     min-free = 4294967296;
     max-free = 10737418240;
     # Сетевые таймауты демона: зависшая загрузка с зеркала не висит вечно,
-    # а обрывается через минуту и повторяется. Запасные зеркала бинарного
+    # а обрывается через полминуты и повторяется. Запасные зеркала бинарного
     # кэша (тот же официальный cache.nixos.org, подписанный его ключом)
     # используются, если основной кэш недоступен или тормозит.
-    connect-timeout = 15;
-    stalled-download-timeout = 60;
-    download-attempts = 3;
+    connect-timeout = 8;
+    stalled-download-timeout = 30;
+    download-attempts = 5;
     http-connections = 50;
+    # Установщик замеряет скорость зеркал и переопределяет этот список
+    # через local.nix (лучшее зеркало получает priority=1). Здесь — разумный
+    # дефолт для ручного запуска без install.sh.
     substituters = [
-      "https://cache.nixos.org"
-      "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store"
-      "https://mirrors.ustc.edu.cn/nix-channels/store"
-      "https://mirrors.bfsu.edu.cn/nix-channels/store"
+      "https://cache.nixos.org?priority=1"
+      "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store?priority=2"
+      "https://mirrors.bfsu.edu.cn/nix-channels/store?priority=3"
+      "https://mirror.sjtu.edu.cn/nix-channels/store?priority=4"
+      "https://mirrors.zju.edu.cn/nix-channels/store?priority=5"
+      "https://mirror.nju.edu.cn/nix-channels/store?priority=6"
+      "https://mirrors.cernet.edu.cn/nix-channels/store?priority=7"
     ];
   };
 

@@ -43,6 +43,16 @@
       "discord.media"
       # Торренты
       "rutracker.org"
+      # GitHub и NixOS: если провайдер режет SNI/замедляет загрузки
+      # исходников/пакетов, установщик и rebuild идут через zapret.
+      "github.com"
+      "codeload.github.com"
+      "raw.githubusercontent.com"
+      "objects.githubusercontent.com"
+      "release-assets.githubusercontent.com"
+      "cache.nixos.org"
+      "releases.nixos.org"
+      "channels.nixos.org"
     ];
 
     # Порт 80 (plain http) не нужен, только 443.

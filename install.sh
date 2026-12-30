@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-30.9"
+INSTALLER_BUILD="2026-12-30.10"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -87,12 +87,115 @@ status() {
 die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
 
 NIX_CONF="experimental-features = nix-command flakes
-connect-timeout = 15
-stalled-download-timeout = 60
-download-attempts = 3
-http-connections = 50
-substituters = https://cache.nixos.org https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store https://mirrors.ustc.edu.cn/nix-channels/store https://mirrors.bfsu.edu.cn/nix-channels/store"
-DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-240}"
+connect-timeout = 8
+stalled-download-timeout = 30
+download-attempts = 5
+http-connections = 50"
+DOWNLOAD_TIMEOUT="${DOWNLOAD_TIMEOUT:-180}"
+
+# Официальный кэш и зеркала того же cache.nixos.org (все подписаны
+# cache.nixos.org-1). Установщик замеряет скорость зеркал параллельно и
+# ставит самое быстрое первым: в РФ cache.nixos.org/GitHub бывают
+# задушены, а китайские зеркала могут быть быстрее или наоборот.
+NIX_CACHE_CANDIDATES=(
+  "https://cache.nixos.org"
+  "https://mirrors.tuna.tsinghua.edu.cn/nix-channels/store"
+  "https://mirrors.bfsu.edu.cn/nix-channels/store"
+  "https://mirror.sjtu.edu.cn/nix-channels/store"
+  "https://mirrors.zju.edu.cn/nix-channels/store"
+  "https://mirror.nju.edu.cn/nix-channels/store"
+  "https://mirrors.cernet.edu.cn/nix-channels/store"
+)
+# Стабильный небольшой NAR (ripgrep 15.1.0, ~1.6 МиБ) из cache.nixos.org:
+# читаем первые 192 КиБ range-запросом и меряем реальную скорость.
+NIX_PROBE_NAR="nar/0bwyyrhihkhf56mavh4n8gv47l310kv11ppzh9l34c14r2g76bsj.nar.xz"
+NIX_PROBE_RANGE="0-196607"
+NIX_CACHE_ORDERED=()
+NIX_CACHE_SUBSTITUTERS=""
+NIX_CACHE_PROBE_OK=0
+
+cache_priority_url() {
+  case "$1" in
+    *\?*) printf '%s&priority=%s' "$1" "$2" ;;
+    *) printf '%s?priority=%s' "$1" "$2" ;;
+  esac
+}
+
+build_nix_cache_list() {
+  local base url rank=1
+  NIX_CACHE_SUBSTITUTERS=""
+  for base in "${NIX_CACHE_ORDERED[@]}"; do
+    url="$(cache_priority_url "$base" "$rank")"
+    if [ -n "$NIX_CACHE_SUBSTITUTERS" ]; then
+      NIX_CACHE_SUBSTITUTERS="$NIX_CACHE_SUBSTITUTERS $url"
+    else
+      NIX_CACHE_SUBSTITUTERS="$url"
+    fi
+    rank=$((rank + 1))
+  done
+}
+
+fallback_nix_caches() {
+  NIX_CACHE_ORDERED=("${NIX_CACHE_CANDIDATES[@]}")
+  build_nix_cache_list
+}
+
+probe_nix_caches() {
+  local tmpdir i base stats code size tm speed score seen f
+  local -a ordered=()
+  tmpdir="$(mktemp -d)"
+  i=0
+  for base in "${NIX_CACHE_CANDIDATES[@]}"; do
+    i=$((i + 1))
+    (
+      stats="$(curl -sS -L --connect-timeout 5 --max-time 8 \
+        --range "$NIX_PROBE_RANGE" -o /dev/null \
+        -w '%{http_code} %{size_download} %{time_total} %{speed_download}' \
+        "$base/$NIX_PROBE_NAR" 2>/dev/null || true)"
+      printf '%s\n' "$stats" >"$tmpdir/$i.stats"
+    ) &
+  done
+  wait
+  i=0
+  for base in "${NIX_CACHE_CANDIDATES[@]}"; do
+    i=$((i + 1))
+    stats="$(cat "$tmpdir/$i.stats" 2>/dev/null || true)"
+    code="" size="" tm="" speed=""
+    read -r code size tm speed <<<"$stats" || true
+    score="$(awk -v code="$code" -v sz="${size:-0}" -v tm="${tm:-0}" -v sp="${speed:-0}" '
+      BEGIN {
+        if ((code == 200 || code == 206) && sz + 0 > 0) {
+          if (sp + 0 <= 0 && tm + 0 > 0) sp = sz / tm;
+          if (sp + 0 > 0) printf "%.0f", sp;
+        }
+      }')"
+    if [ -n "$score" ] && [ "$score" -gt 0 ] 2>/dev/null; then
+      printf '%s\t%s\t%s\n' "$score" "$base" "$i" >"$tmpdir/$i.score"
+    fi
+  done
+  for f in "$tmpdir"/*.score; do
+    if [ -e "$f" ]; then cat "$f"; fi
+  done >"$tmpdir/ranked"
+  seen="|"
+  if [ -s "$tmpdir/ranked" ]; then
+    NIX_CACHE_PROBE_OK=1
+    while IFS=$'\t' read -r score base i; do
+      [ -n "$base" ] || continue
+      case "$seen" in *"|$base|"*) continue ;; esac
+      seen="$seen$base|"
+      ordered+=("$base")
+    done < <(sort -rn -k1,1 "$tmpdir/ranked")
+  fi
+  # Недоступные/не ответившие на пробу зеркала оставляем в конце как fallback.
+  for base in "${NIX_CACHE_CANDIDATES[@]}"; do
+    case "$seen" in *"|$base|"*) continue ;; esac
+    seen="$seen$base|"
+    ordered+=("$base")
+  done
+  NIX_CACHE_ORDERED=("${ordered[@]}")
+  build_nix_cache_list
+  rm -rf "$tmpdir"
+}
 
 LOW_MEM=0
 BUILD_THROTTLE=""
@@ -401,20 +504,20 @@ if [ -z "$SRC" ]; then
   for url in \
     "https://codeload.github.com/$REPO/tar.gz/$SRC_REF" \
     "https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
-    "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
     "https://gh-proxy.com/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
-    "https://gh-proxy.org/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
+    "https://gh-proxy.org/https://github.com/$REPO/archive/$SRC_REF.tar.gz" \
+    "https://ghproxy.net/https://github.com/$REPO/archive/$SRC_REF.tar.gz"
   do
     say INFO "Downloading $SRC_LABEL: $url"
     rm -rf "$SRC"
     mkdir -p "$SRC"
-    if curl -fsSL --retry 3 --retry-all-errors --retry-delay 2 \
-         --connect-timeout 15 --max-time 1800 \
-         --speed-time 60 --speed-limit 128 "$url" -o "$archive" \
+    if curl -fsSL --connect-timeout 6 --max-time 600 \
+         --speed-time 12 --speed-limit 1024 "$url" -o "$archive" \
        && tar -xz -f "$archive" -C "$SRC" --strip-components=1 2>/dev/null; then
       fetched=1
       break
     fi
+    say WARN "Mirror failed/slow, trying next" "FALLBACK"
   done
   rm -f "$archive"
   [ "$fetched" -eq 1 ] || die "Archive unavailable. Check network or run: git clone https://github.com/$REPO \"\$DEST\""
@@ -461,6 +564,25 @@ if [ -f "$DEST/flake.lock" ] \
   rm -f "$DEST/flake.lock"
 fi
 
+# Замер скорости бинарных кэшей: в РФ официальный cache.nixos.org и
+# GitHub могут быть задушены/заблокированы, поэтому выбираем самое быстрое
+# доступное зеркало из списка (остальные остаются fallback с низким
+# приоритетом). Выбор сохраняется в local.nix и попадает в /etc/nix/nix.conf
+# после switch — обычный rebuild тоже будет качать с быстрого зеркала.
+say INFO "Selecting fastest Nix binary cache mirror" "PROBE"
+if command -v curl >/dev/null 2>&1; then
+  probe_nix_caches
+else
+  fallback_nix_caches
+fi
+if [ "$NIX_CACHE_PROBE_OK" -eq 1 ]; then
+  say OK "Fastest Nix cache: ${NIX_CACHE_ORDERED[0]}" "MIRROR"
+else
+  say WARN "Nix cache probe failed; using fallback mirror order" "MIRROR"
+fi
+NIX_CONF="$NIX_CONF
+substituters = $NIX_CACHE_SUBSTITUTERS"
+
 HW="$DEST/hosts/nixos/hardware-configuration.nix"
 
 if [ -f /etc/nixos/hardware-configuration.nix ]; then
@@ -485,14 +607,28 @@ for dev in /sys/bus/pci/devices/*; do
 done
 if [ "$LOW_MEM" = 1 ]; then LOW_MEM_NIX=true; else LOW_MEM_NIX=false; fi
 if [ "$HAS_NVIDIA" = 1 ]; then NVIDIA_NIX=true; else NVIDIA_NIX=false; fi
-cat > "$LOCAL" <<EOF
-# Generated by install.sh for this machine (RAM/GPU auto-detect).
+{
+  cat <<EOF
+# Generated by install.sh for this machine (RAM/GPU/network auto-detect).
 { lib, ... }:
 {
   my.lowMemory.enable = $LOW_MEM_NIX;
   my.nvidia.enable = lib.mkDefault $NVIDIA_NIX;
+
+  # Быстрейшее по замерам установщика зеркало cache.nixos.org — первым.
+  # Остальные оставлены fallback'ами; все подписаны cache.nixos.org-1.
+  nix.settings.substituters = lib.mkForce [
+EOF
+  cache_rank=1
+  for cache_url in "${NIX_CACHE_ORDERED[@]}"; do
+    printf '    "%s"\n' "$(cache_priority_url "$cache_url" "$cache_rank")"
+    cache_rank=$((cache_rank + 1))
+  done
+  cat <<EOF
+  ];
 }
 EOF
+} > "$LOCAL"
 if [ "$LOW_MEM" = 1 ]; then
   say OK "Machine profile: ${MEM_MB} MiB RAM (low-memory), NVIDIA=${NVIDIA_NIX}" "CONFIGURED"
 else
@@ -664,14 +800,19 @@ else
 fi
 
 say INFO "Prefetching system dependencies" "STARTED"
+# Запускаем от root: демон Nix принимает список substituters от клиента
+# только для trusted-users (root), обычный пользователь на live-ISO получил бы
+# обратно только cache.nixos.org. root также передаёт в демон NIX_CONFIG из
+# установщика, поэтому префетч идёт с выбранного быстрого зеркала.
 if step_with_lock_heal --quiet-fail "Prefetching system dependencies" \
-     env NIX_CONFIG="$NIX_CONF" \
+     sudo env NIX_CONFIG="$NIX_CONF" \
      nix build --no-link --keep-going --option max-jobs 0 \
      "$DEST#nixosConfigurations.$HOST.config.system.build.toplevel"; then
   say OK "System dependencies fetched from cache" "DONE"
 else
   say INFO "Only local components left to build" "EXPECTED"
 fi
+sudo chown -R "$(id -u):$(id -g)" "$DEST" 2>/dev/null || true
 
 rm -f "$HOME/.config/user-dirs.dirs.bak" "$HOME/.config/user-dirs.conf.bak" 2>/dev/null || true
 
