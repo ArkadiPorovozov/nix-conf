@@ -20,16 +20,17 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/desktop.nix` | Niri, pipewire, greetd/greet98, bluetooth, шрифты |
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
-| `modules/extras.nix` | необязательные приложения (Steam, Discord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
+| `modules/extras.nix` | необязательные приложения (Steam, Discord с Vencord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
-| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна) |
-| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
+| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна), win98-winsize (запоминание размеров окон) |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin/win98-winsize — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
 | `home/eblan/win98-wheel.sh` | Mod+колесо/тачпад: вкладки Niri по кругу или вкладки приложения через wtype |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
 | `pkgs/dicons.nix` | упаковка рабочего стола с иконками ~/Desktop (dicons, прозрачный слой) |
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
 | `pkgs/winpin.nix` | закрепление окна поверх остальных и на всех столах (win98-pin, GLib + json-glib, Mod+P) |
+| `pkgs/winsize.nix` | запоминание и восстановление размеров окон Niri по app_id (win98-winsize, GLib + json-glib, состояние в `~/.local/state/win98-winsize.state`) |
 | `pkgs/powermenu.nix` | Win98-диалог «Shut Down Windows» на Mod+Shift+Delete (GTK3 + gtk-layer-shell, подтверждения для Restart/Shut Down) |
 | `pkgs/opencode-bin.nix` | OpenCode 2.6.6 из официального Linux-релиза (совместим с базой чатов с Windows; nixpkgs закреплён на 2.3.0) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
@@ -340,12 +341,13 @@ rebuild          # = sudo nixos-rebuild switch --flake ~/nixos-config#<host>
 
 `switch` **не** перезапускает greetd (это выключено в `modules/desktop.nix`) и
 не трогает работающие `noctalia.service`, `dicons.service`,
-`wswitcher.service` и `win98-pin.service`: для них задан
+`wswitcher.service`, `win98-pin.service`, `win98-winsize.service` и
+`desktop-wallpaper.service` (mpvpaper): для них задан
 `X-SwitchMethod = "keep-old"`, поэтому
 установка/`rebuild` не роняют оболочку и не закрывают терминал. Новые
 бинарники, иконки и настройки оболочки применятся после перезахода
 (`relogin`); при желании можно вручную
-`systemctl --user restart noctalia dicons wswitcher win98-pin`. Новые переменные сессии /
+`systemctl --user restart noctalia dicons wswitcher win98-pin win98-winsize`. Новые переменные сессии /
 GTK-тему тоже применяй перезаходом (`relogin`). Ребут — только после смены
 ядра, initrd или загрузчика.
 
@@ -412,7 +414,11 @@ clip-to-geometry, клиенты убирают заголовок сами. М�
 (исходники Chicago95 v3.0.1 через `fetchzip`, пакет `win98-icons`) в `gtk.iconTheme` и dconf: PCManFM,
 рабочий стол и GTK-приложения показывают одни и те же иконки Win98 без
 пересборки и пикселизации. Для иконок, которых нет в Chicago95, включён
-фолбэк на Adwaita/hicolor. Курсоры Chicago95, шрифт Monocraft без сглаживания.
+фолбэк на Adwaita/hicolor. Курсоры Chicago95, везде (GTK3/GTK4/dconf, Niri,
+терминал, Firefox, VSCodium, Spotify) шрифт Monocraft. Сглаживание FreeType
+включено (`antialias = true`, `hinting = slight`), встроенные bitmap-глифы и
+Terminus убраны — буквы не «рвутся» на ступеньки и не подменяются пиксельными
+bitmap-фолбэками.
 Обои выбираются в «Настройках рабочего стола» (ПКМ по столу → Desktop
 Settings… → «Обои»): сплошной цвет, изображение, Perlin-анимация или видео
 (через `mpvpaper`), режим заполнения, звук и аппаратное декодирование.
@@ -499,6 +505,23 @@ floating (Niri рисует плавающие окна поверх тайло�
 переживает перезапуск сервиса в рамках одной сессии Niri; при выходе из Niri
 список очищается.
 
+**Запоминание размеров окон** — `win98-winsize` (`pkgs/winsize.c`, отдельный
+сервис `win98-winsize.service`, GLib + json-glib): слушает Niri IPC EventStream
+и для каждого приложения (ключ — `app_id`, fallback — заголовок окна) помнит
+последний обычный размер окна. При следующем открытии окна размер
+восстанавливается через `SetWindowWidth`/`SetWindowHeight` (`SetFixed`), в том
+числе после закрытия приложения и после перезагрузки: состояние лежит в
+`~/.local/state/win98-winsize.state`. Fullscreen/развёрнутые на весь экран
+окна и плавающие диалоги с открытым основным окном того же приложения не
+сохраняются, поэтому не затирают нормальный размер. Сервис `keep-old`,
+пересборка его не перезапускает. Диагностика:
+
+```bash
+systemctl --user status win98-winsize
+journalctl --user -u win98-winsize -b
+WIN98_WINSIZE_DEBUG=1 win98-winsize   # отладочный лог (остановив сервис)
+```
+
 Терминал — **xfce4-terminal** (GTK3/VTE, запускается по `Mod + Return` и с
 иконки в таскбаре). Консольные приложения вроде `htop` и `btop` из лаунчера
 и таскбара запускаются через `xfce4-terminal -x` (а не `-e`, который в
@@ -573,16 +596,17 @@ PCManFM (список/иконки) и на рабочем столе —
 при входе; анимированные обои рисует `mpvpaper` на слое background под
 иконками, а Noctalia на это время отключает свой фон.
 
-Noctalia, `dicons`, `desktop-wallpaper`, `wswitcher` и `win98-pin` запускаются как
-**systemd user services** (`noctalia.service`, `dicons.service`,
-`desktop-wallpaper.service`, `wswitcher.service`, `win98-pin.service`), а не через
-`spawn-at-startup`. Упавшие Noctalia, `dicons`, `wswitcher` и `win98-pin` systemd
+Noctalia, `dicons`, `desktop-wallpaper`, `wswitcher`, `win98-pin` и
+`win98-winsize` запускаются как **systemd user services** (`noctalia.service`,
+`dicons.service`, `desktop-wallpaper.service`, `wswitcher.service`,
+`win98-pin.service`, `win98-winsize.service`), а не через `spawn-at-startup`.
+Упавшие Noctalia, `dicons`, `wswitcher`, `win98-pin` и `win98-winsize` systemd
 перезапускает через 2 секунды. У них `KillMode=process` и
 `OOMPolicy=continue`, а Noctalia
 запускает приложения из лаунчера/таскбара через `systemd-run` в `app.slice`
 (`launch_apps_as_systemd_services`): падение, OOM или перезапуск оболочки не
 закрывает терминал, браузер и другие окна. Установщик и `rebuild` не
-останавливают работающие Noctalia/dicons/wswitcher/win98-pin
+останавливают работающие Noctalia/dicons/wswitcher/win98-pin/win98-winsize
 (`X-SwitchMethod = "keep-old"`).
 Если Noctalia упала/не стартовала (не при штатном stop/restart), её
 `ExecStopPost` запускает `win98-shell-fallback`: в живой сессии Niri
@@ -593,11 +617,12 @@ Noctalia, `dicons`, `desktop-wallpaper`, `wswitcher` и `win98-pin` запуск
 статус и причину падения:
 
 ```bash
-systemctl --user status noctalia dicons wswitcher win98-pin
+systemctl --user status noctalia dicons wswitcher win98-pin win98-winsize
 journalctl --user -u noctalia -b
 journalctl --user -u dicons -b
 journalctl --user -u wswitcher -b
 journalctl --user -u win98-pin -b
+journalctl --user -u win98-winsize -b
 systemctl --user restart noctalia   # перезапустить вручную
 ```
 
@@ -658,13 +683,13 @@ nodejs/npm, lua 5.4, JDK, python3.
 
 * **low-memory профиль** (`modules/low-memory.nix`) включается автоматически
   при RAM < 3 ГБ (HP 625, 2 ГБ): zram swap 100% RAM (zstd), `earlyoom` вместо
-  `systemd-oomd` (не убивает niri/noctalia/dicons/wswitcher/win98-pin/xfce4-terminal),
+  `systemd-oomd` (не убивает niri/noctalia/dicons/wswitcher/win98-pin/win98-winsize/mpvpaper/xfce4-terminal),
   сборка Nix в 1 job / 1 поток, журналы 100/32 МиБ;
 * **zram swap** (`zramSwap`, zstd) + `vm.swappiness = 180`,
   `vm.page-cluster = 0`, `watermark_boost_factor = 0` — сжатый swap в памяти
   вместо диска; на обычных машинах 50% RAM, на low-memory — 100%;
 * **live zram-swap в установщике** на RAM < 3 ГБ, чтобы локальные пакеты
-  (Noctalia, dicons, wswitcher, win98-pin) не ушли в OOM до первого `switch`;
+  (Noctalia, dicons, wswitcher, win98-pin, win98-winsize) не ушли в OOM до первого `switch`;
 * **NVIDIA автоматически выключается** на машинах без NVIDIA GPU (HP 625 —
   Radeon HD 4200 на свободном Mesa/radeon), не тянется лишний драйвер. На
   NVIDIA Turing+ (GTX 16xx/RTX 20xx, в том числе GTX 1660 Super) включены
@@ -693,12 +718,17 @@ nodejs/npm, lua 5.4, JDK, python3.
 явно через `EXTRAS=0`) и добавляет:
 
 * **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
-* **Discord** — обычный клиент из nixpkgs;
+* **Discord** — клиент из nixpkgs с патчем **Vencord**
+  (`discord.override { withVencord = true; }`): плагины, темы, фиксы. Ванильный
+  Discord не ставится;
 * **PineconeMC** — форк PrismLauncher с Ely.by (пакет `pkgs.pineconemc`);
 * **PhotoCraft** — бесплатный открытый фоторедактор в духе Photoshop на Rust
   из ArtCraft/Craft Apps (слои, маски, корректирующие слои, PSD/PSB);
 * **VSCord** — Discord Rich Presence для VSCodium (расширение ставится
-  декларативно, нужен запущенный Discord);
+  декларативно, нужен запущенный Discord). При активации home-manager
+  сбрасывает кэш `extensions.json` и пересобирает его через
+  `codium --list-extensions`, чтобы VSCord появился в уже существующем
+  изменяемом каталоге расширений;
 * **LuaTools** — установщик `luatools-moon-setup`, который ставит
   slsteam-moon + Lumen + плагин LuaTools в домашний каталог.
 
@@ -734,7 +764,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.14+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.15+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -763,6 +793,19 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    обновит проекты/сессии в `opencode.db` и ключи `cwd` в состоянии TUI.
    Исходные JSON-файлы состояния сохраняются рядом как `*.bak-workspace`.
 
+4. Если OpenCode зависает или не сохраняет чаты после старого импорта с NTFS,
+   причина обычно в файлах без права записи или stale WAL/SHM. Импорт с
+   `.14` удаляет WAL/SHM у standalone-копии БД, а home-manager при каждом
+   переключении поколения возвращает `u+rwX` на
+   `~/.config/opencode`, `~/.local/share/opencode`,
+   `~/.local/state/opencode`. Для диагностики (OpenCode закрыт):
+
+   ```bash
+   ls -la ~/.local/share/opencode ~/.local/state/opencode ~/.config/opencode
+   opencode --version
+   opencode run "hi" 2>&1 | tee /tmp/opencode-test.log
+   ```
+
 ### Обход блокировок: zapret
 
 `modules/zapret.nix` включает [`services.zapret`](https://github.com/bol-van/zapret)
@@ -770,12 +813,18 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
 legacy `general.bat` из [`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube):
 отдельные стратегии для YouTube/Google TLS (`seqovl=681`), Discord media,
 общего Domain TLS (`seqovl=568`), QUIC UDP 443 и голоса Discord
-(UDP 19294-19344/50000-50100, `discord`/`stun`). Домены задаются в профилях:
+(UDP 19294-19344/50000-50100). Домены задаются в профилях:
 YouTube/Google, Discord и его CDN, rutracker, GitHub и NixOS-кэши; остальной
 трафик идёт напрямую. Сам `general.bat` напрямую не подходит: он запускает
 `winws2.exe` (zapret2) с Lua и WinDivert, а в nixpkgs — legacy `nfqws` без Lua.
-Параметры десинка зависят от провайдера: если не работает — подбери их от root
-и поправь `services.zapret.params`:
+
+В legacy `nfqws` профиль для UDP выбирается до разбора полезной нагрузки,
+поэтому `--filter-l7=quic`/`discord,stun` и `--hostlist` для первого пакета не
+срабатывают. UDP-профили сделаны шире по портам, а режим `fakeknown` сам
+применяет fake только к распознанным QUIC Initial, Discord IP discovery и STUN
+(остальные UDP-пакеты идут без изменений): это чинит YouTube по QUIC и
+голос/стримы Discord. Параметры десинка зависят от провайдера: если не
+работает — подбери их от root и поправь `services.zapret.params`:
 
 ```bash
 sudo nix-shell -p zapret iptables --command blockcheck

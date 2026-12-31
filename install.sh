@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-31.14"
+INSTALLER_BUILD="2026-12-31.15"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1325,6 +1325,18 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   elif command -v win98-pin >/dev/null 2>&1; then
     say INFO "Starting win98-pin" "START"
     setsid win98-pin >/dev/null 2>&1 < /dev/null &
+  fi
+
+  if pgrep -x win98-winsize >/dev/null 2>&1 || pgrep -f '/bin/win98-winsize' >/dev/null 2>&1; then
+    say INFO "win98-winsize left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat win98-winsize.service >/dev/null 2>&1; then
+    say INFO "Starting win98-winsize (systemd)" "START"
+    systemctl --user reset-failed win98-winsize.service >/dev/null 2>&1 || true
+    systemctl --user start win98-winsize.service >/dev/null 2>&1 || true
+  elif command -v win98-winsize >/dev/null 2>&1; then
+    say INFO "Starting win98-winsize" "START"
+    setsid win98-winsize >/dev/null 2>&1 < /dev/null &
   fi
 fi
 

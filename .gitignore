@@ -3,4 +3,6 @@ result-*
 .direnv
 *.swp
 
+.vscode/
+
 __pycache__/

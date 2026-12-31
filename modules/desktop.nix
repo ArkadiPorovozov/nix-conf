@@ -113,24 +113,25 @@ in
   services.blueman.enable = true;
 
   # --- шрифты / окружение ---------------------------------------------------
-  # Monocraft — пиксельный шрифт в стиле Minecraft (с кириллицей), теперь
-  # основной системный шрифт. Terminus оставлен как fallback/для bitmap.
+  # Monocraft — основной системный шрифт (с кириллицей). Terminus и прочие
+  # битмап-шрифты убраны: именно они вместе с выключенным сглаживанием
+  # давали «рваные» пиксельные буквы. Monocraft остаётся везде, но рисуется
+  # с обычным сглаживанием FreeType, а не 1-битными bitmap-глифами.
   fonts.packages = with pkgs; [
-    terminus_font
-    terminus_font_ttf
     monocraft
     nerd-fonts.jetbrains-mono
     noto-fonts
     noto-fonts-color-emoji
   ];
 
-  # Никакого сглаживания: 1-битные буквы, как в Win98.
+  # Сглаживание включено, встроенные битмапы запрещены: буквы Monocraft
+  # гладкие, без ступенек и без подмены на пиксельный bitmap-фолбэк.
   fonts.fontconfig = {
-    antialias = false;
+    antialias = true;
     hinting.enable = true;
-    hinting.style = "full";
-    allowBitmaps = true;
-    useEmbeddedBitmaps = true;
+    hinting.style = "slight";
+    allowBitmaps = false;
+    useEmbeddedBitmaps = false;
     defaultFonts = {
       sansSerif = [ "Monocraft" ];
       serif = [ "Monocraft" ];

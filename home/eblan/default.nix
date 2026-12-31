@@ -184,6 +184,11 @@ let
   # активный стол своего монитора (Mod+P — toggle).
   windowPin = pkgs.callPackage ../../pkgs/winpin.nix { };
 
+  # Запоминание размеров окон Niri по app_id и восстановление при открытии:
+  # демон слушает Niri IPC EventStream, хранит размеры в
+  # ~/.local/state/win98-winsize.state (переживает закрытие приложений и ребут).
+  windowSize = pkgs.callPackage ../../pkgs/winsize.nix { };
+
   # OpenCode 2.6.6 (официальный Linux-релиз): в закреплённом nixpkgs 2.3.0,
   # а база чатов с Windows использует новую схему 2.6.6.
   opencodeBin = pkgs.callPackage ../../pkgs/opencode-bin.nix { };
@@ -484,6 +489,7 @@ in
     desktopIcons
     workspaceSwitcher
     windowPin
+    windowSize
     brightnessctl
     playerctl
     # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
@@ -640,6 +646,11 @@ in
   dconf.settings = {
     "org/gnome/desktop/interface" = {
       icon-theme = "Chicago95";
+      # GNOME/GTK4-приложения (в т.ч. libadwaita/Noctalia) берут шрифт из
+      # dconf, а не только из gtk-font-name в settings.ini.
+      font-name = "${std.font} ${toString std.fontSize}";
+      document-font-name = "${std.font} ${toString std.fontSize}";
+      monospace-font-name = "${std.font} ${toString std.fontSize}";
     };
     # Mousepad: тёмная схема GtkSourceView + пиксельный шрифт.
     "org/xfce/mousepad/preferences/view" = {
@@ -660,6 +671,18 @@ in
   home.file."Templates/New Script.js".source = "${pcmanfmTemplates}/New Script.js";
   home.file."Templates/New Script.lua".source = "${pcmanfmTemplates}/New Script.lua";
   home.file."Templates/New Script.sh".source = "${pcmanfmTemplates}/New Script.sh";
+
+  # Бандлы OpenCode с NTFS могли привезти файлы без права записи. Без u+w
+  # OpenCode не может писать WAL/состояние и зависает; чиним при каждом
+  # переключении поколения (это безопасно и для запущенного процесса).
+  home.activation.fixOpencodeWriteBits =
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      for dir in "$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.local/state/opencode"; do
+        if [ -e "$dir" ]; then
+          chmod -R u+rwX "$dir" 2>/dev/null || true
+        fi
+      done
+    '';
 
   # Убрать старые шаблоны HTML/CSS, оставшиеся от прошлых поколений.
   home.activation.removeOldPcmanfmTemplates =
@@ -1231,6 +1254,29 @@ in
     };
     Service = {
       ExecStart = "${windowPin}/bin/win98-pin";
+      KillMode = "process";
+      OOMPolicy = "continue";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  # win98-winsize — запоминает размер окон по app_id и восстанавливает при
+  # следующем открытии (после закрытия приложения и после ребута). Слушает
+  # Niri IPC EventStream; состояние в ~/.local/state/win98-winsize.state.
+  # Пересборка сервис не перезапускает (keep-old), падение не трогает окна.
+  systemd.user.services.win98-winsize = {
+    Unit = {
+      Description = "Remember and restore Niri window sizes (win98-winsize)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      ExecStart = "${windowSize}/bin/win98-winsize";
       KillMode = "process";
       OOMPolicy = "continue";
       Restart = "on-failure";

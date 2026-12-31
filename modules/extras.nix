@@ -29,7 +29,9 @@ in
   programs.steam.enable = true;
 
   environment.systemPackages = pkgs.lib.filter keepPkg (with pkgs; [
-    discord
+    # Патченный Discord с Vencord (плагины, темы, фиксы). Обычный pkgs.discord —
+    # ванильный клиент без модов; override включает встроенный Vencord.
+    (discord.override { withVencord = true; })
     pineconemc
     # PhotoCraft — бесплатный фоторедактор в духе Photoshop на чистом Rust
     # (слои, маски, PSD/PSB, кисти, текст); из ArtCraft/Craft Apps.
@@ -40,10 +42,28 @@ in
   # VSCord (Discord Rich Presence для VSCodium). Через sharedModules,
   # чтобы не трогать основной home-конфиг.
   home-manager.sharedModules = [
-    {
-      programs.vscodium.profiles.default.extensions = [
-        pkgs.vscode-extensions.leonardssh.vscord
-      ];
-    }
+    (
+      { config, lib, pkgs, ... }:
+      {
+        programs.vscodium.profiles.default.extensions = [
+          pkgs.vscode-extensions.leonardssh.vscord
+        ];
+
+        # mutableExtensionsDir=true: Home Manager только кладёт symlink расширения,
+        # а extensions.json с кэшем VSCodium должен пересобрать сам --list-extensions.
+        # Штатный onChange в HM срабатывает не всегда (кэш уже совпал), поэтому
+        # после линковки принудительно сбрасываем кэш и обновляем список
+        # расширений — иначе VSCord лежит в каталоге, но VSCodium его не видит.
+        home.activation.refreshVscodiumExtensions =
+          lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+            codium="${config.programs.vscodium.package}/bin/codium"
+            if [ -x "$codium" ]; then
+              ${pkgs.coreutils}/bin/rm -f "$HOME/.vscode-oss/extensions/extensions.json" \
+                "$HOME/.vscode-oss/extensions/.init-default-profile-extensions"
+              ${pkgs.coreutils}/bin/timeout 20 "$codium" --list-extensions >/dev/null 2>&1 || true
+            fi
+          '';
+      }
+    )
   ];
 }

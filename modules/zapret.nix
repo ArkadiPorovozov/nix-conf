@@ -135,7 +135,6 @@ let
 
   googleHosts = hostsFile "google" googleDomains;
   generalHosts = hostsFile "general" generalDomains;
-  udp443Hosts = hostsFile "udp443" (lib.unique (googleDomains ++ generalDomains));
   qnum = toString config.services.zapret.qnum;
 in
 {
@@ -183,20 +182,23 @@ in
 
       # --- QUIC UDP 443 ---
       # Аналог "Domain Quic": fake QUIC Initial 6 раз.
+      # Важно: legacy nfqws выбирает профиль ДО разбора полезной нагрузки,
+      # поэтому --filter-l7=quic или --hostlist для первого UDP-пакета не
+      # сработают (L7/SNI ещё неизвестны). fakeknown сам применяет fake только
+      # к распознанному QUIC Initial, остальные UDP 443 идут без изменений.
       "--filter-udp=443"
-      "--filter-l7=quic"
-      "--hostlist=${udp443Hosts}"
-      "--dpi-desync=fake"
+      "--dpi-desync=fakeknown"
       "--dpi-desync-repeats=6"
       "--dpi-desync-fake-quic=@${fakeDir}/quic_initial_www_google_com.bin"
       "--new"
 
       # --- Discord Voice / STUN UDP ---
       # Аналог "Discord Voice": fake Discord IP discovery / STUN 6 раз.
-      # Это нужно, чтобы заходить в голосовые каналы Discord.
+      # Без --filter-l7 по той же причине: иначе первый пакет голосового
+      # соединения не попадёт в профиль. fakeknown применяет fake только к
+      # распознанным Discord IP discovery и STUN, RTP/прочее не трогает.
       "--filter-udp=19294-19344,50000-50100"
-      "--filter-l7=discord,stun"
-      "--dpi-desync=fake"
+      "--dpi-desync=fakeknown"
       "--dpi-desync-repeats=6"
       "--dpi-desync-fake-discord=@${discordUdpFake}"
       "--dpi-desync-fake-stun=@${discordUdpFake}"
