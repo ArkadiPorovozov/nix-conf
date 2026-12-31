@@ -35,6 +35,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
+| `mount-d.sh` | NixOS: перемонтирует уже смонтированный D: в `/mnt/d` без ребута и ручного выбора в файловом менеджере |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
 | `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
 
@@ -728,7 +729,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.8+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.9+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -789,6 +790,13 @@ systemd-automount по первому обращению, `ntfs3`, владел�
 игнорирует, чтобы NTFS не монтировался дважды. В `/etc/fstab` попадает
 запись с `x-systemd.automount`; при необходимости D: можно отмонтировать
 (`sudo umount /mnt/d`) или смонтировать (`sudo mount /mnt/d`).
+Если D: уже смонтирован udisks как «Новый том» в `/run/media/...`,
+перемонтировать его в `/mnt/d` без ребута и ручных кликов можно так:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash
+```
+
 `services.udisks2`, `ntfs-3g`/`ntfsfix` и поддержка NTFS также включены;
 для пользователя `eblan` правило polkit разрешает монтировать/отмонтировать
 другие файловые системы через udisks2 без пароля.

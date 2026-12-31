@@ -91,14 +91,17 @@ if ! mount_is_real; then
     fi
   fi
   say "Монтирую D: ($DEV) в $MOUNT_D..."
-  mkdir -p "$MOUNT_D"
+  sudo mkdir -p "$MOUNT_D"
   # Если в fstab уже настроен systemd-automount, обращение к каталогу
   # запускает штатное монтирование. Иначе монтируем вручную.
   ls -A "$MOUNT_D" >/dev/null 2>&1 || true
   if ! mount_is_real; then
+    MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
     if ! sudo mount "$MOUNT_D" 2>/dev/null; then
-      sudo mount -t ntfs3 -o "uid=$(id -u),gid=$(id -g),umask=022" "$DEV" "$MOUNT_D" \
-        || die "Не удалось смонтировать D: в $MOUNT_D (Windows мог оставить NTFS в гибернации/грязном состоянии; выполни powercfg /h off в Windows)."
+      if ! sudo mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" 2>/dev/null; then
+        sudo mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" \
+          || die "Не удалось смонтировать D: в $MOUNT_D (Windows мог оставить NTFS в гибернации/грязном состоянии; выполни powercfg /h off в Windows)."
+      fi
     fi
   fi
 fi
