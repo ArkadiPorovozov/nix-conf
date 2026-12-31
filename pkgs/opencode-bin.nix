@@ -50,6 +50,9 @@ stdenv.mkDerivation {
     cat > "$out/bin/opencode" <<'EOF'
 #!/bin/sh
 export OPENCODE_DISABLE_AUTOUPDATE=true
+# Do not block startup on fetching models.dev; the bundled 2.6.6 catalog is enough
+# for OpenCode itself and keeps offline/filtered networks from stalling the TUI.
+export OPENCODE_DISABLE_MODELS_FETCH="''${OPENCODE_DISABLE_MODELS_FETCH:-true}"
 export PATH="@RIPGREP@/bin:$PATH"
 export NIX_LD="@GLIBC@/lib/ld-linux-x86-64.so.2"
 export NIX_LD_LIBRARY_PATH="@LIBS@''${NIX_LD_LIBRARY_PATH:+:$NIX_LD_LIBRARY_PATH}"

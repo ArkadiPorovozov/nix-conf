@@ -288,6 +288,11 @@ done
 
 say "Копирую конфиг, ключи и историю OpenCode..."
 cp -R "$BUNDLE/config/." "$CFG_DIR/"
+# Older bundles copied Windows node_modules; native modules are platform-specific.
+if [ -d "$CFG_DIR/node_modules" ]; then
+  rm -rf "$CFG_DIR/node_modules"
+  say "Удалён Windows node_modules из конфига OpenCode."
+fi
 cp -R "$BUNDLE/data/." "$DATA_DIR/"
 # The bundle holds a standalone online-backup database; stale WAL/SHM from
 # another machine must not be reused.
@@ -302,6 +307,136 @@ chmod 600 "$CFG_DIR/env.sh" 2>/dev/null || true
 [ -f "$DATA_DIR/auth.json" ] && chmod 600 "$DATA_DIR/auth.json" 2>/dev/null || true
 [ -f "$DATA_DIR/opencode.db" ] && chmod 600 "$DATA_DIR/opencode.db" 2>/dev/null || true
 
+# Keep compaction safe for free-tier 4/4.5 MB endpoints and small local models:
+# foreground summaries, no verbatim recent tail, explicit context/output limits.
+if command -v node >/dev/null 2>&1 && [ -f "$CFG_DIR/opencode.jsonc" ]; then
+  say "Настраиваю компактизацию OpenCode..."
+  node - "$CFG_DIR/opencode.jsonc" <<'NODE' || say "Не удалось обновить opencode.jsonc; запусти fix-opencode-compaction.sh после импорта."
+const fs = require('fs');
+const file = process.argv[2];
+const raw = fs.readFileSync(file, 'utf8');
+
+function stripJsonc(source) {
+  let out = '';
+  let i = 0;
+  let inStr = false;
+  while (i < source.length) {
+    const c = source[i];
+    const d = source[i + 1];
+    if (inStr) {
+      out += c;
+      if (c === '\\' && i + 1 < source.length) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (c === '"') inStr = false;
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      out += c;
+      i++;
+      continue;
+    }
+    if (c === '/' && d === '/') {
+      i += 2;
+      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') i++;
+      continue;
+    }
+    if (c === '/' && d === '*') {
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n' || source[i] === '\r') out += source[i];
+        i++;
+      }
+      i += 2;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  let res = '';
+  inStr = false;
+  for (let j = 0; j < out.length; j++) {
+    const c = out[j];
+    if (inStr) {
+      res += c;
+      if (c === '\\' && j + 1 < out.length) {
+        res += out[++j];
+        continue;
+      }
+      if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') {
+      inStr = true;
+      res += c;
+      continue;
+    }
+    if (c === ',') {
+      let k = j + 1;
+      while (k < out.length && /\s/.test(out[k])) k++;
+      if (out[k] === '}' || out[k] === ']') continue;
+    }
+    res += c;
+  }
+  return res;
+}
+
+let cfg;
+try {
+  cfg = JSON.parse(stripJsonc(raw).replace(/^\uFEFF/, ''));
+} catch (err) {
+  console.error(`migrate-opencode: не удалось разобрать ${file}: ${err.message}`);
+  process.exit(1);
+}
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+if (!isObj(cfg)) {
+  console.error(`migrate-opencode: ${file} должен содержать JSON-объект`);
+  process.exit(1);
+}
+
+const compaction = isObj(cfg.compaction) ? cfg.compaction : {};
+cfg.compaction = { ...compaction, auto: true, background: false, keep: { tokens: 0 } };
+
+const provider = isObj(cfg.provider) ? cfg.provider : {};
+const rules = [
+  { id: 'tokenharbor', host: /tokenharbor\.ai/i, context: 65536, output: 8192 },
+  { id: 'cheapllm', host: /cheapllm\.shop/i, context: 65536, output: 8192 },
+  { id: 'ollama', host: /(?:^|[/:])localhost:11434\b/i, context: 4096, output: 2048 },
+];
+let models = 0;
+for (const [pid, p] of Object.entries(provider)) {
+  if (!isObj(p) || !isObj(p.models)) continue;
+  const baseURL = String((isObj(p.options) && p.options.baseURL) || '');
+  const rule = rules.find((r) => r.id === pid || r.host.test(baseURL));
+  if (!rule) continue;
+  for (const m of Object.values(p.models)) {
+    if (!isObj(m)) continue;
+    const limit = isObj(m.limit) ? m.limit : {};
+    const next = { ...limit };
+    if (typeof next.context !== 'number') next.context = rule.context;
+    if (typeof next.output !== 'number') next.output = rule.output;
+    if (JSON.stringify(next) !== JSON.stringify(limit)) {
+      m.limit = next;
+      models++;
+    }
+  }
+}
+
+const nextRaw = JSON.stringify(cfg, null, 2) + '\n';
+if (nextRaw !== raw) {
+  fs.writeFileSync(file + '.bak-compaction', raw);
+  fs.writeFileSync(file, nextRaw);
+}
+console.log(`  Компактизация: auto=true, background=false, keep=0; лимиты моделей: ${models}`);
+NODE
+else
+  say "node не найден: настройки компактизации не применены (запусти fix-opencode-compaction.sh)."
+fi
+
 say "Сверяю скопированную базу..."
 if command -v sha256sum >/dev/null 2>&1; then
   src_hash="$(cd "$BUNDLE" && sha256sum data/opencode.db | awk '{print $1}')"
@@ -313,5 +448,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.14+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.16+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."

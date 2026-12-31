@@ -152,8 +152,9 @@ async function main() {
     console.log(`[opencode-migration] source: ${home}`);
     console.log(`[opencode-migration] staging: ${staging}`);
 
-    // Config: keep everything except the local service runtime file.
-    copySelected(cfgDir, path.join(staging, 'config'), new Set(['service.json']));
+    // Config: keep everything except the local service runtime file and
+    // Windows node_modules (native modules and metadata are platform-specific).
+    copySelected(cfgDir, path.join(staging, 'config'), new Set(['service.json', 'node_modules']));
 
     // Data: DB is backed up online; live WAL/SHM/log/service state are skipped.
     const dataOut = path.join(staging, 'data');
@@ -208,6 +209,7 @@ async function main() {
       },
       skipped: [
         'config/service.json',
+        'config/node_modules',
         'data/log',
         'data/opencode.db-shm',
         'data/opencode.db-wal',

@@ -39,6 +39,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `mount-d.sh` | NixOS: перемонтирует уже смонтированный D: в `/mnt/d` без ребута и ручного выбора в файловом менеджере |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
 | `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
+| `fix-opencode-compaction.sh` | NixOS: чинит зависание OpenCode на «Compacting» (фоновая компактизация, лимиты моделей, хвост после сводки) |
 
 ## 1. Подготовка репозитория
 
@@ -762,9 +763,9 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    Скрипт копирует `opencode.jsonc`/плагины, `auth.json`, online-backup
    `opencode.db` (через `node:sqlite`, можно при запущенном OpenCode), нужное
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
-   попадают `service.json`, логи, WAL/SHM, locks/pty.
+   попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.15+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.16+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -779,6 +780,11 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    `*.bak-ГГГГММДД-ЧЧММСС` и перенесёт данные. Ключи попадают в
    `~/.config/opencode/env.sh` (`chmod 600`), который подхватывает обёртка
    `opencode`; поэтому они работают и из терминала, и из лаунчера Noctalia.
+   Скрипт также убирает Windows `node_modules`, выключает фоновую
+   компактизацию и задаёт явные лимиты моделей tokenharbor/cheapllm/ollama
+   (вместо дефолтных 200k), чтобы бесплатные 4/4.5 МБ лимиты не вызывали
+   бесконечное «Compacting». Обёртка `opencode` отключает сетевую загрузку
+   каталога models.dev при старте (`OPENCODE_DISABLE_MODELS_FETCH=true`).
    После проверки удали `D:\opencode-migration` — там лежат ключи и база чатов.
 
 3. Если история уже перенесена, а OpenCode пишет, что не найден
@@ -793,7 +799,19 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    обновит проекты/сессии в `opencode.db` и ключи `cwd` в состоянии TUI.
    Исходные JSON-файлы состояния сохраняются рядом как `*.bak-workspace`.
 
-4. Если OpenCode зависает или не сохраняет чаты после старого импорта с NTFS,
+4. Если OpenCode зависает на «Compacting» даже после импорта, закрой его и
+   примени безопасные настройки компактизации (фоновая сводка выключена,
+   свежий хвост не удерживается целиком, лимиты моделей явные; исходный
+   `opencode.jsonc` сохраняется как `*.bak-compaction`, Windows `node_modules`
+   отодвигается в сторону):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/fix-opencode-compaction.sh | bash
+   ```
+
+   После этого открой OpenCode; тяжёлый старый чат должен продолжиться после
+   автоматической компактизации (или команды `/compact`). Если OpenCode
+   по-прежнему зависает или не сохраняет чаты после старого импорта с NTFS,
    причина обычно в файлах без права записи или stale WAL/SHM. Импорт с
    `.14` удаляет WAL/SHM у standalone-копии БД, а home-manager при каждом
    переключении поколения возвращает `u+rwX` на
