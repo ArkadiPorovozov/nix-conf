@@ -121,6 +121,27 @@ mount_is_rw() {
   return 0
 }
 
+# Реальная проверка записи от текущего пользователя, а не только флаг rw:
+# NTFS мог смонтироваться с чужими uid/gid или остаться read-only.
+mount_is_writable() {
+  mount_is_rw || return 1
+  local probe
+  probe="$(mktemp "$MOUNT_D/.mount-d-write.XXXXXX" 2>/dev/null)" || return 1
+  rm -f "$probe" 2>/dev/null || true
+  return 0
+}
+
+# Обычный umount, а для read-only — ленивый fallback, если каталог занят
+# процессом (в read-only туда всё равно никто не пишет).
+detach_mount() {
+  local was_ro="${1:-0}"
+  sudo umount "$MOUNT_D" 2>/dev/null && return 0
+  if [ "$was_ro" = 1 ]; then
+    sudo umount -l "$MOUNT_D" 2>/dev/null && return 0
+  fi
+  return 1
+}
+
 # Если mount сработал, но ядро/FUSE отдали раздел только для чтения
 # (обычно грязный/гибернированный NTFS после Windows), не оставляем D:
 # в read-only, а сразу отмонтируем и пробуем следующий драйвер на запись.
@@ -130,7 +151,10 @@ try_rw_mount() {
   try_mount "$desc" "$@" || true
   if mount_is_real && ! mount_is_rw; then
     warn "$desc: раздел смонтировался только для чтения — отмонтирую и пробую запись дальше."
-    sudo umount "$MOUNT_D" 2>/dev/null || true
+    detach_mount 1 || true
+  elif mount_is_real && ! mount_is_writable; then
+    warn "$desc: раздел смонтирован, но запись от пользователя недоступна — отмонтирую и пробую дальше."
+    detach_mount 0 || true
   fi
 }
 
@@ -151,33 +175,37 @@ ensure_link() {
 
 show_result() {
   mount_is_real || die "$MOUNT_D не является точкой монтирования."
+  if ! mount_is_rw; then
+    detach_mount 1 || true
+    die "D: снова смонтировался только для чтения и отмонтирован. Проверь ошибки попыток выше и dmesg."
+  fi
+  if ! mount_is_writable; then
+    detach_mount 0 || true
+    die "D: смонтирован на запись, но пользователь $(id -un) не может создавать файлы в $MOUNT_D."
+  fi
   ensure_link || true
-  say "Готово: D: смонтирован в $MOUNT_D."
+  say "Готово: D: смонтирован в $MOUNT_D и доступен на запись."
   if [ -L "$LINK_PATH" ]; then
     say "Ссылка: $LINK_PATH -> $MOUNT_D (путь ~/D:/... работает)."
   fi
   findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null | sed 's/^/  /' || true
-  if ! mount_is_rw; then
-    sudo umount "$MOUNT_D" 2>/dev/null || true
-    die "D: смонтировался в read-only и отмонтирован. Windows оставил NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори скрипт."
-  fi
-  [ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || die "нет доступа на запись к $MOUNT_D"
 }
 
 if mount_is_real; then
   SOURCE="$(findmnt -n -o SOURCE --mountpoint "$MOUNT_D" 2>/dev/null || true)"
-  if mount_is_rw; then
+  if mount_is_rw && mount_is_writable; then
     say "D: уже смонтирован в $MOUNT_D ($SOURCE) на запись."
     show_result
     exit 0
   fi
-  say "D: смонтирован в $MOUNT_D только для чтения; пробую перемонтировать на запись..."
-  sudo mount -o remount,rw "$MOUNT_D" 2>/dev/null || true
+  WAS_RO=0
   if mount_is_rw; then
-    show_result
-    exit 0
+    say "D: смонтирован в $MOUNT_D, но писать в него нельзя; перемонтирую с правами пользователя..."
+  else
+    WAS_RO=1
+    say "D: смонтирован в $MOUNT_D только для чтения; перемонтирую на запись..."
   fi
-  sudo umount "$MOUNT_D" || die "Не удалось отмонтировать read-only $MOUNT_D."
+  detach_mount "$WAS_RO" || die "Не удалось отмонтировать $MOUNT_D — закрой файлы/терминалы на D: и повтори."
 fi
 
 if [ -n "${MOUNT_D_DEV:-}" ]; then
@@ -211,6 +239,7 @@ done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 sudo mkdir -p "$MOUNT_D"
 
 MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
+NTFS3_OPTS="${MOUNT_OPTS},force"
 MOUNT_ERRORS=""
 try_mount() {
   local desc="$1"; shift
@@ -226,26 +255,26 @@ try_mount() {
 }
 
 say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
-# Если в fstab уже есть systemd-automount, обращение к каталогу запускает
-# штатное монтирование. Иначе пробуем ntfs3, затем ntfs-3g. Read-only
-# никогда не оставляем: при ошибке скрипт падает и говорит, что чинить.
-ls -A "$MOUNT_D" >/dev/null 2>&1 || true
-if mount_is_real && ! mount_is_rw; then
-  warn "автомонтирование $MOUNT_D отдало read-only — перемонтирую на запись."
-  sudo umount "$MOUNT_D" 2>/dev/null || true
+# Сначала штатный fstab (после обновления конфига там ntfs3 с force),
+# затем ntfs3 с force (обход dirty-флага после Windows), затем ntfs-3g
+# с recover и, если том всё же hibernated, с remove_hiberfile.
+# Read-only никогда не оставляем.
+if ! mount_is_real; then
+  try_rw_mount "fstab: mount $MOUNT_D" mount "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_rw_mount "mount $MOUNT_D" mount "$MOUNT_D"
+  try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_rw_mount "ntfs3" mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D"
+  try_rw_mount "ntfs-3g (recover)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_rw_mount "ntfs-3g" mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D"
+  warn "ntfs-3g не смонтировал D: на запись; пробую remove_hiberfile (если том hibernated, сохранённая сессия Windows на нём будет потеряна)."
+  try_rw_mount "ntfs-3g (remove_hiberfile)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
 fi
 
 if ! mount_is_real; then
-  printf '%s\n' "mount-d: не удалось смонтировать $DEV в $MOUNT_D" >&2
+  printf '%s\n' "mount-d: не удалось смонтировать $DEV в $MOUNT_D на запись" >&2
   if [ -n "$MOUNT_ERRORS" ]; then
     printf '%s' "$MOUNT_ERRORS" | sed 's/^/  ошибка: /' >&2
   fi
@@ -253,9 +282,9 @@ if ! mount_is_real; then
     lsblk -o NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT "$DEV" 2>/dev/null | sed 's/^/  /' >&2 || true
   fi
   if command -v dmesg >/dev/null 2>&1; then
-    sudo dmesg 2>/dev/null | grep -iE 'ntfs|I/O error|nvme' | tail -n 12 | sed 's/^/  dmesg: /' >&2 || true
+    sudo dmesg 2>/dev/null | grep -iE 'ntfs|I/O error|nvme' | tail -n 20 | sed 's/^/  dmesg: /' >&2 || true
   fi
-  die "Windows мог оставить NTFS в гибернации/грязном состоянии. Выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори."
+  die "D: не оставлен в read-only (он не смонтирован). Отправь вывод выше — по ошибке ntfs3/ntfs-3g видно точную причину."
 fi
 
 show_result

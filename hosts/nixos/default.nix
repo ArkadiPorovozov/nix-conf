@@ -160,18 +160,21 @@
   boot.supportedFilesystems = [ "ntfs" ];
 
   # Общий диск D: доступен как обычная рабочая директория /mnt/d.
-  # Автомонт по первому обращению, загрузку не блокирует (nofail);
-  # владелец eblan (uid 1000), права 755/644. Udisks2 этот раздел
-  # игнорирует, чтобы NTFS не оказался смонтирован дважды.
+  # Монтируется при загрузке как обычный том (nofail — загрузку не блокирует),
+  # владелец eblan (uid 1000), права 755/644. force нужен, чтобы ntfs3
+  # монтировал на запись том с dirty-флагом после Windows/Fast Startup,
+  # а не отказывался/не уходил в read-only. Udisks2 этот раздел игнорирует,
+  # чтобы NTFS не оказался смонтирован дважды.
   fileSystems."/mnt/d" = {
     label = "Новый том";
     fsType = "ntfs3";
     options = [
+      "rw"
+      "force"
       "uid=1000"
       "gid=100"
       "umask=022"
       "nofail"
-      "x-systemd.automount"
       "x-systemd.device-timeout=5s"
     ];
   };

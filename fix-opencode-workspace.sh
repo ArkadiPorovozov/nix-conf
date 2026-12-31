@@ -126,9 +126,36 @@ mount_is_rw() {
   return 0
 }
 
-if mount_is_real && ! mount_is_rw; then
-  say "$MOUNT_D смонтирован только для чтения — отмонтирую и пробую запись..."
-  sudo umount "$MOUNT_D" || die "Не удалось отмонтировать read-only $MOUNT_D — закрой файлы на D: и повтори."
+mount_is_writable() {
+  mount_is_rw || return 1
+  local probe
+  probe="$(mktemp "$MOUNT_D/.fix-opencode-write.XXXXXX" 2>/dev/null)" || return 1
+  rm -f "$probe" 2>/dev/null || true
+  return 0
+}
+
+detach_mount() {
+  local was_ro="${1:-0}"
+  sudo umount "$MOUNT_D" 2>/dev/null && return 0
+  if [ "$was_ro" = 1 ]; then
+    sudo umount -l "$MOUNT_D" 2>/dev/null && return 0
+  fi
+  return 1
+}
+
+if mount_is_real; then
+  if mount_is_rw && mount_is_writable; then
+    say "D: уже смонтирован в $MOUNT_D на запись."
+  else
+    WAS_RO=0
+    if mount_is_rw; then
+      say "$MOUNT_D смонтирован, но писать в него нельзя — перемонтирую..."
+    else
+      WAS_RO=1
+      say "$MOUNT_D смонтирован только для чтения — отмонтирую и пробую запись..."
+    fi
+    detach_mount "$WAS_RO" || die "Не удалось отмонтировать $MOUNT_D — закрой файлы на D: и повтори."
+  fi
 fi
 
 if ! mount_is_real; then
@@ -154,28 +181,53 @@ if ! mount_is_real; then
   done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
   say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
   sudo mkdir -p "$MOUNT_D"
-  # Если в fstab уже настроен systemd-automount, обращение к каталогу
-  # запускает штатное монтирование. Иначе монтируем вручную.
-  ls -A "$MOUNT_D" >/dev/null 2>&1 || true
-  if mount_is_real && ! mount_is_rw; then
-    say "$MOUNT_D смонтировался только для чтения — отмонтирую и пробую запись..."
-    sudo umount "$MOUNT_D" 2>/dev/null || true
+  MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
+  NTFS3_OPTS="${MOUNT_OPTS},force"
+  MOUNT_ERRORS=""
+  try_mount() {
+    local desc="$1"; shift
+    local err
+    err="$(mktemp)"
+    if sudo "$@" >/dev/null 2>"$err"; then
+      rm -f "$err"
+      return 0
+    fi
+    MOUNT_ERRORS="${MOUNT_ERRORS}${desc}: $(tr '\n' ' ' <"$err")"$'\n'
+    rm -f "$err"
+    return 1
+  }
+  try_rw_mount() {
+    local desc="$1"; shift
+    try_mount "$desc" "$@" || true
+    if mount_is_real && ! mount_is_rw; then
+      say "$desc: смонтировался только для чтения — отмонтирую и пробую дальше."
+      detach_mount 1 || true
+    elif mount_is_real && ! mount_is_writable; then
+      say "$desc: запись от пользователя недоступна — отмонтирую и пробую дальше."
+      detach_mount 0 || true
+    fi
+  }
+  try_rw_mount "fstab: mount $MOUNT_D" mount "$MOUNT_D"
+  if ! mount_is_real; then
+    try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
   fi
   if ! mount_is_real; then
-    MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
-    if ! sudo mount "$MOUNT_D" 2>/dev/null; then
-      if ! sudo mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" 2>/dev/null; then
-        sudo mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" \
-          || die "Не удалось смонтировать D: в $MOUNT_D (Windows мог оставить NTFS в гибернации/грязном состоянии; выполни powercfg /h off в Windows)."
-      fi
-    fi
+    try_rw_mount "ntfs-3g (recover)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
+  fi
+  if ! mount_is_real; then
+    say "ntfs-3g не смонтировал D: на запись; пробую remove_hiberfile (если том hibernated, сохранённая сессия Windows на нём будет потеряна)."
+    try_rw_mount "ntfs-3g (remove_hiberfile)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
+  fi
+  if ! mount_is_real; then
+    printf '%s' "$MOUNT_ERRORS" | sed 's/^/  ошибка: /' >&2
+    die "Не удалось смонтировать D: в $MOUNT_D на запись (read-only не оставляю)."
   fi
 fi
 
 mount_is_real || die "$MOUNT_D не является точкой монтирования."
-if ! mount_is_rw; then
-  sudo umount "$MOUNT_D" 2>/dev/null || true
-  die "D: смонтировался только для чтения. Windows мог оставить NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори."
+if ! mount_is_rw || ! mount_is_writable; then
+  detach_mount 0 || detach_mount 1 || true
+  die "D: не удалось сделать доступным на запись для пользователя $(id -un)."
 fi
 [ -r "$MOUNT_D" ] && [ -x "$MOUNT_D" ] || die "Нет доступа к $MOUNT_D."
 
