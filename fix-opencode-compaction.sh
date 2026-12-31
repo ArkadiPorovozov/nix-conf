@@ -30,7 +30,7 @@ say() { printf '  %s\n' "$*"; }
 die() { printf 'fix-opencode-compaction: %s\n' "$*" >&2; exit 1; }
 
 if pgrep -u "$USER_NAME" -x opencode >/dev/null 2>&1 \
-  || pgrep -u "$USER_NAME" -f '/opencode/bin/opencode' >/dev/null 2>&1; then
+  || pgrep -u "$USER_NAME" -f 'libexec/opencode' >/dev/null 2>&1; then
   die "OpenCode запущен. Закрой его (все окна/чаты) и запусти скрипт ещё раз."
 fi
 

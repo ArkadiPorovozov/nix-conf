@@ -234,7 +234,7 @@ find_ntfs_bundle() {
 
 # Never overwrite a live OpenCode database.
 if pgrep -u "$USER_NAME" -x opencode >/dev/null 2>&1 \
-  || pgrep -u "$USER_NAME" -f '/opencode/bin/opencode' >/dev/null 2>&1; then
+  || pgrep -u "$USER_NAME" -f 'libexec/opencode' >/dev/null 2>&1; then
   die "OpenCode сейчас запущен. Закрой его (все окна/сервер) и повтори команду."
 fi
 
@@ -300,6 +300,9 @@ rm -f "$DATA_DIR/opencode.db-shm" "$DATA_DIR/opencode.db-wal"
 if [ -d "$BUNDLE/state" ]; then
   cp -R "$BUNDLE/state/." "$STATE_DIR/"
 fi
+# Force the opencode wrapper preflight to fix Windows paths, clear stale
+# suspended sessions and prune giant-session tabs on the first launch.
+rm -f "$STATE_DIR/.win98-state-fixed-v1"
 cp "$BUNDLE/env.sh" "$CFG_DIR/env.sh"
 # NTFS/read-only mounts may expose source files/dirs without write bits.
 chmod -R u+rwX "$CFG_DIR" "$DATA_DIR" "$STATE_DIR" 2>/dev/null || true
@@ -482,5 +485,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.17+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.18+), затем открой opencode в терминале — обёртка сама поправит пути, зависшие сессии и гигантские вкладки."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."

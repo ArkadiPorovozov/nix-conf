@@ -236,6 +236,20 @@ static char *window_key(const char *app_id, const char *title)
     return NULL;
 }
 
+/* Terminal must always open at its standard Niri size (65% width, full
+ * height), never at a tiny size accidentally saved by a previous run. */
+static gboolean key_is_terminal(const char *key)
+{
+    if (!key || !*key)
+        return FALSE;
+    gchar *lower = g_ascii_strdown(key, -1);
+    gboolean terminal = strstr(lower, "xfce4-terminal") != NULL
+        || strstr(lower, "org.xfce.terminal") != NULL
+        || strstr(lower, "xfce-terminal") != NULL;
+    g_free(lower);
+    return terminal;
+}
+
 static gboolean parse_window_size_object(JsonObject *layout, int *out_w,
     int *out_h)
 {
@@ -629,10 +643,14 @@ static void load_state(WinsizeState *s)
                 && w_ok && h_ok && w >= MIN_SAVED_W && h >= MIN_SAVED_H
                 && w <= MAX_SAVED_DIM && h <= MAX_SAVED_DIM) {
                 char *key = g_strndup((const char *) decoded, decoded_len);
-                SavedSize *sz = g_new(SavedSize, 1);
-                sz->width = (int) w;
-                sz->height = (int) h;
-                g_hash_table_replace(s->saved, key, sz);
+                if (!key_is_terminal(key)) {
+                    SavedSize *sz = g_new(SavedSize, 1);
+                    sz->width = (int) w;
+                    sz->height = (int) h;
+                    g_hash_table_replace(s->saved, key, sz);
+                    key = NULL;
+                }
+                g_free(key);
             }
             g_free(decoded);
         }
@@ -648,6 +666,8 @@ static void load_state(WinsizeState *s)
 static gboolean maybe_record_window(WinsizeState *s, WinInfo *win)
 {
     if (!s || !win || !win->key || !win->save_allowed)
+        return FALSE;
+    if (key_is_terminal(win->key))
         return FALSE;
     if (win->restore_id != 0)
         return FALSE;
@@ -736,6 +756,9 @@ static gboolean restore_cb(gpointer data)
     win->restore_id = 0;
     win->restore_done = TRUE;
 
+    if (key_is_terminal(win->key))
+        return G_SOURCE_REMOVE;
+
     SavedSize *saved = win->key ? g_hash_table_lookup(s->saved,
         win->key) : NULL;
     if (!saved)
@@ -777,6 +800,10 @@ static void schedule_restore(WinsizeState *s, WinInfo *win)
         return;
     if (!win->key)
         return;
+    if (key_is_terminal(win->key)) {
+        win->restore_done = TRUE;
+        return;
+    }
     if (!g_hash_table_contains(s->saved, win->key)) {
         win->restore_done = TRUE;
         return;

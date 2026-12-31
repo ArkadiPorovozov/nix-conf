@@ -195,12 +195,21 @@ let
 
   # OpenCode: обёртка подхватывает API-ключи, перенесённые с Windows в
   # ~/.config/opencode/env.sh (в git не попадают). Работает и из терминала,
-  # и при запуске из лаунчера Noctalia.
+  # и при запуске из лаунчера Noctalia. Если rebuild прошёл при открытом
+  # OpenCode (activation пропустил починку), перед первым запуском чиним
+  # пути/зависшие сессии/гигантские вкладки — только когда OpenCode закрыт.
   opencodeWithEnv = pkgs.writeShellScriptBin "opencode" ''
     if [ -f "$HOME/.config/opencode/env.sh" ]; then
       set -a
       . "$HOME/.config/opencode/env.sh"
       set +a
+    fi
+    oc_state="$HOME/.local/state/opencode"
+    if [ ! -e "$oc_state/.win98-state-fixed-v1" ] \
+      && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
+      ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet \
+        "$HOME/.local/share/opencode/opencode.db" "$oc_state" "/mnt/d" \
+        >/dev/null 2>&1 || true
     fi
     exec ${opencodeBin}/bin/opencode "$@"
   '';
@@ -582,6 +591,9 @@ in
         <property name="misc-copy-on-select" type="bool" value="true"/>
         <property name="misc-cursor-blinks" type="bool" value="false"/>
         <property name="misc-cursor-shape" type="string" value="TERMINAL_CURSOR_SHAPE_BLOCK"/>
+        <property name="misc-default-geometry" type="string" value="120x36"/>
+        <property name="misc-inherit-geometry" type="bool" value="false"/>
+        <property name="misc-maximize-default" type="bool" value="false"/>
         <property name="misc-menubar-default" type="bool" value="false"/>
         <property name="misc-show-unsafe-paste-dialog" type="bool" value="false"/>
         <property name="misc-toolbar-default" type="bool" value="false"/>
@@ -699,6 +711,36 @@ in
       if [ -n "$oc_cfg" ]; then
         ${pkgs.nodejs}/bin/node ${../../opencode-config-fix.js} --quiet "$oc_cfg" >/dev/null 2>&1 \
           || printf 'home-manager: не удалось обновить %s (запусти fix-opencode-compaction.sh)\n' "$oc_cfg" >&2
+      fi
+    '';
+
+  # OpenCode после переноса с Windows: автоматически переписываем пути
+  # D:/... -> /mnt/d/... в базе и состоянии TUI, снимаем зависшие suspended-
+  # маркеры (иначе OpenCode при старте сам продолжает последний прерванный чат
+  # и упирается в лимит бесплатной модели) и убираем из автооткрываемых вкладок
+  # гигантские сессии (тысячи сообщений — TUI зависает). Историю чатов не
+  # удаляем. Запущенный OpenCode не трогаем: если он открыт, починка
+  # пропускается, а обёртка opencode выполнит её перед следующим запуском.
+  home.activation.fixOpencodeState =
+    lib.hm.dag.entryAfter [
+      "linkGeneration"
+      "fixOpencodeWriteBits"
+      "fixOpencodeCompaction"
+    ] ''
+      oc_user="$(${pkgs.coreutils}/bin/id -un)"
+      oc_running=0
+      if ${pkgs.procps}/bin/pgrep -u "$oc_user" -x opencode >/dev/null 2>&1 \
+        || ${pkgs.procps}/bin/pgrep -u "$oc_user" -f 'libexec/opencode' >/dev/null 2>&1; then
+        oc_running=1
+      fi
+      if [ "$oc_running" = 1 ]; then
+        printf 'home-manager: OpenCode запущен — автопочинка путей/вкладок пропущена (выполнится при следующем запуске opencode)\n' >&2
+      else
+        ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet \
+          "$HOME/.local/share/opencode/opencode.db" \
+          "$HOME/.local/state/opencode" \
+          "/mnt/d" 2>/dev/null \
+          || printf 'home-manager: не удалось починить состояние OpenCode (запусти fix-opencode-workspace.sh)\n' >&2
       fi
     '';
 

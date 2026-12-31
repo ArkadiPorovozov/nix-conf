@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Fix OpenCode workspaces migrated from Windows: paths like D:\d\nix conf
-# become the NixOS mount point of D: -> /mnt/d/d/nix conf.
-# Updates the SQLite database (projects/worktrees/sessions) and TUI state.
-# Close OpenCode first; the script asks sudo only to mount D: at /mnt/d.
+# become the NixOS mount point of D: -> /mnt/d/d/nix conf. Also clears stale
+# suspended-session markers (so startup does not auto-resume the last
+# interrupted/free-limit chat) and drops giant-session tabs (chat history in
+# the DB is kept). Close OpenCode first; sudo is used only to mount D: at /mnt/d.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/fix-opencode-workspace.sh | bash
@@ -18,7 +19,7 @@ say() { printf '  %s\n' "$*"; }
 die() { printf 'fix-opencode-workspace: %s\n' "$*" >&2; exit 1; }
 
 if pgrep -u "$USER_NAME" -x opencode >/dev/null 2>&1 \
-  || pgrep -u "$USER_NAME" -f '/opencode/bin/opencode' >/dev/null 2>&1; then
+  || pgrep -u "$USER_NAME" -f 'libexec/opencode' >/dev/null 2>&1; then
   die "OpenCode сейчас запущен. Закрой его (все окна/сервер) и повтори команду."
 fi
 
@@ -248,6 +249,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 const [dbPath, stateDir, mount] = process.argv.slice(2);
 const mountRoot = mount.replace(/\/+$/, '');
+const maxTabMessages = Number(process.env.OPENCODE_MAX_TAB_MESSAGES || 2500) || 2500;
 
 function rewritePath(value) {
   if (typeof value !== 'string') return value;
@@ -282,8 +284,14 @@ function walkJson(value) {
 }
 
 let total = 0;
+let suspended = 0;
+const giantSessions = new Map();
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA busy_timeout = 5000;');
+const tableExists = (name) =>
+  Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+const columnExists = (table, column) =>
+  db.prepare(`PRAGMA table_info("${table}")`).all().some((c) => c.name === column);
 const targets = [
   ['project', 'worktree'],
   ['worktree', 'directory'],
@@ -299,12 +307,7 @@ const targets = [
 db.exec('BEGIN IMMEDIATE;');
 try {
   for (const [table, col] of targets) {
-    let exists = false;
-    try {
-      db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get();
-      exists = true;
-    } catch {}
-    if (!exists) continue;
+    if (!tableExists(table) || !columnExists(table, col)) continue;
     const rows = db.prepare(`SELECT rowid AS rid, "${col}" AS val FROM "${table}" WHERE typeof("${col}") = 'text'`).all();
     const upd = db.prepare(`UPDATE "${table}" SET "${col}" = ? WHERE rowid = ?`);
     for (const r of rows) {
@@ -315,19 +318,71 @@ try {
       }
     }
   }
+  for (const table of ['session_v2', 'session']) {
+    if (!tableExists(table)) continue;
+    const sets = [];
+    const conds = [];
+    for (const col of ['time_suspended', 'resume_attempts', 'doorbell']) {
+      if (!columnExists(table, col)) continue;
+      if (col === 'time_suspended') {
+        sets.push('time_suspended = NULL');
+        conds.push('time_suspended IS NOT NULL');
+      } else {
+        sets.push(`${col} = 0`);
+        conds.push(`${col} <> 0`);
+      }
+    }
+    if (!sets.length) continue;
+    const res = db.prepare(`UPDATE "${table}" SET ${sets.join(', ')} WHERE ${conds.join(' OR ')}`).run();
+    suspended += Number(res.changes || 0);
+  }
+  if (tableExists('session_message') && columnExists('session_message', 'session_id')) {
+    const rows = db.prepare('SELECT session_id, count(*) AS c FROM session_message GROUP BY session_id HAVING c > ?').all(maxTabMessages);
+    for (const r of rows) if (r.session_id) giantSessions.set(r.session_id, r.c);
+  }
   db.exec('COMMIT;');
-  console.log(`  DB: обновлено путей: ${total}`);
+  console.log(`  DB: обновлено путей: ${total}; снято зависших сессий: ${suspended}; огромных сессий: ${giantSessions.size}`);
   const rows = db.prepare("SELECT worktree FROM project WHERE worktree LIKE ? ORDER BY time_active DESC LIMIT 8").all(mountRoot + '/%');
   for (const r of rows) console.log('  проект: ' + r.worktree);
 } catch (err) {
-  db.exec('ROLLBACK;');
+  try { db.exec('ROLLBACK;'); } catch {}
   db.close();
   throw err;
 }
 db.close();
 
+function pruneTabs(root) {
+  let changed = false;
+  let removed = 0;
+  const walk = (node) => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!node || typeof node !== 'object') return node;
+    const out = {};
+    for (const [key, val] of Object.entries(node)) {
+      if (key === 'tabs' && Array.isArray(val)) {
+        const kept = val.filter((entry) => {
+          const id = entry && typeof entry === 'object' ? entry.sessionID || entry.sessionId || null : null;
+          if (id && giantSessions.has(id)) {
+            removed++;
+            console.log(`  убрана вкладка огромной сессии ${id} (${giantSessions.get(id)} сообщений)`);
+            return false;
+          }
+          return true;
+        });
+        if (kept.length !== val.length) changed = true;
+        out[key] = kept;
+      } else {
+        out[key] = walk(val);
+      }
+    }
+    return out;
+  };
+  const value = walk(root);
+  return { value, changed, removed };
+}
+
 let jsonFiles = 0;
-let jsonChanges = 0;
+let tabsRemoved = 0;
 function processDir(dir) {
   if (!fs.existsSync(dir)) return;
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -339,21 +394,32 @@ function processDir(dir) {
       const st = fs.statSync(p);
       if (st.size > 50 * 1024 * 1024) continue;
       const raw = fs.readFileSync(p, 'utf8');
-      if (!/D:[\\/]/.test(raw)) continue;
+      if (!/(?:^|[^A-Za-z])[Dd]:[\\/]/.test(raw) && ent.name !== 'tabs.json') continue;
       let parsed;
       try { parsed = JSON.parse(raw); } catch { continue; }
-      const next = walkJson(parsed);
-      if (next.changed) {
-        fs.writeFileSync(p + '.bak-workspace', raw);
-        fs.writeFileSync(p, JSON.stringify(next.value));
+      const rewritten = walkJson(parsed);
+      let nextValue = rewritten.value;
+      let changed = rewritten.changed;
+      const pruned = pruneTabs(nextValue);
+      if (pruned.changed) {
+        nextValue = pruned.value;
+        changed = true;
+        tabsRemoved += pruned.removed;
+      }
+      if (changed) {
+        if (!fs.existsSync(p + '.bak-workspace')) fs.writeFileSync(p + '.bak-workspace', raw);
+        const tmp = p + '.tmp-' + process.pid;
+        fs.writeFileSync(tmp, JSON.stringify(nextValue), { mode: st.mode & 0o777 });
+        fs.renameSync(tmp, p);
         jsonFiles++;
-        jsonChanges++;
       }
     }
   }
 }
 processDir(stateDir);
-console.log(`  Состояние: обновлено JSON-файлов: ${jsonFiles}`);
+fs.mkdirSync(stateDir, { recursive: true });
+fs.writeFileSync(path.join(stateDir, '.win98-state-fixed-v1'), 'v1\n');
+console.log(`  Состояние: обновлено JSON-файлов: ${jsonFiles}; убрано вкладок: ${tabsRemoved}`);
 NODE
 
 say "Готово. Запусти OpenCode: рабочие пространства с D: теперь указывают на $MOUNT_D."

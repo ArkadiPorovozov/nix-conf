@@ -136,6 +136,17 @@ in
         }
     }
 
+    // Терминал всегда открывается стандартного размера: 65% ширины и вся
+    // высота рабочей области. win98-winsize размеры терминала не запоминает
+    // и не восстанавливает, чтобы случайно уменьшенное окно не застревало.
+    window-rule {
+        match app-id="xfce4-terminal"
+        default-column-width { proportion 0.65; }
+        default-window-height { proportion 1.0; }
+        min-width 640
+        min-height 400
+    }
+
     // Окно настроек Noctalia — плавающее, а не колонкой
     window-rule {
         match app-id="dev.noctalia.Noctalia"
