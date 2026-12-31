@@ -289,10 +289,15 @@ done
 say "Копирую конфиг, ключи и историю OpenCode..."
 cp -R "$BUNDLE/config/." "$CFG_DIR/"
 cp -R "$BUNDLE/data/." "$DATA_DIR/"
+# The bundle holds a standalone online-backup database; stale WAL/SHM from
+# another machine must not be reused.
+rm -f "$DATA_DIR/opencode.db-shm" "$DATA_DIR/opencode.db-wal"
 if [ -d "$BUNDLE/state" ]; then
   cp -R "$BUNDLE/state/." "$STATE_DIR/"
 fi
 cp "$BUNDLE/env.sh" "$CFG_DIR/env.sh"
+# NTFS/read-only mounts may expose source files/dirs without write bits.
+chmod -R u+rwX "$CFG_DIR" "$DATA_DIR" "$STATE_DIR" 2>/dev/null || true
 chmod 600 "$CFG_DIR/env.sh" 2>/dev/null || true
 [ -f "$DATA_DIR/auth.json" ] && chmod 600 "$DATA_DIR/auth.json" 2>/dev/null || true
 [ -f "$DATA_DIR/opencode.db" ] && chmod 600 "$DATA_DIR/opencode.db" 2>/dev/null || true
@@ -308,5 +313,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.13+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.14+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."

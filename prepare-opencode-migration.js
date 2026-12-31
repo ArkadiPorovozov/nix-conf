@@ -101,6 +101,10 @@ async function backupDatabase(srcDb, dstDb) {
   } finally {
     src.close();
   }
+  // The destination may inherit WAL mode and leave empty sidecars; the backup
+  // is a standalone database, so remove them from the bundle.
+  fs.rmSync(`${dstDb}-shm`, { force: true });
+  fs.rmSync(`${dstDb}-wal`, { force: true });
 }
 
 function replaceDirectory(staging, target) {
