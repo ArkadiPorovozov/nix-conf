@@ -159,5 +159,25 @@
   # NTFS-раздел, общий с Windows: монтирование через ntfs3/ntfs-3g.
   boot.supportedFilesystems = [ "ntfs" ];
 
+  # Общий диск D: доступен как обычная рабочая директория /mnt/d.
+  # Автомонт по первому обращению, загрузку не блокирует (nofail);
+  # владелец eblan (uid 1000), права 755/644. Udisks2 этот раздел
+  # игнорирует, чтобы NTFS не оказался смонтирован дважды.
+  fileSystems."/mnt/d" = {
+    label = "Новый том";
+    fsType = "ntfs3";
+    options = [
+      "uid=1000"
+      "gid=100"
+      "umask=022"
+      "nofail"
+      "x-systemd.automount"
+      "x-systemd.device-timeout=5s"
+    ];
+  };
+  services.udev.extraRules = ''
+    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ENV{UDISKS_IGNORE}="1"
+  '';
+
   system.stateVersion = "26.11";
 }
