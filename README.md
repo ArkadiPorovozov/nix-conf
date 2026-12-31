@@ -37,9 +37,11 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
 | `mount-d.sh` | NixOS: перемонтирует уже смонтированный D: в `/mnt/d` без ребута и ручного выбора в файловом менеджере |
+| `mount-d-boot.sh` | NixOS: systemd-сервис `mount-d-nixos`: при загрузке находит NTFS-раздел D:, монтирует на запись в `/mnt/d` |
+| `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
 | `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
-| `fix-opencode-compaction.sh` | NixOS: чинит зависание OpenCode на «Compacting» (фоновая компактизация, лимиты моделей, хвост после сводки) |
+| `fix-opencode-compaction.sh` | NixOS: ручная диагностика/починка зависания OpenCode на «Compacting» (обычно уже применено автоматически) |
 
 ## 1. Подготовка репозитория
 
@@ -765,7 +767,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.16+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.17+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -783,7 +785,12 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    Скрипт также убирает Windows `node_modules`, выключает фоновую
    компактизацию и задаёт явные лимиты моделей tokenharbor/cheapllm/ollama
    (вместо дефолтных 200k), чтобы бесплатные 4/4.5 МБ лимиты не вызывали
-   бесконечное «Compacting». Обёртка `opencode` отключает сетевую загрузку
+   бесконечное «Compacting». Эти же настройки (плюс ограничение inline-картинок
+   до 2 МиБ, поддержка обеих схем `provider/options` и `providers/settings`)
+   автоматически применяются к `~/.config/opencode/opencode.json(c)` при каждом
+   rebuild/обновлении через home-manager activation — запущенный OpenCode не
+   перезапускается, файл заменяется атомарно с резервной копией
+   `*.bak-compaction`. Обёртка `opencode` отключает сетевую загрузку
    каталога models.dev при старте (`OPENCODE_DISABLE_MODELS_FETCH=true`).
    После проверки удали `D:\opencode-migration` — там лежат ключи и база чатов.
 
@@ -799,11 +806,12 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    обновит проекты/сессии в `opencode.db` и ключи `cwd` в состоянии TUI.
    Исходные JSON-файлы состояния сохраняются рядом как `*.bak-workspace`.
 
-4. Если OpenCode зависает на «Compacting» даже после импорта, закрой его и
-   примени безопасные настройки компактизации (фоновая сводка выключена,
-   свежий хвост не удерживается целиком, лимиты моделей явные; исходный
-   `opencode.jsonc` сохраняется как `*.bak-compaction`, Windows `node_modules`
-   отодвигается в сторону):
+4. Если OpenCode всё ещё зависает на «Compacting» (например, конфиг не
+   обновился или нужно поправить Windows `node_modules`), закрой его и примени
+   безопасные настройки компактизации вручную (фоновая сводка выключена,
+   свежий хвост не удерживается целиком, лимиты моделей явные, inline-картинки
+   ограничены; исходный `opencode.jsonc` сохраняется как `*.bak-compaction`,
+   Windows `node_modules` отодвигается в сторону):
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/fix-opencode-compaction.sh | bash
@@ -853,30 +861,36 @@ journalctl -u zapret -f
 ### Dual-boot и диски
 
 Установщик не трогает и не форматирует разделы Windows, но общий D:
-(метка «Новый том») смонтирован как обычный доступный на запись том
-`/mnt/d`: `ntfs3` с `rw,force`, владелец `eblan` (uid 1000), права 755/644,
-`nofail` (загрузку не блокирует). `force` позволяет монтировать на запись
-NTFS с dirty-флагом, который остаётся после Windows/Fast Startup, поэтому
-D: не уходит в read-only. Udisks2 этот раздел игнорирует, чтобы NTFS не
-монтировался дважды. При необходимости D: можно отмонтировать
-(`sudo umount /mnt/d`) или смонтировать (`sudo mount /mnt/d`).
+(метка «Новый том») монтируется systemd-сервисом `mount-d-nixos`
+(`mount-d-boot.sh`) как обычный доступный на запись том `/mnt/d`: `ntfs3`
+с `force`, владелец `eblan` (uid 1000), права 755/644. Сервис не блокирует
+загрузку при ошибке, но сам находит NTFS-раздел D: по метке/udev, переносит
+его с `/run/media/...` в `/mnt/d`, пробует `ntfs3 force`, затем `ntfs-3g
+recover/remove_hiberfile`, проверяет реальную запись от пользователя и при
+неудаче отмонтирует раздел, не оставляя его read-only. `force` позволяет
+монтировать на запись NTFS с dirty-флагом после Windows/Fast Startup.
+Home-manager при каждом rebuild создаёт/обновляет ссылку `~/D:` → `/mnt/d`,
+так что путь `~/D:/d/nix conf` указывает на тот же диск. Udisks2 этот
+раздел игнорирует, чтобы NTFS не монтировался дважды. После успешного switch
+установщик запускает `mount-d-nixos.service`, чтобы D: был смонтирован сразу,
+без ребута.
 
-Если D: уже смонтирован udisks как «Новый том» в `/run/media/...` или
-оказался read-only, перемонтировать его в `/mnt/d` без ребута и ручных
-кликов можно так:
+Важно: fstab-запись по метке с пробелом не используется — udev кодирует
+пробел в `/dev/disk/by-label` как `\x20`, а fstab как `\040`. Если D: уже
+смонтирован udisks в `/run/media/...` или оказался read-only, перемонтировать
+его в `/mnt/d` без ребута и ручных кликов можно так:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash
 ```
 
-Скрипт также создаёт ссылку `~/D:` → `/mnt/d`, так что путь
-`~/D:/d/nix conf` указывает на тот же диск. Read-only он не оставляет:
-пробует fstab, затем `ntfs3` с `force`, затем `ntfs-3g` с `recover` и
-`remove_hiberfile` (крайний случай для hibernated-тома), проверяет реальную
-запись от пользователя и при неудаче отмонтирует раздел, показав ошибки
-драйверов. Метка «Новый том» ищется в `lsblk`/`blkid`/udev с декодированием
-`\xHH`; если автоопределение не сработало, скрипт печатает `lsblk`, а раздел
-можно указать вручную: `MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL ...)`.
+Скрипт также создаёт ссылку `~/D:` → `/mnt/d` и не оставляет read-only:
+пробует `ntfs3` с `force`, затем `ntfs-3g` с `recover` и `remove_hiberfile`
+(крайний случай для hibernated-тома), проверяет реальную запись от
+пользователя и при неудаче отмонтирует раздел, показав ошибки драйверов.
+Метка «Новый том» ищется в `lsblk`/`blkid`/udev с декодированием `\xHH`;
+если автоопределение не сработало, скрипт печатает `lsblk`, а раздел можно
+указать вручную: `MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL ...)`.
 `services.udisks2`, `ntfs-3g`/`ntfsfix` и поддержка NTFS также включены;
 для пользователя `eblan` правило polkit разрешает монтировать/отмонтировать
 другие файловые системы через udisks2 без пароля.

@@ -684,6 +684,43 @@ in
       done
     '';
 
+  # OpenCode: при каждом обновлении/rebuild автоматически чиним конфиг
+  # (foreground-компактизация без хвоста, лимиты моделей для бесплатных
+  # 4/4.5 МБ endpoint'ов, ограничение inline-картинок). Поддерживаются обе
+  # схемы: V1 provider/options и V2 providers/settings. Запущенный OpenCode
+  # не трогаем: файл заменяется атомарно, оригинал сохраняется в
+  # opencode.jsonc.bak-compaction.
+  home.activation.fixOpencodeCompaction =
+    lib.hm.dag.entryAfter [ "linkGeneration" "fixOpencodeWriteBits" ] ''
+      oc_cfg=""
+      for oc_try in "$HOME/.config/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.json"; do
+        if [ -f "$oc_try" ]; then oc_cfg="$oc_try"; break; fi
+      done
+      if [ -n "$oc_cfg" ]; then
+        ${pkgs.nodejs}/bin/node ${../../opencode-config-fix.js} --quiet "$oc_cfg" >/dev/null 2>&1 \
+          || printf 'home-manager: не удалось обновить %s (запусти fix-opencode-compaction.sh)\n' "$oc_cfg" >&2
+      fi
+    '';
+
+  # Постоянная ссылка ~/D: -> /mnt/d (общий диск D: с Windows) при каждом
+  # переключении поколения, независимо от mount-d.sh.
+  home.activation.ensureDDriveLink =
+    lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      d_link="$HOME/D:"
+      d_target="/mnt/d"
+      if [ -L "$d_link" ]; then
+        ${pkgs.coreutils}/bin/ln -sfn "$d_target" "$d_link" || true
+      elif [ -e "$d_link" ]; then
+        d_backup="$HOME/D:.local-$(${pkgs.coreutils}/bin/date +%Y%m%d-%H%M%S)"
+        if ${pkgs.coreutils}/bin/mv "$d_link" "$d_backup" 2>/dev/null; then
+          ${pkgs.coreutils}/bin/ln -s "$d_target" "$d_link" || true
+          printf 'home-manager: %s перенесён в %s, создана ссылка на %s\n' "$d_link" "$d_backup" "$d_target" >&2
+        fi
+      else
+        ${pkgs.coreutils}/bin/ln -s "$d_target" "$d_link" || true
+      fi
+    '';
+
   # Убрать старые шаблоны HTML/CSS, оставшиеся от прошлых поколений.
   home.activation.removeOldPcmanfmTemplates =
     lib.hm.dag.entryAfter [ "writeBoundary" ] ''

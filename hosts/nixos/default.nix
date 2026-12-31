@@ -158,28 +158,37 @@
   hardware.cpu.amd.updateMicrocode = lib.mkDefault true;
   # NTFS-раздел, общий с Windows: монтирование через ntfs3/ntfs-3g.
   boot.supportedFilesystems = [ "ntfs" ];
+  boot.kernelModules = [ "ntfs3" ];
 
   # Общий диск D: доступен как обычная рабочая директория /mnt/d.
-  # Монтируется при загрузке как обычный том (nofail — загрузку не блокирует),
-  # владелец eblan (uid 1000), права 755/644. force нужен, чтобы ntfs3
-  # монтировал на запись том с dirty-флагом после Windows/Fast Startup,
-  # а не отказывался/не уходил в read-only. Udisks2 этот раздел игнорирует,
-  # чтобы NTFS не оказался смонтирован дважды.
-  fileSystems."/mnt/d" = {
-    label = "Новый том";
-    fsType = "ntfs3";
-    options = [
-      "rw"
-      "force"
-      "uid=1000"
-      "gid=100"
-      "umask=022"
-      "nofail"
-      "x-systemd.device-timeout=5s"
+  # Его монтирует mount-d-boot.sh (systemd oneshot), а не fileSystems.label:
+  # udev кодирует пробел в /dev/disk/by-label как \x20, а NixOS fstab как
+  # \040, из-за чего label="Новый том" не находил устройство и D: оставался
+  # несмонтированным. Скрипт сам находит NTFS-раздел D: по метке/udev,
+  # монтирует на запись (ntfs3 force, затем ntfs-3g recover/remove_hiberfile),
+  # проверяет реальную запись от eblan и никогда не оставляет read-only.
+  # Udisks2 этот раздел игнорирует, чтобы NTFS не оказался смонтирован дважды.
+  systemd.services.mount-d-nixos = {
+    description = "Mount shared Windows disk D: read-write at /mnt/d";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    path = with pkgs; [
+      bash
+      coreutils
+      util-linux
+      gnused
+      ntfs3g
     ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.bash}/bin/bash ${../../mount-d-boot.sh}";
+      TimeoutStartSec = 90;
+    };
   };
   services.udev.extraRules = ''
     SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ENV{UDISKS_IGNORE}="1"
+    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="New Volume", ENV{UDISKS_IGNORE}="1"
   '';
 
   system.stateVersion = "26.11";

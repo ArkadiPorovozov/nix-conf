@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-31.16"
+INSTALLER_BUILD="2026-12-31.17"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1092,6 +1092,21 @@ if [ "${#PERM_SKIPPED[@]}" -gt 0 ]; then
 fi
 
 say OK "System switched" "SUCCESSFUL"
+
+# Общий диск D:: systemd-сервис мог не успеть/не запуститься при switch.
+# start идемпотентен: если /mnt/d уже смонтирован на запись и доступен eblan,
+# скрипт ничего не перемонтирует и не трогает открытые файлы.
+if command -v systemctl >/dev/null 2>&1 && systemctl cat mount-d-nixos.service >/dev/null 2>&1; then
+  if sudo systemctl start mount-d-nixos.service >/dev/null 2>&1; then
+    d_opts="$(findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
+    case ",$d_opts," in
+      *,rw,*) say OK "Shared disk D: mounted read-write at /mnt/d" "D:" ;;
+      *) say WARN "mount-d-nixos finished, but /mnt/d is not read-write" "D:" ;;
+    esac
+  else
+    say WARN "D: is not mounted at /mnt/d; run mount-d.sh for diagnostics" "D:"
+  fi
+fi
 
 # Spotify: дожимаем переустановку после пересборки. Гасим оставшийся старый
 # процесс (из прошлого поколения/ручной установки) и проверяем, что ярлык

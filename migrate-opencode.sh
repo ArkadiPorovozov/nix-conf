@@ -308,10 +308,16 @@ chmod 600 "$CFG_DIR/env.sh" 2>/dev/null || true
 [ -f "$DATA_DIR/opencode.db" ] && chmod 600 "$DATA_DIR/opencode.db" 2>/dev/null || true
 
 # Keep compaction safe for free-tier 4/4.5 MB endpoints and small local models:
-# foreground summaries, no verbatim recent tail, explicit context/output limits.
-if command -v node >/dev/null 2>&1 && [ -f "$CFG_DIR/opencode.jsonc" ]; then
-  say "Настраиваю компактизацию OpenCode..."
-  node - "$CFG_DIR/opencode.jsonc" <<'NODE' || say "Не удалось обновить opencode.jsonc; запусти fix-opencode-compaction.sh после импорта."
+# foreground summaries, no verbatim recent tail, capped inline images, explicit
+# context/output limits. Supports both V1 provider/options and V2 providers/settings.
+if command -v node >/dev/null 2>&1; then
+  CFG=""
+  for c in "$CFG_DIR/opencode.jsonc" "$CFG_DIR/opencode.json"; do
+    if [ -f "$c" ]; then CFG="$c"; break; fi
+  done
+  if [ -n "$CFG" ]; then
+    say "Настраиваю компактизацию OpenCode..."
+    node - "$CFG" <<'NODE' || say "Не удалось обновить конфиг OpenCode; запусти fix-opencode-compaction.sh после импорта."
 const fs = require('fs');
 const file = process.argv[2];
 const raw = fs.readFileSync(file, 'utf8');
@@ -399,40 +405,68 @@ if (!isObj(cfg)) {
 }
 
 const compaction = isObj(cfg.compaction) ? cfg.compaction : {};
-cfg.compaction = { ...compaction, auto: true, background: false, keep: { tokens: 0 } };
+const keep = isObj(compaction.keep) ? compaction.keep : {};
+cfg.compaction = { ...compaction, auto: true, background: false, keep: { ...keep, tokens: 0 } };
 
-const provider = isObj(cfg.provider) ? cfg.provider : {};
+const media = isObj(cfg.media) ? cfg.media : {};
+const image = isObj(media.image) ? media.image : {};
+const nextImage = { ...image };
+if (typeof nextImage.auto_resize !== 'boolean') nextImage.auto_resize = true;
+if (typeof nextImage.max_width !== 'number') nextImage.max_width = 2000;
+if (typeof nextImage.max_height !== 'number') nextImage.max_height = 2000;
+if (typeof nextImage.max_base64_bytes !== 'number' || nextImage.max_base64_bytes > 2097152) {
+  nextImage.max_base64_bytes = 2097152;
+}
+cfg.media = { ...media, image: nextImage };
+
 const rules = [
   { id: 'tokenharbor', host: /tokenharbor\.ai/i, context: 65536, output: 8192 },
   { id: 'cheapllm', host: /cheapllm\.shop/i, context: 65536, output: 8192 },
   { id: 'ollama', host: /(?:^|[/:])localhost:11434\b/i, context: 4096, output: 2048 },
 ];
 let models = 0;
-for (const [pid, p] of Object.entries(provider)) {
-  if (!isObj(p) || !isObj(p.models)) continue;
-  const baseURL = String((isObj(p.options) && p.options.baseURL) || '');
-  const rule = rules.find((r) => r.id === pid || r.host.test(baseURL));
-  if (!rule) continue;
-  for (const m of Object.values(p.models)) {
-    if (!isObj(m)) continue;
-    const limit = isObj(m.limit) ? m.limit : {};
-    const next = { ...limit };
-    if (typeof next.context !== 'number') next.context = rule.context;
-    if (typeof next.output !== 'number') next.output = rule.output;
-    if (JSON.stringify(next) !== JSON.stringify(limit)) {
-      m.limit = next;
-      models++;
+function patchProviders(providers) {
+  if (!isObj(providers)) return;
+  for (const [pid, p] of Object.entries(providers)) {
+    if (!isObj(p) || !isObj(p.models)) continue;
+    const baseURL = String(
+      (isObj(p.settings) && p.settings.baseURL) ||
+        (isObj(p.options) && p.options.baseURL) ||
+        p.baseURL ||
+        '',
+    );
+    const rule = rules.find((r) => r.id === pid || r.host.test(baseURL));
+    if (!rule) continue;
+    for (const m of Object.values(p.models)) {
+      if (!isObj(m)) continue;
+      const limit = isObj(m.limit) ? m.limit : {};
+      const next = { ...limit };
+      if (typeof next.context !== 'number' || next.context > rule.context) next.context = rule.context;
+      if (typeof next.output !== 'number' || next.output > rule.output) next.output = rule.output;
+      if (JSON.stringify(next) !== JSON.stringify(limit)) {
+        m.limit = next;
+        models++;
+      }
     }
   }
 }
+patchProviders(cfg.provider);
+patchProviders(cfg.providers);
 
 const nextRaw = JSON.stringify(cfg, null, 2) + '\n';
 if (nextRaw !== raw) {
-  fs.writeFileSync(file + '.bak-compaction', raw);
-  fs.writeFileSync(file, nextRaw);
+  const backup = file + '.bak-compaction';
+  if (!fs.existsSync(backup)) fs.writeFileSync(backup, raw);
+  const tmp = file + '.tmp-' + process.pid;
+  const mode = fs.statSync(file).mode & 0o777;
+  fs.writeFileSync(tmp, nextRaw, { mode });
+  fs.renameSync(tmp, file);
 }
-console.log(`  Компактизация: auto=true, background=false, keep=0; лимиты моделей: ${models}`);
+console.log(`  Компактизация: auto=true, background=false, keep=0; лимиты моделей: ${models}; inline-изображения <= 2 МиБ`);
 NODE
+  else
+    say "Конфиг OpenCode не найден: настройки компактизации не применены (запусти fix-opencode-compaction.sh)."
+  fi
 else
   say "node не найден: настройки компактизации не применены (запусти fix-opencode-compaction.sh)."
 fi
@@ -448,5 +482,5 @@ say "Готово: конфиг, API-ключи, auth.json и история ч�
 say "Конфиг: $CFG_DIR"
 say "Данные: $DATA_DIR"
 say "Состояние: $STATE_DIR"
-say "Запусти rebuild (сборка 2026-12-31.16+), затем открой opencode в терминале."
+say "Запусти rebuild (сборка 2026-12-31.17+), затем открой opencode в терминале."
 say "После проверки удали D:\\opencode-migration — там лежат ключи и база чатов."

@@ -207,7 +207,6 @@ if ! mount_is_real; then
       detach_mount 0 || true
     fi
   }
-  try_rw_mount "fstab: mount $MOUNT_D" mount "$MOUNT_D"
   if ! mount_is_real; then
     try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
   fi

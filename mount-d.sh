@@ -255,13 +255,9 @@ try_mount() {
 }
 
 say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
-# Сначала штатный fstab (после обновления конфига там ntfs3 с force),
-# затем ntfs3 с force (обход dirty-флага после Windows), затем ntfs-3g
+# Сначала ntfs3 с force (обход dirty-флага после Windows), затем ntfs-3g
 # с recover и, если том всё же hibernated, с remove_hiberfile.
 # Read-only никогда не оставляем.
-if ! mount_is_real; then
-  try_rw_mount "fstab: mount $MOUNT_D" mount "$MOUNT_D"
-fi
 if ! mount_is_real; then
   try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
 fi

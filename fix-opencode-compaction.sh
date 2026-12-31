@@ -5,7 +5,9 @@
 #   quota and fail/waste requests);
 # - do not keep a verbatim recent tail after compaction (large images/tool
 #   output in the tail can keep every request above the provider size limit);
-# - set explicit model context/output limits instead of OpenCode's 200k default;
+# - cap inline images below the free-tier request limit;
+# - set explicit model context/output limits instead of OpenCode's 200k default
+#   (works for both V1 provider/options and V2 providers/settings configs);
 # - move Windows node_modules out of the config directory.
 # Close OpenCode first. The original opencode.jsonc is saved as
 # opencode.jsonc.bak-compaction.
@@ -16,7 +18,13 @@ set -euo pipefail
 
 USER_NAME="$(id -un)"
 CFG_DIR="$HOME/.config/opencode"
-CFG="$CFG_DIR/opencode.jsonc"
+if [ -f "$CFG_DIR/opencode.jsonc" ]; then
+  CFG="$CFG_DIR/opencode.jsonc"
+elif [ -f "$CFG_DIR/opencode.json" ]; then
+  CFG="$CFG_DIR/opencode.json"
+else
+  CFG="$CFG_DIR/opencode.jsonc"
+fi
 
 say() { printf '  %s\n' "$*"; }
 die() { printf 'fix-opencode-compaction: %s\n' "$*" >&2; exit 1; }
@@ -26,7 +34,7 @@ if pgrep -u "$USER_NAME" -x opencode >/dev/null 2>&1 \
   die "OpenCode запущен. Закрой его (все окна/чаты) и запусти скрипт ещё раз."
 fi
 
-[ -f "$CFG" ] || die "не найден конфиг OpenCode: $CFG"
+[ -f "$CFG" ] || die "не найден конфиг OpenCode: $CFG_DIR/opencode.json(c)"
 command -v node >/dev/null 2>&1 || die "не найден node (nodejs)."
 
 if [ -d "$CFG_DIR/node_modules" ]; then
@@ -123,42 +131,66 @@ if (!isObj(cfg)) {
 }
 
 const compaction = isObj(cfg.compaction) ? cfg.compaction : {};
-cfg.compaction = { ...compaction, auto: true, background: false, keep: { tokens: 0 } };
+const keep = isObj(compaction.keep) ? compaction.keep : {};
+cfg.compaction = { ...compaction, auto: true, background: false, keep: { ...keep, tokens: 0 } };
 
-const provider = isObj(cfg.provider) ? cfg.provider : {};
+const media = isObj(cfg.media) ? cfg.media : {};
+const image = isObj(media.image) ? media.image : {};
+const nextImage = { ...image };
+if (typeof nextImage.auto_resize !== 'boolean') nextImage.auto_resize = true;
+if (typeof nextImage.max_width !== 'number') nextImage.max_width = 2000;
+if (typeof nextImage.max_height !== 'number') nextImage.max_height = 2000;
+if (typeof nextImage.max_base64_bytes !== 'number' || nextImage.max_base64_bytes > 2097152) {
+  nextImage.max_base64_bytes = 2097152;
+}
+cfg.media = { ...media, image: nextImage };
+
 const rules = [
   { id: 'tokenharbor', host: /tokenharbor\.ai/i, context: 65536, output: 8192 },
   { id: 'cheapllm', host: /cheapllm\.shop/i, context: 65536, output: 8192 },
   { id: 'ollama', host: /(?:^|[/:])localhost:11434\b/i, context: 4096, output: 2048 },
 ];
 let models = 0;
-for (const [pid, p] of Object.entries(provider)) {
-  if (!isObj(p) || !isObj(p.models)) continue;
-  const baseURL = String((isObj(p.options) && p.options.baseURL) || '');
-  const rule = rules.find((r) => r.id === pid || r.host.test(baseURL));
-  if (!rule) continue;
-  for (const m of Object.values(p.models)) {
-    if (!isObj(m)) continue;
-    const limit = isObj(m.limit) ? m.limit : {};
-    const next = { ...limit };
-    if (typeof next.context !== 'number') next.context = rule.context;
-    if (typeof next.output !== 'number') next.output = rule.output;
-    if (JSON.stringify(next) !== JSON.stringify(limit)) {
-      m.limit = next;
-      models++;
+function patchProviders(providers) {
+  if (!isObj(providers)) return;
+  for (const [pid, p] of Object.entries(providers)) {
+    if (!isObj(p) || !isObj(p.models)) continue;
+    const baseURL = String(
+      (isObj(p.settings) && p.settings.baseURL) ||
+        (isObj(p.options) && p.options.baseURL) ||
+        p.baseURL ||
+        '',
+    );
+    const rule = rules.find((r) => r.id === pid || r.host.test(baseURL));
+    if (!rule) continue;
+    for (const m of Object.values(p.models)) {
+      if (!isObj(m)) continue;
+      const limit = isObj(m.limit) ? m.limit : {};
+      const next = { ...limit };
+      if (typeof next.context !== 'number' || next.context > rule.context) next.context = rule.context;
+      if (typeof next.output !== 'number' || next.output > rule.output) next.output = rule.output;
+      if (JSON.stringify(next) !== JSON.stringify(limit)) {
+        m.limit = next;
+        models++;
+      }
     }
   }
 }
+patchProviders(cfg.provider);
+patchProviders(cfg.providers);
 
 const nextRaw = JSON.stringify(cfg, null, 2) + '\n';
 if (nextRaw === raw) {
   console.log('  Конфиг уже в нужном виде.');
 } else {
   const backup = file + '.bak-compaction';
-  fs.writeFileSync(backup, raw);
-  fs.writeFileSync(file, nextRaw);
+  if (!fs.existsSync(backup)) fs.writeFileSync(backup, raw);
+  const tmp = file + '.tmp-' + process.pid;
+  const mode = fs.statSync(file).mode & 0o777;
+  fs.writeFileSync(tmp, nextRaw, { mode });
+  fs.renameSync(tmp, file);
   console.log(`  Обновлён ${file} (резервная копия: ${backup})`);
-  console.log(`  Компактизация: auto=true, background=false, keep=0; лимиты моделей: ${models}`);
+  console.log(`  Компактизация: auto=true, background=false, keep=0; лимиты моделей: ${models}; inline-изображения <= 2 МиБ`);
 }
 NODE
 
