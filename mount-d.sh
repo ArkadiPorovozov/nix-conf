@@ -76,6 +76,29 @@ mount_is_real() {
   [ -n "$fs" ] && [ "$fs" != "autofs" ]
 }
 
+mount_is_rw() {
+  mount_is_real || return 1
+  local opts
+  opts="$(findmnt -n -o OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true)"
+  case ",$opts," in
+    *,ro,*) return 1 ;;
+  esac
+  return 0
+}
+
+# Если mount сработал, но ядро/FUSE отдали раздел только для чтения
+# (обычно грязный/гибернированный NTFS после Windows), не оставляем D:
+# в read-only, а сразу отмонтируем и пробуем следующий драйвер на запись.
+try_rw_mount() {
+  local desc="$1"
+  shift
+  try_mount "$desc" "$@" || true
+  if mount_is_real && ! mount_is_rw; then
+    warn "$desc: раздел смонтировался только для чтения — отмонтирую и пробую запись дальше."
+    sudo umount "$MOUNT_D" 2>/dev/null || true
+  fi
+}
+
 ensure_link() {
   [ "$LINK_PATH" = "$MOUNT_D" ] && return 0
   if [ -L "$LINK_PATH" ]; then
@@ -99,23 +122,26 @@ show_result() {
     say "Ссылка: $LINK_PATH -> $MOUNT_D (путь ~/D:/... работает)."
   fi
   findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null | sed 's/^/  /' || true
-  local opts
-  opts="$(findmnt -n -o OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true)"
-  case ",$opts," in
-    *,ro,*)
-      warn "раздел смонтирован только для чтения."
-      warn "Зайди в Windows, выполни powercfg /h off, затем «Завершение работы» (не перезагрузку), и снова запусти этот скрипт."
-      return 0
-      ;;
-  esac
-  [ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || warn "нет доступа на запись к $MOUNT_D"
+  if ! mount_is_rw; then
+    die "D: остался в read-only. Windows оставил NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори скрипт."
+  fi
+  [ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || die "нет доступа на запись к $MOUNT_D"
 }
 
 if mount_is_real; then
   SOURCE="$(findmnt -n -o SOURCE --mountpoint "$MOUNT_D" 2>/dev/null || true)"
-  say "D: уже смонтирован в $MOUNT_D ($SOURCE)."
-  show_result
-  exit 0
+  if mount_is_rw; then
+    say "D: уже смонтирован в $MOUNT_D ($SOURCE) на запись."
+    show_result
+    exit 0
+  fi
+  say "D: смонтирован в $MOUNT_D только для чтения; пробую перемонтировать на запись..."
+  sudo mount -o remount,rw "$MOUNT_D" 2>/dev/null || true
+  if mount_is_rw; then
+    show_result
+    exit 0
+  fi
+  sudo umount "$MOUNT_D" || die "Не удалось отмонтировать read-only $MOUNT_D."
 fi
 
 DEV="$(find_d_device || true)"
@@ -135,7 +161,6 @@ done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 sudo mkdir -p "$MOUNT_D"
 
 MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
-RO_OPTS="ro,$MOUNT_OPTS"
 MOUNT_ERRORS=""
 try_mount() {
   local desc="$1"; shift
@@ -150,28 +175,19 @@ try_mount() {
   return 1
 }
 
-say "Монтирую D: ($DEV) в $MOUNT_D..."
+say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
 # Если в fstab уже есть systemd-automount, обращение к каталогу запускает
-# штатное монтирование. Иначе пробуем ntfs3, затем ntfs-3g.
+# штатное монтирование. Иначе пробуем ntfs3, затем ntfs-3g. Read-only
+# никогда не оставляем: при ошибке скрипт падает и говорит, что чинить.
 ls -A "$MOUNT_D" >/dev/null 2>&1 || true
 if ! mount_is_real; then
-  try_mount "mount $MOUNT_D" mount "$MOUNT_D" || true
+  try_rw_mount "mount $MOUNT_D" mount "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_mount "ntfs3" mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" || true
+  try_rw_mount "ntfs3" mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_mount "ntfs-3g" mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" || true
-fi
-
-# Если запись не удалась (обычно Windows оставил NTFS «грязным» после
-# быстрого запуска/гибернации), пробуем безопасный read-only режим.
-if ! mount_is_real; then
-  say "Запись не поднялась, пробую read-only..."
-  try_mount "ntfs3 ro" mount -t ntfs3 -o "$RO_OPTS" "$DEV" "$MOUNT_D" || true
-fi
-if ! mount_is_real; then
-  try_mount "ntfs-3g ro" mount -t ntfs-3g -o "$RO_OPTS" "$DEV" "$MOUNT_D" || true
+  try_rw_mount "ntfs-3g" mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D"
 fi
 
 if ! mount_is_real; then

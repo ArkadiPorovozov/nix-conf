@@ -729,7 +729,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.10+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.11+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -798,10 +798,11 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount
 ```
 
 Скрипт также создаёт ссылку `~/D:` → `/mnt/d`, так что путь
-`~/D:/d/nix conf` указывает на тот же диск. Если NTFS остался «грязным»
-после Windows (быстрый запуск/гибернация), скрипт покажет ошибку mount,
-попробует read-only и подскажет выполнить в Windows `powercfg /h off`
-с полным завершением работы.
+`~/D:/d/nix conf` указывает на тот же диск. В read-only скрипт D: не
+оставляет: если NTFS остался «грязным» после Windows (быстрый
+запуск/гибернация), он отмонтирует такой раздел, покажет ошибку mount
+и подскажет выполнить в Windows `powercfg /h off` с полным завершением
+работы.
 `services.udisks2`, `ntfs-3g`/`ntfsfix` и поддержка NTFS также включены;
 для пользователя `eblan` правило polkit разрешает монтировать/отмонтировать
 другие файловые системы через udisks2 без пароля.
