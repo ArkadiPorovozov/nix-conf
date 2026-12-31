@@ -30,6 +30,13 @@ blk_field() {
   printf '%s\n' "$1" | sed -n "s/.*$2=\"\\([^\"]*\\)\".*/\\1/p"
 }
 
+decode_escapes() {
+  case "$1" in
+    *\\x*) printf '%b' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 device_label() {
   local dev="$1" out=""
   if command -v blkid >/dev/null 2>&1; then
@@ -38,38 +45,68 @@ device_label() {
   if [ -z "$out" ]; then
     out="$(lsblk -nro LABEL "$dev" 2>/dev/null | sed -n '1p' || true)"
   fi
-  printf '%s' "$out"
+  decode_escapes "$out" | tr -d '\r'
 }
 
 is_d_label() {
-  local l norm lower
+  local l norm
   l="$(printf '%s' "$1" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
   norm="$(printf '%s' "$l" | sed 's/[[:space:]_-][[:space:]_-]*/ /g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
-  lower="$(printf '%s' "$norm" \
-    | sed 'y/АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ/абвгдеёжзийклмнопрстуфхцчшщъыьэюя/' \
-    | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
-    "новый том"|"new volume") return 0 ;;
+  case "$norm" in
+    "Новый том"|"новый том"|"НОВЫЙ ТОМ"|"Новый Том"|"новый Том"|\
+    "New Volume"|"new volume"|"NEW VOLUME"|"New volume"|"new Volume"|\
+    *"Новый том"*|*"новый том"*|*"НОВЫЙ ТОМ"*|\
+    *"New Volume"*|*"new volume"*|*"NEW VOLUME"*)
+      return 0
+      ;;
   esac
   return 1
 }
 
 find_d_device() {
-  local line dev label fstype real_label
+  local line dev label fstype mp real_label p base d name majmin file lbl
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
     fstype="$(blk_field "$line" FSTYPE)"
+    mp="$(blk_field "$line" MOUNTPOINT)"
     case "$fstype" in
-      ntfs|ntfs3|fuseblk) ;;
+      ntfs|ntfs3|fuseblk|"") ;;
       *) continue ;;
     esac
+    label="$(decode_escapes "$label")"
+    mp="$(decode_escapes "$mp")"
     real_label="$(device_label "$dev")"
     [ -n "$real_label" ] || real_label="$label"
-    is_d_label "$real_label" || continue
-    printf '%s' "$dev"
+    if is_d_label "$real_label"; then
+      printf '%s' "$dev"
+      return 0
+    fi
+    if [ -n "$mp" ] && is_d_label "$(basename "$mp")"; then
+      printf '%s' "$dev"
+      return 0
+    fi
+  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
+  for p in /dev/disk/by-label/*; do
+    [ -e "$p" ] || continue
+    base="$(decode_escapes "$(basename "$p")")"
+    is_d_label "$base" || continue
+    printf '%s' "$(readlink -f "$p")"
     return 0
-  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE 2>/dev/null || true)
+  done
+  for d in /sys/class/block/*; do
+    [ -e "$d/partition" ] || continue
+    name="$(basename "$d")"
+    majmin="$(cat "$d/dev" 2>/dev/null || true)"
+    [ -n "$majmin" ] || continue
+    file="/run/udev/data/b$majmin"
+    [ -r "$file" ] || continue
+    lbl="$(sed -n 's/^E:ID_FS_LABEL=//p' "$file" 2>/dev/null | sed -n '1p' || true)"
+    [ -n "$lbl" ] || continue
+    is_d_label "$(decode_escapes "$lbl")" || continue
+    printf '/dev/%s' "$name"
+    return 0
+  done
   return 1
 }
 
@@ -79,22 +116,51 @@ mount_is_real() {
   [ -n "$fs" ] && [ "$fs" != "autofs" ]
 }
 
+mount_is_rw() {
+  mount_is_real || return 1
+  local opts
+  opts="$(findmnt -n -o OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true)"
+  case ",$opts," in
+    *,ro,*) return 1 ;;
+  esac
+  return 0
+}
+
+if mount_is_real && ! mount_is_rw; then
+  say "$MOUNT_D смонтирован только для чтения — отмонтирую и пробую запись..."
+  sudo umount "$MOUNT_D" || die "Не удалось отмонтировать read-only $MOUNT_D — закрой файлы на D: и повтори."
+fi
+
 if ! mount_is_real; then
-  DEV="$(find_d_device || true)"
-  [ -n "$DEV" ] || die "Не найден NTFS-раздел D: (метка «Новый том»)."
-  CUR="$(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null | sed -n '1p' || true)"
-  if [ -n "$CUR" ] && [ "$CUR" != "$MOUNT_D" ]; then
+  if [ -n "${MOUNT_D_DEV:-}" ]; then
+    [ -b "$MOUNT_D_DEV" ] || die "MOUNT_D_DEV=$MOUNT_D_DEV не является блочным устройством."
+    DEV="$MOUNT_D_DEV"
+  else
+    DEV="$(find_d_device || true)"
+  fi
+  if [ -z "$DEV" ]; then
+    [ -n "${MOUNT_D_DEV:-}" ] || lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null | sed 's/^/  /' >&2 || true
+    die "Не найден NTFS-раздел D: (метка «Новый том»). Укажи раздел вручную: MOUNT_D_DEV=/dev/nvme0n1p3 ..."
+  fi
+  while IFS= read -r CUR; do
+    [ -n "$CUR" ] || continue
+    [ "$CUR" = "$MOUNT_D" ] && continue
+    mountpoint -q "$CUR" 2>/dev/null || continue
     say "D: уже смонтирован в «$CUR»; отмонтирую перед переносом в $MOUNT_D..."
     LC_ALL=C udisksctl unmount -b "$DEV" --no-user-interaction >/dev/null 2>&1 || true
     if mountpoint -q "$CUR" 2>/dev/null; then
       sudo umount "$CUR" || die "Не удалось отмонтировать «$CUR» — закрой файлы на D: и повтори."
     fi
-  fi
-  say "Монтирую D: ($DEV) в $MOUNT_D..."
+  done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
+  say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
   sudo mkdir -p "$MOUNT_D"
   # Если в fstab уже настроен systemd-automount, обращение к каталогу
   # запускает штатное монтирование. Иначе монтируем вручную.
   ls -A "$MOUNT_D" >/dev/null 2>&1 || true
+  if mount_is_real && ! mount_is_rw; then
+    say "$MOUNT_D смонтировался только для чтения — отмонтирую и пробую запись..."
+    sudo umount "$MOUNT_D" 2>/dev/null || true
+  fi
   if ! mount_is_real; then
     MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
     if ! sudo mount "$MOUNT_D" 2>/dev/null; then
@@ -107,6 +173,10 @@ if ! mount_is_real; then
 fi
 
 mount_is_real || die "$MOUNT_D не является точкой монтирования."
+if ! mount_is_rw; then
+  sudo umount "$MOUNT_D" 2>/dev/null || true
+  die "D: смонтировался только для чтения. Windows мог оставить NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори."
+fi
 [ -r "$MOUNT_D" ] && [ -x "$MOUNT_D" ] || die "Нет доступа к $MOUNT_D."
 
 # Удобный путь ~/D: -> /mnt/d (тогда работает ~/D:/d/nix conf).

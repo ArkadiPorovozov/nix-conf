@@ -20,6 +20,13 @@ blk_field() {
   printf '%s\n' "$1" | sed -n "s/.*$2=\"\\([^\"]*\\)\".*/\\1/p"
 }
 
+decode_escapes() {
+  case "$1" in
+    *\\x*) printf '%b' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 device_label() {
   local dev="$1" out=""
   if command -v blkid >/dev/null 2>&1; then
@@ -28,43 +35,71 @@ device_label() {
   if [ -z "$out" ]; then
     out="$(lsblk -nro LABEL "$dev" 2>/dev/null | sed -n '1p' || true)"
   fi
-  printf '%s' "$out"
+  decode_escapes "$out" | tr -d '\r'
 }
 
+# Сравнение без зависимости от локали: sed y/А-Я/а-я/ в C-локали ломается.
 is_d_label() {
-  local l norm lower
+  local l norm
   l="$(printf '%s' "$1" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
   norm="$(printf '%s' "$l" | sed 's/[[:space:]_-][[:space:]_-]*/ /g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
-  lower="$(printf '%s' "$norm" \
-    | sed 'y/АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ/абвгдеёжзийклмнопрстуфхцчшщъыьэюя/' \
-    | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
-    "новый том"|"new volume") return 0 ;;
+  case "$norm" in
+    "Новый том"|"новый том"|"НОВЫЙ ТОМ"|"Новый Том"|"новый Том"|\
+    "New Volume"|"new volume"|"NEW VOLUME"|"New volume"|"new Volume"|\
+    *"Новый том"*|*"новый том"*|*"НОВЫЙ ТОМ"*|\
+    *"New Volume"*|*"new volume"*|*"NEW VOLUME"*)
+      return 0
+      ;;
   esac
   return 1
 }
 
 find_d_device() {
-  local line dev label fstype real_label p
+  local line dev label fstype mp real_label p base name majmin file lbl d
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
     fstype="$(blk_field "$line" FSTYPE)"
+    mp="$(blk_field "$line" MOUNTPOINT)"
     case "$fstype" in
       ntfs|ntfs3|fuseblk|"") ;;
       *) continue ;;
     esac
+    label="$(decode_escapes "$label")"
+    mp="$(decode_escapes "$mp")"
     real_label="$(device_label "$dev")"
     [ -n "$real_label" ] || real_label="$label"
-    is_d_label "$real_label" || continue
-    printf '%s' "$dev"
-    return 0
-  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE 2>/dev/null || true)
-  # Fallback: /dev/disk/by-label/<метка>
+    if is_d_label "$real_label"; then
+      printf '%s' "$dev"
+      return 0
+    fi
+    if [ -n "$mp" ] && is_d_label "$(basename "$mp")"; then
+      printf '%s' "$dev"
+      return 0
+    fi
+  done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true)
+
+  # Fallback 1: /dev/disk/by-label/<метка> (пробелы udev кодирует как \x20)
   for p in /dev/disk/by-label/*; do
     [ -e "$p" ] || continue
-    is_d_label "$(basename "$p")" || continue
+    base="$(decode_escapes "$(basename "$p")")"
+    is_d_label "$base" || continue
     printf '%s' "$(readlink -f "$p")"
+    return 0
+  done
+
+  # Fallback 2: база udev (если blkid/lsblk не отдали метку без root)
+  for d in /sys/class/block/*; do
+    [ -e "$d/partition" ] || continue
+    name="$(basename "$d")"
+    majmin="$(cat "$d/dev" 2>/dev/null || true)"
+    [ -n "$majmin" ] || continue
+    file="/run/udev/data/b$majmin"
+    [ -r "$file" ] || continue
+    lbl="$(sed -n 's/^E:ID_FS_LABEL=//p' "$file" 2>/dev/null | sed -n '1p' || true)"
+    [ -n "$lbl" ] || continue
+    is_d_label "$(decode_escapes "$lbl")" || continue
+    printf '/dev/%s' "$name"
     return 0
   done
   return 1
@@ -123,7 +158,8 @@ show_result() {
   fi
   findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null | sed 's/^/  /' || true
   if ! mount_is_rw; then
-    die "D: остался в read-only. Windows оставил NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори скрипт."
+    sudo umount "$MOUNT_D" 2>/dev/null || true
+    die "D: смонтировался в read-only и отмонтирован. Windows оставил NTFS грязным/в гибернации — выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори скрипт."
   fi
   [ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || die "нет доступа на запись к $MOUNT_D"
 }
@@ -144,8 +180,22 @@ if mount_is_real; then
   sudo umount "$MOUNT_D" || die "Не удалось отмонтировать read-only $MOUNT_D."
 fi
 
-DEV="$(find_d_device || true)"
-[ -n "$DEV" ] || die "Не найден NTFS-раздел D: (метка «Новый том»). Проверь: lsblk -o NAME,LABEL,FSTYPE,MOUNTPOINT"
+if [ -n "${MOUNT_D_DEV:-}" ]; then
+  [ -b "$MOUNT_D_DEV" ] || die "MOUNT_D_DEV=$MOUNT_D_DEV не является блочным устройством."
+  DEV="$MOUNT_D_DEV"
+else
+  DEV="$(find_d_device || true)"
+fi
+if [ -z "$DEV" ]; then
+  printf '%s\n' "mount-d: не найден NTFS-раздел D: (метка «Новый том»)." >&2
+  if command -v lsblk >/dev/null 2>&1; then
+    lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null | sed 's/^/  /' >&2 || true
+  fi
+  if [ -d /dev/disk/by-label ]; then
+    ls -l /dev/disk/by-label 2>/dev/null | sed 's/^/  /' >&2 || true
+  fi
+  die "Если D: — это /dev/nvme0n1p3, запусти: MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh)"
+fi
 
 while IFS= read -r CUR; do
   [ -n "$CUR" ] || continue
@@ -180,6 +230,10 @@ say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
 # штатное монтирование. Иначе пробуем ntfs3, затем ntfs-3g. Read-only
 # никогда не оставляем: при ошибке скрипт падает и говорит, что чинить.
 ls -A "$MOUNT_D" >/dev/null 2>&1 || true
+if mount_is_real && ! mount_is_rw; then
+  warn "автомонтирование $MOUNT_D отдало read-only — перемонтирую на запись."
+  sudo umount "$MOUNT_D" 2>/dev/null || true
+fi
 if ! mount_is_real; then
   try_rw_mount "mount $MOUNT_D" mount "$MOUNT_D"
 fi
