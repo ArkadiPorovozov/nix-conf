@@ -2,14 +2,19 @@
 # Remount the shared Windows NTFS disk D: at /mnt/d without reboot or GUI.
 # If D: is already mounted by udisks (e.g. /run/media/.../Новый том),
 # this script unmounts it and mounts it at /mnt/d owned by the current user.
+# Also creates ~/D: -> /mnt/d so paths like ~/D:/d/nix conf work.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash
 set -euo pipefail
 
 MOUNT_D="${MOUNT_D:-/mnt/d}"
+LINK_PATH="${D_LINK_PATH:-$HOME/D:}"
 say() { printf '  %s\n' "$*"; }
+warn() { printf '  Внимание: %s\n' "$*" >&2; }
 die() { printf 'mount-d: %s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -ne 0 ] || die "Запусти от обычного пользователя, не через sudo."
 
 blk_field() {
   printf '%s\n' "$1" | sed -n "s/.*$2=\"\\([^\"]*\\)\".*/\\1/p"
@@ -40,13 +45,13 @@ is_d_label() {
 }
 
 find_d_device() {
-  local line dev label fstype real_label
+  local line dev label fstype real_label p
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
     label="$(blk_field "$line" LABEL)"
     fstype="$(blk_field "$line" FSTYPE)"
     case "$fstype" in
-      ntfs|ntfs3|fuseblk) ;;
+      ntfs|ntfs3|fuseblk|"") ;;
       *) continue ;;
     esac
     real_label="$(device_label "$dev")"
@@ -55,6 +60,13 @@ find_d_device() {
     printf '%s' "$dev"
     return 0
   done < <(lsblk -P -p -n -o NAME,LABEL,FSTYPE 2>/dev/null || true)
+  # Fallback: /dev/disk/by-label/<метка>
+  for p in /dev/disk/by-label/*; do
+    [ -e "$p" ] || continue
+    is_d_label "$(basename "$p")" || continue
+    printf '%s' "$(readlink -f "$p")"
+    return 0
+  done
   return 1
 }
 
@@ -64,19 +76,55 @@ mount_is_real() {
   [ -n "$fs" ] && [ "$fs" != "autofs" ]
 }
 
+ensure_link() {
+  [ "$LINK_PATH" = "$MOUNT_D" ] && return 0
+  if [ -L "$LINK_PATH" ]; then
+    ln -sfn "$MOUNT_D" "$LINK_PATH"
+  elif [ -e "$LINK_PATH" ]; then
+    if [ -d "$LINK_PATH" ] && [ -z "$(ls -A "$LINK_PATH" 2>/dev/null)" ]; then
+      rmdir "$LINK_PATH" && ln -s "$MOUNT_D" "$LINK_PATH"
+    else
+      warn "путь $LINK_PATH уже занят, ссылку не создал"
+    fi
+  else
+    ln -s "$MOUNT_D" "$LINK_PATH"
+  fi
+}
+
+show_result() {
+  mount_is_real || die "$MOUNT_D не является точкой монтирования."
+  ensure_link || true
+  say "Готово: D: смонтирован в $MOUNT_D."
+  if [ -L "$LINK_PATH" ]; then
+    say "Ссылка: $LINK_PATH -> $MOUNT_D (путь ~/D:/... работает)."
+  fi
+  findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null | sed 's/^/  /' || true
+  local opts
+  opts="$(findmnt -n -o OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true)"
+  case ",$opts," in
+    *,ro,*)
+      warn "раздел смонтирован только для чтения."
+      warn "Зайди в Windows, выполни powercfg /h off, затем «Завершение работы» (не перезагрузку), и снова запусти этот скрипт."
+      return 0
+      ;;
+  esac
+  [ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || warn "нет доступа на запись к $MOUNT_D"
+}
+
 if mount_is_real; then
   SOURCE="$(findmnt -n -o SOURCE --mountpoint "$MOUNT_D" 2>/dev/null || true)"
   say "D: уже смонтирован в $MOUNT_D ($SOURCE)."
-  [ -r "$MOUNT_D" ] && [ -x "$MOUNT_D" ] || die "Нет доступа к $MOUNT_D."
+  show_result
   exit 0
 fi
 
 DEV="$(find_d_device || true)"
-[ -n "$DEV" ] || die "Не найден NTFS-раздел D: (метка «Новый том»)."
+[ -n "$DEV" ] || die "Не найден NTFS-раздел D: (метка «Новый том»). Проверь: lsblk -o NAME,LABEL,FSTYPE,MOUNTPOINT"
 
 while IFS= read -r CUR; do
   [ -n "$CUR" ] || continue
   [ "$CUR" = "$MOUNT_D" ] && continue
+  mountpoint -q "$CUR" 2>/dev/null || continue
   say "D: уже смонтирован в «$CUR»; отмонтирую и переношу в $MOUNT_D..."
   LC_ALL=C udisksctl unmount -b "$DEV" --no-user-interaction >/dev/null 2>&1 || true
   if mountpoint -q "$CUR" 2>/dev/null; then
@@ -85,25 +133,59 @@ while IFS= read -r CUR; do
 done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 
 sudo mkdir -p "$MOUNT_D"
+
+MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
+RO_OPTS="ro,$MOUNT_OPTS"
+MOUNT_ERRORS=""
+try_mount() {
+  local desc="$1"; shift
+  local err
+  err="$(mktemp)"
+  if sudo "$@" >/dev/null 2>"$err"; then
+    rm -f "$err"
+    return 0
+  fi
+  MOUNT_ERRORS="${MOUNT_ERRORS}${desc}: $(tr '\n' ' ' <"$err")"$'\n'
+  rm -f "$err"
+  return 1
+}
+
 say "Монтирую D: ($DEV) в $MOUNT_D..."
 # Если в fstab уже есть systemd-automount, обращение к каталогу запускает
-# штатное монтирование. Иначе монтируем напрямую как ntfs3 / ntfs-3g.
+# штатное монтирование. Иначе пробуем ntfs3, затем ntfs-3g.
 ls -A "$MOUNT_D" >/dev/null 2>&1 || true
 if ! mount_is_real; then
-  MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
-  if ! sudo mount "$MOUNT_D" 2>/dev/null; then
-    if ! sudo mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" 2>/dev/null; then
-      sudo mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" \
-        || die "Не удалось смонтировать D: в $MOUNT_D. В Windows выполни powercfg /h off (быстрый запуск/гибернация оставляют NTFS грязным) и повтори."
-    fi
-  fi
+  try_mount "mount $MOUNT_D" mount "$MOUNT_D" || true
+fi
+if ! mount_is_real; then
+  try_mount "ntfs3" mount -t ntfs3 -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" || true
+fi
+if ! mount_is_real; then
+  try_mount "ntfs-3g" mount -t ntfs-3g -o "$MOUNT_OPTS" "$DEV" "$MOUNT_D" || true
 fi
 
-mount_is_real || die "$MOUNT_D не является точкой монтирования."
-[ -r "$MOUNT_D" ] && [ -w "$MOUNT_D" ] || die "Нет доступа на запись к $MOUNT_D."
+# Если запись не удалась (обычно Windows оставил NTFS «грязным» после
+# быстрого запуска/гибернации), пробуем безопасный read-only режим.
+if ! mount_is_real; then
+  say "Запись не поднялась, пробую read-only..."
+  try_mount "ntfs3 ro" mount -t ntfs3 -o "$RO_OPTS" "$DEV" "$MOUNT_D" || true
+fi
+if ! mount_is_real; then
+  try_mount "ntfs-3g ro" mount -t ntfs-3g -o "$RO_OPTS" "$DEV" "$MOUNT_D" || true
+fi
 
-say "Готово: D: смонтирован в $MOUNT_D."
-findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null | sed 's/^/  /' || true
-case ",$(findmnt -n -o OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true)," in
-  *,ro,*) say "Внимание: раздел смонтирован только для чтения." ;;
-esac
+if ! mount_is_real; then
+  printf '%s\n' "mount-d: не удалось смонтировать $DEV в $MOUNT_D" >&2
+  if [ -n "$MOUNT_ERRORS" ]; then
+    printf '%s' "$MOUNT_ERRORS" | sed 's/^/  ошибка: /' >&2
+  fi
+  if command -v lsblk >/dev/null 2>&1; then
+    lsblk -o NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT "$DEV" 2>/dev/null | sed 's/^/  /' >&2 || true
+  fi
+  if command -v dmesg >/dev/null 2>&1; then
+    sudo dmesg 2>/dev/null | grep -iE 'ntfs|I/O error|nvme' | tail -n 12 | sed 's/^/  dmesg: /' >&2 || true
+  fi
+  die "Windows мог оставить NTFS в гибернации/грязном состоянии. Выполни в Windows: powercfg /h off, затем «Завершение работы» (не перезагрузку), и повтори."
+fi
+
+show_result

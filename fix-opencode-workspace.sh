@@ -109,6 +109,14 @@ fi
 mount_is_real || die "$MOUNT_D не является точкой монтирования."
 [ -r "$MOUNT_D" ] && [ -x "$MOUNT_D" ] || die "Нет доступа к $MOUNT_D."
 
+# Удобный путь ~/D: -> /mnt/d (тогда работает ~/D:/d/nix conf).
+LINK_PATH="${OPENCODE_D_LINK:-$HOME/D:}"
+if [ -L "$LINK_PATH" ]; then
+  ln -sfn "$MOUNT_D" "$LINK_PATH"
+elif [ ! -e "$LINK_PATH" ]; then
+  ln -s "$MOUNT_D" "$LINK_PATH" 2>/dev/null || true
+fi
+
 say "D: смонтирован в $MOUNT_D"
 say "Обновляю пути OpenCode: D:/... -> $MOUNT_D/..."
 
