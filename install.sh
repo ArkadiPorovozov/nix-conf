@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-01.2"
+INSTALLER_BUILD="2027-01-01.3"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"

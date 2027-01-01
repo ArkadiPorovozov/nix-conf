@@ -797,7 +797,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2027-01-01.2+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-01.3+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
