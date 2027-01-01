@@ -62,24 +62,7 @@ mount_is_writable() {
   return 0
 }
 
-if ! mount_is_writable; then
-  # The permanent service may not have been triggered yet; try once without
-  # blocking on an interactive sudo password.
-  if command -v systemctl >/dev/null 2>&1 \
-     && systemctl cat mount-d-nixos.service >/dev/null 2>&1; then
-    say "D: ещё не готов — запускаю mount-d-nixos.service..."
-    systemctl --no-ask-password restart mount-d-nixos.service >/dev/null 2>&1 \
-      || sudo -n systemctl restart mount-d-nixos.service >/dev/null 2>&1 \
-      || true
-    i=0
-    while [ "$i" -lt 15 ]; do
-      mount_is_writable && break
-      sleep 1
-      i=$((i + 1))
-    done
-  fi
-fi
-mount_is_writable || die "D: не смонтирован на запись в $MOUNT_D. Выбери в установщике «Починить/перемонтировать D:»."
+mount_is_writable || die "D: не смонтирован на запись в $MOUNT_D. Проверь: sudo systemctl status mnt-d.mount; при необходимости выбери в установщике «Починить/перемонтировать D:»."
 
 mkdir -p "$TARGET_ROOT"
 

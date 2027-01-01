@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Remount the shared Windows NTFS disk D: at /mnt/d without reboot or GUI.
-# If D: is already mounted by udisks (e.g. /run/media/.../Новый том),
-# this script unmounts it and mounts it at /mnt/d owned by the current user.
-# Also creates ~/D: -> /mnt/d so paths like ~/D:/d/nix conf work.
+# Manual diagnostic/repair helper: normal mounts are handled by the standard
+# NixOS fileSystems."/mnt/d" entry (mnt-d.mount). If D: is already mounted
+# by udisks (e.g. /run/media/.../Новый том), this script unmounts/moves it
+# and mounts it at /mnt/d owned by the current user. Also creates
+# ~/D: -> /mnt/d so paths like ~/D:/d/nix conf work.
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash

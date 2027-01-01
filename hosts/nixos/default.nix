@@ -1,7 +1,5 @@
 {
-  config,
   lib,
-  pkgs,
   ...
 }:
 {
@@ -150,17 +148,6 @@
         return polkit.Result.YES;
       }
     });
-    /* Разрешаем eblan перезапускать сервис монтирования D: без пароля:
-       обёртка opencode сама поднимает /mnt/d, если диск ещё не смонтирован. */
-    polkit.addRule(function(action, subject) {
-      if (action.id == "org.freedesktop.systemd1.manage-units" &&
-          subject.user == "eblan") {
-        var unit = action.lookup("unit");
-        if (unit == "mount-d-nixos.service" || unit == "mount-d-watchdog.service") {
-          return polkit.Result.YES;
-        }
-      }
-    });
   '';
 
   # wifi/bt/видео-прошивки
@@ -172,78 +159,14 @@
   boot.supportedFilesystems = [ "ntfs" ];
   boot.kernelModules = [ "ntfs3" "fuse" ];
 
-  # Общий диск D: доступен как обычная рабочая директория /mnt/d.
-  # Его монтирует mount-d-boot.sh (systemd oneshot), а не fileSystems.label:
-  # udev кодирует пробел в /dev/disk/by-label как \x20, а NixOS fstab как
-  # \040, из-за чего label="Новый том" не находил устройство и D: оставался
-  # несмонтированным. install.sh записывает точный UUID/PARTUUID раздела в
-  # disk-d.nix, скрипт находит его по UUID, затем по метке/udev, ждёт появления
-  # раздела при загрузке, монтирует на запись (ntfs3 force, затем ntfs-3g
-  # recover/remove_hiberfile), проверяет реальную запись от eblan и никогда
-  # не оставляет read-only. Udev запускает сервис при появлении раздела,
-  # watchdog-таймер раз в 5 минут возвращает D: на место, если он отвалился.
-  # Udisks2 этот раздел игнорирует, чтобы NTFS не оказался смонтирован дважды.
-  systemd.services.mount-d-nixos = {
-    description = "Mount shared Windows disk D: read-write at /mnt/d";
-    wantedBy = [ "multi-user.target" ];
-    after = [
-      "local-fs.target"
-      "systemd-udevd.service"
-      "systemd-modules-load.service"
-    ];
-    # Диск должен быть готов до входа в сессию, иначе первый же запуск
-    # OpenCode/проводника может увидеть висячую ссылку на /mnt/d.
-    before = [
-      "greetd.service"
-      "display-manager.service"
-    ];
-    path = with pkgs; [
-      bash
-      coreutils
-      util-linux
-      gnused
-      kmod
-      ntfs3g
-    ];
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${../../mount-d-boot.sh}";
-      TimeoutStartSec = 120;
-    };
-  };
-  systemd.services.mount-d-watchdog = {
-    description = "Keep shared Windows disk D: mounted read-write at /mnt/d";
-    after = [ "mount-d-nixos.service" ];
-    path = config.systemd.services.mount-d-nixos.path;
-    # Pass the exact D: UUID/PARTUUID to the watchdog too, but drop PATH:
-    # the systemd module already generates PATH from `path`, and defining it
-    # twice caused a conflicting-definition build error.
-    environment = (lib.filterAttrs (name: _: name != "PATH")
-      config.systemd.services.mount-d-nixos.environment) // {
-        MOUNT_D_QUIET = "1";
-      };
-    serviceConfig = {
-      Type = "oneshot";
-      ExecStart = "${pkgs.bash}/bin/bash ${../../mount-d-boot.sh}";
-      TimeoutStartSec = 120;
-    };
-  };
-  systemd.timers.mount-d-watchdog = {
-    description = "Re-check shared D: mount every 5 minutes";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "1min";
-      OnUnitInactiveSec = "5min";
-      AccuracySec = "30s";
-      Unit = "mount-d-watchdog.service";
-    };
-  };
-  services.udev.extraRules = ''
-    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ENV{UDISKS_IGNORE}="1"
-    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="New Volume", ENV{UDISKS_IGNORE}="1"
-    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="mount-d-nixos.service"
-    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="New Volume", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="mount-d-nixos.service"
-  '';
+  # Общий диск D: монтируется штатной записью fileSystems."/mnt/d" из
+  # hosts/nixos/disk-d.nix: install.sh записывает туда точный UUID/PARTUUID
+  # NTFS-раздела, поэтому метка с пробелом/кириллицей ни на что не влияет.
+  # systemd сам создаёт mnt-d.mount и поднимает его при загрузке до входа
+  # в сессию. Опции rw,force,uid/gid,umask,nofail заданы в disk-d.nix:
+  # force позволяет писать после Windows/Fast Startup с dirty-флагом, а
+  # nofail не блокирует загрузку, если диска нет. Отдельных сервисов,
+  # watchdog и udev-правил для D: нет.
 
   system.stateVersion = "26.11";
 }

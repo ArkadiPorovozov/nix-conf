@@ -36,9 +36,8 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, перенос OpenCode на D:, починка/импорт OpenCode, запуск файлов и приложений), копирует конфиг, подхватывает железо, делает switch |
-| `mount-d.sh` | NixOS: ручной ремонт/ремонт D: в `/mnt/d` без ребута (диагностика, если сервис не смог) |
-| `mount-d-boot.sh` | NixOS: systemd `mount-d-nixos` + watchdog: находит D: по UUID/метке/udev, монтирует на запись в `/mnt/d` и сам восстанавливает монтирование |
-| `hosts/nixos/disk-d.nix` | NixOS: UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт → поиск по метке) |
+| `mount-d.sh` | NixOS: ручная диагностика/ремонт D: в `/mnt/d` без ребута (если штатный `mnt-d.mount` не поднялся) |
+| `hosts/nixos/disk-d.nix` | NixOS: штатный `fileSystems."/mnt/d"` с точным UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт) |
 | `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
 | `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended/busy-сессии, прерывание in-flight jobs/инструментов/assistant/compaction, вкладки гигантских сессий) |
 | `fix-opencode-workspace.sh` | NixOS: ручная починка путей и состояния OpenCode после переноса с Windows |
@@ -127,10 +126,12 @@ manage-bde -status C:
 * `services.udisks2` включён: D: виден в PCManFM и монтируется через
   `udisksctl mount -b /dev/disk/by-label/<метка>` (метку смотри `lsblk -f`).
   Для NTFS установлены `ntfs-3g`/`ntfsfix`, поддержка `ntfs` включена в NixOS.
-* После обновления конфига D: монтируется при загрузке в `/mnt/d` как обычный
-  том на запись (`ntfs3`, `rw,force`, `nofail`). Dirty-флаг после
-  Windows/Fast Startup не переводит его в read-only: скрипт `mount-d.sh`
-  дополнительно пробует `ntfs3 force` и `ntfs-3g recover/remove_hiberfile`.
+* После обновления конфига D: монтируется при загрузке в `/mnt/d` штатной
+  записью NixOS `fileSystems."/mnt/d"` (systemd-юнит `mnt-d.mount`):
+  `ntfs3`, `rw,force,uid=1000,gid=100,umask=022,nofail`, ожидание устройства
+  до 30 с. `force` позволяет писать после Windows/Fast Startup с dirty-флагом,
+  `nofail` не блокирует загрузку, если диска нет. Отдельных сервисов,
+  watchdog и udev-правил для D: нет.
 * Перед выключением/перезагрузкой NixOS закрывай файлы на D: и делай
   штатное завершение (меню `Mod+Shift+Delete` → Shut Down/Restart), не
   выключай питание. Не гибернируй NixOS с примонтированным D:.
@@ -797,7 +798,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2027-01-01.4+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-01.5+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -930,57 +931,54 @@ journalctl -u zapret -f
 
 ### Dual-boot и диски
 
-Установщик не трогает и не форматирует разделы Windows, но общий D:
-(метка «Новый том») постоянно смонтирован в `/mnt/d` как обычный доступный на
-запись том: `ntfs3` с `force`, владелец `eblan` (uid 1000), права 755/644.
-`install.sh` один раз определяет UUID/PARTUUID NTFS-раздела D: и записывает
-его в `hosts/nixos/disk-d.nix` — `mount-d-nixos` (`mount-d-boot.sh`) находит
-раздел по UUID, а если файл пустой/метка изменилась — по сохранённому в
-`/var/lib/mount-d-nixos/d-identity` кэшу или по метке через
-`lsblk`/`blkid`/udev (с декодированием `\xHH` и кириллицы). Сервис стартует
-при загрузке до `greetd` (диск готов раньше входа в сессию) и по udev-событию
-появления раздела, ждёт диск до 30 секунд, переносит его из
-`/run/media/...` в `/mnt/d` (занятый том переносится через `mount --move` без
-отмонтирования), пробует `ntfs3 force`, затем `ntfs-3g`
-`recover`/`remove_hiberfile`/`force`, проверяет реальную запись от
-пользователя и при неудаче отмонтирует раздел, не оставляя read-only.
-`force` позволяет монтировать на запись NTFS с dirty-флагом после
-Windows/Fast Startup. Watchdog-таймер раз в 5 минут проверяет `/mnt/d` и
-возвращает монтирование, если оно пропало или стало read-only. Home-manager
-при каждом rebuild создаёт/обновляет ссылку `~/D:` → `/mnt/d`, так что путь
-`~/D:/d/nix conf` указывает на тот же диск. Udisks2 этот раздел игнорирует,
-чтобы NTFS не монтировался дважды. После успешного switch установщик
-перезапускает `mount-d-nixos.service`, при неудаче сам запускает `mount-d.sh`
-и включает watchdog, чтобы D: был смонтирован сразу, без ребута и без ручных
-действий.
+Установщик не трогает и не форматирует разделы Windows. Общий D: (метка
+«Новый том») монтируется штатной NixOS-записью `fileSystems."/mnt/d"` —
+никаких отдельных сервисов, watchdog, udev-правил и polkit для монтирования
+нет. `install.sh` определяет UUID/PARTUUID NTFS-раздела D: и записывает в
+`hosts/nixos/disk-d.nix`:
 
-Обёртка `opencode` перед запуском проверяет `/mnt/d`: если диск ещё не
-смонтирован, она перезапускает `mount-d-nixos.service` (правило polkit
-разрешает `eblan` управлять только этим сервисом без пароля), ждёт записи и
-чинит/создаёт ссылки на D:. При реальной ошибке монтирования выводится
-понятное сообщение вместо `ENOENT ... mkdir .../opencode/log`; висячая
-ссылка не отдаётся OpenCode.
+* `device = "/dev/disk/by-uuid/..."` (или `by-partuuid`, если UUID пуст) —
+  метка с пробелом/кириллицей больше ни на что не влияет;
+* `fsType = "ntfs3"`, опции `rw`, `force`, `uid=1000`, `gid=100`,
+  `umask=022`, `nofail`, `x-systemd.device-timeout=30s`;
+* systemd сам создаёт `mnt-d.mount` и поднимает `/mnt/d` при загрузке до
+  входа в сессию; `nofail` не блокирует загрузку, если диска нет;
+* `force` позволяет монтировать NTFS на запись после Windows/Fast Startup
+  с dirty-флагом;
+* при обновлении установщик сохраняет UUID/PARTUUID из старого `disk-d.nix`
+  (и из старого кэша `/var/lib/mount-d-nixos/d-identity`), даже если метка
+  изменилась или раздел не найден по метке.
 
-Важно: fstab-запись по метке с пробелом не используется — udev кодирует
-пробел в `/dev/disk/by-label` как `\x20`, а fstab как `\040`. Если D: уже
-смонтирован udisks в `/run/media/...` или оказался read-only (например,
-сервис ещё не успел после ручного вмешательства), перемонтировать его в
-`/mnt/d` без ребута и ручных кликов можно так:
+Home-manager при каждом rebuild создаёт/обновляет ссылку `~/D:` → `/mnt/d`,
+так что путь `~/D:/d/nix conf` указывает на тот же диск. После успешного
+switch установщик, если `/mnt/d` ещё не смонтирован, запускает штатный
+`mnt-d.mount` (или `sudo mount /mnt/d`) и выводит статус при ошибке.
+
+Обёртка `opencode` перед запуском проверяет, что `/mnt/d` реально смонтирован
+на запись, и при необходимости переносит/чинит ссылки `~/.local/share/opencode`
+и `~/.local/state/opencode` на `/mnt/d/opencode`. Если диск не смонтирован,
+выводится понятное сообщение вместо `ENOENT ... mkdir .../opencode/log`;
+висячая ссылка не отдаётся OpenCode. Никаких перезапусков сервисов обёртка
+не делает.
+
+Если D: уже смонтирован udisks в `/run/media/...` или штатный `mnt-d.mount`
+не поднялся, можно вручную перемонтировать его в `/mnt/d` без ребута:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash
 ```
 
-Скрипт также создаёт ссылку `~/D:` → `/mnt/d` и не оставляет read-only:
-пробует `ntfs3` с `force`, затем `ntfs-3g` с `recover`, `remove_hiberfile` и
-`force` (крайний случай для dirty/hibernated-тома), проверяет реальную
-запись от пользователя и при неудаче отмонтирует раздел, показав ошибки
-драйверов. Метка «Новый том» ищется в `lsblk`/`blkid`/udev с декодированием
-`\xHH`; если автоопределение не сработало, скрипт печатает `lsblk`, а раздел
-можно указать вручную: `MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL ...)`.
-`services.udisks2`, `ntfs-3g`/`ntfsfix` и поддержка NTFS также включены;
-для пользователя `eblan` правило polkit разрешает монтировать/отмонтировать
-другие файловые системы через udisks2 без пароля.
+Скрипт создаёт ссылку `~/D:` → `/mnt/d`, переносит занятое монтирование через
+`mount --move`, не оставляет read-only: пробует `ntfs3` с `force`, затем
+`ntfs-3g` с `recover`, `remove_hiberfile` и `force` (крайний случай для
+dirty/hibernated-тома), проверяет реальную запись от пользователя и при
+неудаче отмонтирует раздел, показав ошибки драйверов. Метка «Новый том»
+ищется в `lsblk`/`blkid`/udev с декодированием `\xHH`; если автоопределение
+не сработало, скрипт печатает `lsblk`, а раздел можно указать вручную:
+`MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL ...)`. `services.udisks2`,
+`ntfs-3g`/`ntfsfix` и поддержка NTFS также включены; для пользователя `eblan`
+правило polkit разрешает монтировать/отмонтировать другие файловые системы
+через udisks2 без пароля.
 
 ### Firefox
 

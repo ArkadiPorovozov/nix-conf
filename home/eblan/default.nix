@@ -206,9 +206,9 @@ let
       set +a
     fi
     # Сессия/база OpenCode живут на общем D: (/mnt/d/opencode), а стандартные
-    # каталоги — ссылки на них. Перед запуском гарантируем, что D: реально
-    # смонтирован на запись: если сервис ещё не отработал, перезапускаем его
-    # (polkit-правило разрешает eblan делать это без пароля) и ждём /mnt/d.
+    # каталоги — ссылки на них. D: монтируется штатно при загрузке
+    # (fileSystems."/mnt/d" → mnt-d.mount); обёртка только проверяет, что
+    # /mnt/d реально смонтирован на запись, и не отдаёт висячую ссылку.
     oc_data="$HOME/.local/share/opencode"
     oc_state="$HOME/.local/state/opencode"
     d_ready() {
@@ -222,22 +222,9 @@ let
       esac
       [ -w /mnt/d ]
     }
-    ensure_d_mount() {
-      d_ready && return 0
-      if command -v systemctl >/dev/null 2>&1; then
-        systemctl --no-ask-password restart mount-d-nixos.service >/dev/null 2>&1 || true
-        oc_try=0
-        while [ "$oc_try" -lt 15 ]; do
-          d_ready && return 0
-          ${pkgs.coreutils}/bin/sleep 1
-          oc_try=$((oc_try + 1))
-        done
-      fi
-      d_ready
-    }
     if [ ! -L "$oc_data" ] || [ ! -L "$oc_state" ] \
        || [ ! -d "$oc_data" ] || [ ! -d "$oc_state" ]; then
-      if ensure_d_mount \
+      if d_ready \
          && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
         printf 'OpenCode: переношу/проверяю данные на D: (/mnt/d/opencode)...\n' >&2
         ${pkgs.bash}/bin/bash ${../../move-opencode-to-d.sh} --quiet \
@@ -245,11 +232,11 @@ let
       fi
     fi
     # Не отдаём OpenCode висячую ссылку: вместо непонятного ENOENT показываем
-    # причину. Если D: так и не поднялся, данные на диске не трогаем.
+    # причину. Если D: не смонтирован, данные на диске не трогаем.
     if { [ -L "$oc_data" ] && [ ! -d "$oc_data" ]; } \
        || { [ -L "$oc_state" ] && [ ! -d "$oc_state" ]; }; then
       printf 'OpenCode: D: не смонтирован на запись в /mnt/d — ссылка на данные ведёт в пустоту.\n' >&2
-      printf 'OpenCode: проверь D: пунктом 2 в установщике или: sudo systemctl status mount-d-nixos.service\n' >&2
+      printf 'OpenCode: проверь: sudo systemctl status mnt-d.mount && sudo mount /mnt/d\n' >&2
       exit 1
     fi
     if { [ -L "$oc_data" ] && [ ! -w "$oc_data" ]; } \

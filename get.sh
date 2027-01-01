@@ -16,7 +16,7 @@ set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
-MIN_BUILD="2027-01-01.4"
+MIN_BUILD="2027-01-01.5"
 
 f="$(mktemp)"
 valid="$(mktemp)"
