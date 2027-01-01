@@ -206,17 +206,56 @@ let
       set +a
     fi
     # Сессия/база OpenCode живут на общем D: (/mnt/d/opencode), а стандартные
-    # каталоги — ссылки на них. Если перенос ещё не сделан (например, rebuild
-    # прошёл при открытом OpenCode), безопасно переносим перед первым запуском,
-    # пока ни один процесс libexec/opencode не работает.
+    # каталоги — ссылки на них. Перед запуском гарантируем, что D: реально
+    # смонтирован на запись: если сервис ещё не отработал, перезапускаем его
+    # (polkit-правило разрешает eblan делать это без пароля) и ждём /mnt/d.
     oc_data="$HOME/.local/share/opencode"
     oc_state="$HOME/.local/state/opencode"
-    if { [ ! -L "$oc_data" ] || [ ! -L "$oc_state" ]; } \
-      && [ -d /mnt/d ] && [ -w /mnt/d ] \
-      && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
-      printf 'OpenCode: переношу сессию/данные на D: (/mnt/d/opencode)...\n' >&2
-      ${pkgs.bash}/bin/bash ${../../move-opencode-to-d.sh} --quiet \
-        || printf 'OpenCode: не удалось перенести данные на D:, продолжаю с локальными данными.\n' >&2
+    d_ready() {
+      [ -d /mnt/d ] || return 1
+      oc_d_fs="$(${pkgs.util-linux}/bin/findmnt -n -o FSTYPE --mountpoint /mnt/d 2>/dev/null || true)"
+      [ -n "$oc_d_fs" ] && [ "$oc_d_fs" != "autofs" ] || return 1
+      oc_d_opts="$(${pkgs.util-linux}/bin/findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
+      case ",$oc_d_opts," in
+        *,rw,*) ;;
+        *) return 1 ;;
+      esac
+      [ -w /mnt/d ]
+    }
+    ensure_d_mount() {
+      d_ready && return 0
+      if command -v systemctl >/dev/null 2>&1; then
+        systemctl --no-ask-password restart mount-d-nixos.service >/dev/null 2>&1 || true
+        oc_try=0
+        while [ "$oc_try" -lt 15 ]; do
+          d_ready && return 0
+          ${pkgs.coreutils}/bin/sleep 1
+          oc_try=$((oc_try + 1))
+        done
+      fi
+      d_ready
+    }
+    if [ ! -L "$oc_data" ] || [ ! -L "$oc_state" ] \
+       || [ ! -d "$oc_data" ] || [ ! -d "$oc_state" ]; then
+      if ensure_d_mount \
+         && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
+        printf 'OpenCode: переношу/проверяю данные на D: (/mnt/d/opencode)...\n' >&2
+        ${pkgs.bash}/bin/bash ${../../move-opencode-to-d.sh} --quiet \
+          || printf 'OpenCode: не удалось перенести данные на D:, продолжаю с локальными данными.\n' >&2
+      fi
+    fi
+    # Не отдаём OpenCode висячую ссылку: вместо непонятного ENOENT показываем
+    # причину. Если D: так и не поднялся, данные на диске не трогаем.
+    if { [ -L "$oc_data" ] && [ ! -d "$oc_data" ]; } \
+       || { [ -L "$oc_state" ] && [ ! -d "$oc_state" ]; }; then
+      printf 'OpenCode: D: не смонтирован на запись в /mnt/d — ссылка на данные ведёт в пустоту.\n' >&2
+      printf 'OpenCode: проверь D: пунктом 2 в установщике или: sudo systemctl status mount-d-nixos.service\n' >&2
+      exit 1
+    fi
+    if { [ -L "$oc_data" ] && [ ! -w "$oc_data" ]; } \
+       || { [ -L "$oc_state" ] && [ ! -w "$oc_state" ]; }; then
+      printf 'OpenCode: каталог данных на D: недоступен для записи — проверь D: (пункт 2 в установщике).\n' >&2
+      exit 1
     fi
     if [ ! -e "$oc_state/.win98-state-fixed-v2" ] \
       && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then

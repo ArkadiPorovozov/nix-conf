@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-01.3"
+INSTALLER_BUILD="2027-01-01.4"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -113,7 +113,9 @@ tty_read() {
 }
 d_mount_ready() {
   [ -d /mnt/d ] || return 1
-  local opts probe
+  local fstype opts probe
+  fstype="$(findmnt -n -o FSTYPE --mountpoint /mnt/d 2>/dev/null || true)"
+  [ -n "$fstype" ] && [ "$fstype" != "autofs" ] || return 1
   opts="$(findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
   case ",$opts," in
     *,rw,*) ;;
@@ -875,6 +877,20 @@ if [ "$SRC_TEMP" -eq 1 ] && ! grep -q "^INSTALLER_BUILD=\"$INSTALLER_BUILD\"" "$
   die "Source archive did not match installer build; retry the update"
 fi
 
+# Save the D: UUID/PARTUUID from the previous install (and from the runtime
+# cache) before copying a fresh tree over $DEST. Even if the Windows label was
+# changed, the regenerated disk-d.nix keeps the exact partition identity.
+OLD_D_UUID=""
+OLD_D_PARTUUID=""
+if [ -f "$DEST/hosts/nixos/disk-d.nix" ]; then
+  OLD_D_UUID="$(sed -n 's/.*MOUNT_D_UUID = "\([A-Za-z0-9-]*\)".*/\1/p' "$DEST/hosts/nixos/disk-d.nix" 2>/dev/null | sed -n '1p' || true)"
+  OLD_D_PARTUUID="$(sed -n 's/.*MOUNT_D_PARTUUID = "\([A-Za-z0-9-]*\)".*/\1/p' "$DEST/hosts/nixos/disk-d.nix" 2>/dev/null | sed -n '1p' || true)"
+fi
+if [ -z "$OLD_D_UUID$OLD_D_PARTUUID" ] && [ -r /var/lib/mount-d-nixos/d-identity ]; then
+  OLD_D_UUID="$(sed -n 's/^MOUNT_D_UUID=//p' /var/lib/mount-d-nixos/d-identity 2>/dev/null | sed -n '1p' || true)"
+  OLD_D_PARTUUID="$(sed -n 's/^MOUNT_D_PARTUUID=//p' /var/lib/mount-d-nixos/d-identity 2>/dev/null | sed -n '1p' || true)"
+fi
+
 if [ "$SRC" != "$DEST" ]; then
   say INFO "Copying configuration to $DEST" "CONFIRMED"
   LOCK_BAK=""
@@ -935,8 +951,13 @@ write_d_identity() {
   [ -d "$DEST/hosts/nixos" ] && [ -w "$DEST/hosts/nixos" ] || return 0
   ids="$(detect_d_identity || true)"
   if [ -z "$ids" ]; then
-    say WARN "Shared disk D: not detected by label; mount-d-nixos will find it at boot" "D:"
-    return 0
+    if [ -n "${OLD_D_UUID:-}${OLD_D_PARTUUID:-}" ]; then
+      ids="$(printf '%s\n%s\n' "${OLD_D_UUID:-}" "${OLD_D_PARTUUID:-}")"
+      say WARN "D: not detected by label; reusing saved UUID/PARTUUID" "D:"
+    else
+      say WARN "Shared disk D: not detected by label; mount-d-nixos will find it at boot" "D:"
+      return 0
+    fi
   fi
   uuid="$(printf '%s\n' "$ids" | sed -n '1p')"
   partuuid="$(printf '%s\n' "$ids" | sed -n '2p')"
@@ -1522,36 +1543,48 @@ say OK "System switched" "SUCCESSFUL"
 # restart идемпотентен: если /mnt/d уже смонтирован на запись и доступен eblan,
 # скрипт ничего не перемонтирует и не трогает открытые файлы.
 if command -v systemctl >/dev/null 2>&1 && systemctl cat mount-d-nixos.service >/dev/null 2>&1; then
-  if sudo systemctl restart mount-d-nixos.service >/dev/null 2>&1; then
-    sudo systemctl start mount-d-watchdog.timer >/dev/null 2>&1 || true
-    d_opts="$(findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
-    case ",$d_opts," in
-      *,rw,*) say OK "Shared disk D: mounted read-write at /mnt/d" "D:" ;;
-      *) say WARN "mount-d-nixos finished, but /mnt/d is not read-write" "D:" ;;
-    esac
-  else
-    say WARN "D: is not mounted at /mnt/d; run mount-d.sh for diagnostics" "D:"
+  if ! sudo systemctl restart mount-d-nixos.service >/dev/null 2>&1; then
+    say WARN "mount-d-nixos.service failed; showing last log lines" "D:"
     sudo journalctl -u mount-d-nixos.service -n 15 --no-pager 2>/dev/null \
       | sed 's/^/    /' || true
   fi
+  sudo systemctl start mount-d-watchdog.timer >/dev/null 2>&1 || true
+fi
+if ! d_mount_ready; then
+  say WARN "D: is not read-write at /mnt/d after service; trying mount-d.sh" "D:"
+  run_repo_script mount-d.sh || true
+fi
+if d_mount_ready; then
+  say OK "Shared disk D: mounted read-write at /mnt/d" "D:"
+else
+  say WARN "D: is still not mounted read-write at /mnt/d; run mount-d.sh for diagnostics" "D:"
 fi
 
 # OpenCode: база сессий и состояние TUI должны жить на общем D:, а
 # ~/.local/share/opencode и ~/.local/state/opencode — быть ссылками на
-# /mnt/d/opencode. Если перенос ещё не сделан и OpenCode закрыт — делаем
-# сразу после switch. Если OpenCode запущен, обёртка opencode перенесёт
-# данные при следующем запуске (когда процесс уже закрыт).
+# /mnt/d/opencode. Переносим локальные каталоги и чиним висячие ссылки,
+# если OpenCode закрыт. Если OpenCode запущен, обёртка opencode сделает это
+# при следующем запуске (когда процесс libexec/opencode уже не работает).
 oc_data="$HOME/.local/share/opencode"
 oc_state="$HOME/.local/state/opencode"
-if { [ ! -L "$oc_data" ] && [ -d "$oc_data" ]; } \
-   || { [ ! -L "$oc_state" ] && [ -d "$oc_state" ]; }; then
+oc_on_d=0
+oc_present=0
+if [ -L "$oc_data" ] && [ -L "$oc_state" ] \
+   && [ -d "$oc_data" ] && [ -d "$oc_state" ]; then
+  oc_on_d=1
+fi
+if [ -L "$oc_data" ] || [ -L "$oc_state" ] \
+   || [ -d "$oc_data" ] || [ -d "$oc_state" ]; then
+  oc_present=1
+fi
+if [ "$oc_on_d" = 0 ] && [ "$oc_present" = 1 ]; then
   if ! d_mount_ready; then
-    say WARN "D: не готов — перенос сессии OpenCode на D: отложен (пункт 3 в меню)" "OPENCODE"
+    say WARN "D: не готов — перенос/починка OpenCode отложены (пункт 2/3 в меню)" "OPENCODE"
   elif opencode_running; then
-    say WARN "OpenCode запущен — перенос сессии на D: выполнится при следующем запуске (или пункт 3 в меню)" "OPENCODE"
+    say WARN "OpenCode запущен — перенос/починка ссылок выполнится при следующем запуске (или пункт 3 в меню)" "OPENCODE"
   else
-    say INFO "Переношу сессию OpenCode на D: (/mnt/d/opencode)..." "OPENCODE"
-    run_repo_script move-opencode-to-d.sh \
+    say INFO "Переношу/проверяю данные OpenCode на D: (/mnt/d/opencode)..." "OPENCODE"
+    run_repo_script move-opencode-to-d.sh --quiet \
       || say WARN "Не удалось перенести OpenCode на D: — выбери пункт 3 в установщике" "OPENCODE"
   fi
 fi

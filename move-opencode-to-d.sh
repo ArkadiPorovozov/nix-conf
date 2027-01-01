@@ -68,7 +68,9 @@ if ! mount_is_writable; then
   if command -v systemctl >/dev/null 2>&1 \
      && systemctl cat mount-d-nixos.service >/dev/null 2>&1; then
     say "D: ещё не готов — запускаю mount-d-nixos.service..."
-    sudo -n systemctl restart mount-d-nixos.service >/dev/null 2>&1 || true
+    systemctl --no-ask-password restart mount-d-nixos.service >/dev/null 2>&1 \
+      || sudo -n systemctl restart mount-d-nixos.service >/dev/null 2>&1 \
+      || true
     i=0
     while [ "$i" -lt 15 ]; do
       mount_is_writable && break

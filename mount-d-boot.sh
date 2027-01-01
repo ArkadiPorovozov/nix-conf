@@ -10,6 +10,8 @@ MOUNT_D="${MOUNT_D:-/mnt/d}"
 USER_NAME="${MOUNT_D_USER:-eblan}"
 QUIET="${MOUNT_D_QUIET:-0}"
 WAIT_SECS="${MOUNT_D_WAIT_SECS:-30}"
+STATE_DIR="${MOUNT_D_STATE_DIR:-/var/lib/mount-d-nixos}"
+IDENTITY_FILE="$STATE_DIR/d-identity"
 DEV=""
 
 log() { [ "$QUIET" = 1 ] || printf 'mount-d-nixos: %s\n' "$*"; }
@@ -50,8 +52,43 @@ is_d_label() {
   return 1
 }
 
-# Exact identity written by install.sh into hosts/nixos/disk-d.nix. Survives
+load_cached_identity() {
+  [ -r "$IDENTITY_FILE" ] || return 0
+  if [ -z "${MOUNT_D_UUID:-}" ]; then
+    MOUNT_D_UUID="$(sed -n 's/^MOUNT_D_UUID=//p' "$IDENTITY_FILE" 2>/dev/null | sed -n '1p' || true)"
+  fi
+  if [ -z "${MOUNT_D_PARTUUID:-}" ]; then
+    MOUNT_D_PARTUUID="$(sed -n 's/^MOUNT_D_PARTUUID=//p' "$IDENTITY_FILE" 2>/dev/null | sed -n '1p' || true)"
+  fi
+  case "${MOUNT_D_UUID:-}" in *[!A-Za-z0-9-]*) MOUNT_D_UUID="" ;; esac
+  case "${MOUNT_D_PARTUUID:-}" in *[!A-Za-z0-9-]*) MOUNT_D_PARTUUID="" ;; esac
+  return 0
+}
+
+save_cached_identity() {
+  local dev="$1" uuid partuuid
+  [ -b "$dev" ] || return 0
+  uuid="$(blkid -o value -s UUID "$dev" 2>/dev/null | sed -n '1p' || true)"
+  partuuid="$(lsblk -nro PARTUUID "$dev" 2>/dev/null | sed -n '1p' || true)"
+  case "$uuid$partuuid" in *[!A-Za-z0-9-]*) return 0 ;; esac
+  [ -n "$uuid$partuuid" ] || return 0
+  mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+  {
+    [ -n "$uuid" ] && printf 'MOUNT_D_UUID=%s\n' "$uuid"
+    [ -n "$partuuid" ] && printf 'MOUNT_D_PARTUUID=%s\n' "$partuuid"
+  } >"$IDENTITY_FILE.tmp.$$" 2>/dev/null || {
+    rm -f "$IDENTITY_FILE.tmp.$$" 2>/dev/null || true
+    return 0
+  }
+  chmod 0644 "$IDENTITY_FILE.tmp.$$" 2>/dev/null || true
+  mv -f "$IDENTITY_FILE.tmp.$$" "$IDENTITY_FILE" 2>/dev/null || true
+  return 0
+}
+
+# Exact identity written by install.sh into hosts/nixos/disk-d.nix (and cached
+# under /var/lib/mount-d-nixos after the first successful mount). Survives
 # label changes and avoids relying on udev's space encoding.
+load_cached_identity
 find_by_identity() {
   local dev=""
   if [ -n "${MOUNT_D_UUID:-}" ]; then
@@ -253,22 +290,37 @@ if [ -z "$DEV" ]; then
   [ "$QUIET" = 1 ] || lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true
   exit 1
 fi
+save_cached_identity "$DEV"
+mkdir -p "$MOUNT_D"
 
 while IFS= read -r CUR; do
   [ -n "$CUR" ] || continue
   [ "$CUR" = "$MOUNT_D" ] && continue
   mountpoint -q "$CUR" 2>/dev/null || continue
   log "D: ($DEV) is mounted at «$CUR»; moving it to $MOUNT_D"
-  if ! umount "$CUR"; then
-    sleep 1
-    if ! umount "$CUR"; then
-      warn "cannot unmount $CUR (busy); not mounting a second copy"
-      exit 1
-    fi
+  if umount "$CUR" 2>/dev/null || { sleep 1; umount "$CUR" 2>/dev/null; }; then
+    continue
   fi
+  # A mount with open files cannot always be unmounted, but mount(8) can
+  # move the whole mount tree to /mnt/d without rotating the device.
+  if mount --move "$CUR" "$MOUNT_D" 2>/dev/null; then
+    log "D: moved busy mount «$CUR» -> $MOUNT_D without unmounting"
+    continue
+  fi
+  warn "cannot unmount or move $CUR (busy); not mounting a second copy"
+  exit 1
 done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 
-mkdir -p "$MOUNT_D"
+# If a mount was moved here (e.g. from udisks) but is read-only or owned by
+# another user, replace it with a fresh correctly-owned mount.
+if mount_is_real && { ! mount_is_rw || ! mount_is_writable; }; then
+  warn "D: mount at $MOUNT_D is not writable for $USER_NAME; replacing it"
+  if mount_is_rw; then
+    detach_mount 0 || { warn "cannot unmount non-writable $MOUNT_D"; exit 1; }
+  else
+    detach_mount 1 || { warn "cannot detach read-only $MOUNT_D"; exit 1; }
+  fi
+fi
 
 MOUNT_OPTS="uid=$uid,gid=$gid,umask=022"
 if ! mount_is_real; then
@@ -280,6 +332,13 @@ fi
 if ! mount_is_real; then
   warn "ntfs-3g recover failed; trying remove_hiberfile (a saved Windows hibernation session would be discarded)"
   try_rw_mount "ntfs-3g (recover,remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D" || true
+fi
+if ! mount_is_real; then
+  warn "ntfs-3g recover failed; trying force to bypass a dirty flag left by Windows"
+  try_rw_mount "ntfs-3g (force,recover)" ntfs-3g -o "${MOUNT_OPTS},force,recover" "$DEV" "$MOUNT_D" || true
+fi
+if ! mount_is_real; then
+  try_rw_mount "ntfs-3g (force,recover,remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},force,recover,remove_hiberfile" "$DEV" "$MOUNT_D" || true
 fi
 
 if ! mount_is_real; then
@@ -300,5 +359,6 @@ if ! mount_is_rw || ! mount_is_writable; then
 fi
 
 log "D: mounted read-write at $MOUNT_D"
+save_cached_identity "$DEV"
 [ "$QUIET" = 1 ] || findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true
 exit 0

@@ -225,18 +225,37 @@ if [ -z "$DEV" ]; then
   die "Если D: — это /dev/nvme0n1p3, запусти: MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh)"
 fi
 
+sudo mkdir -p "$MOUNT_D"
+
 while IFS= read -r CUR; do
   [ -n "$CUR" ] || continue
   [ "$CUR" = "$MOUNT_D" ] && continue
   mountpoint -q "$CUR" 2>/dev/null || continue
-  say "D: уже смонтирован в «$CUR»; отмонтирую и переношу в $MOUNT_D..."
+  say "D: уже смонтирован в «$CUR»; переношу в $MOUNT_D..."
   LC_ALL=C udisksctl unmount -b "$DEV" --no-user-interaction >/dev/null 2>&1 || true
-  if mountpoint -q "$CUR" 2>/dev/null; then
-    sudo umount "$CUR" || die "Не удалось отмонтировать «$CUR» — закрой файлы/терминал на D: и повтори."
+  if ! mountpoint -q "$CUR" 2>/dev/null; then
+    continue
   fi
+  if sudo umount "$CUR" 2>/dev/null; then
+    continue
+  fi
+  # Занятый том (открыт терминал/файл) можно перенести как единое дерево
+  # монтирования, не отмонтируя устройство.
+  if sudo mount --move "$CUR" "$MOUNT_D" 2>/dev/null; then
+    say "Занятый том перенесён из «$CUR» в $MOUNT_D без отмонтирования."
+    continue
+  fi
+  die "Не удалось отмонтировать/перенести «$CUR» — закрой файлы/терминал на D: и повтори."
 done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 
-sudo mkdir -p "$MOUNT_D"
+if mount_is_real && { ! mount_is_rw || ! mount_is_writable; }; then
+  say "Перенесённое монтирование не доступно на запись — перемонтирую..."
+  if mount_is_rw; then
+    detach_mount 0 || die "Не удалось отмонтировать $MOUNT_D — закрой файлы/терминалы на D: и повтори."
+  else
+    detach_mount 1 || die "Не удалось отмонтировать read-only $MOUNT_D."
+  fi
+fi
 
 MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
 NTFS3_OPTS="${MOUNT_OPTS},force"
@@ -254,7 +273,9 @@ try_mount() {
   return 1
 }
 
-say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
+if ! mount_is_real; then
+  say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
+fi
 # Сначала ntfs3 с force (обход dirty-флага после Windows), затем ntfs-3g
 # с recover и, если том всё же hibernated, с remove_hiberfile.
 # Read-only никогда не оставляем.
@@ -266,7 +287,14 @@ if ! mount_is_real; then
 fi
 if ! mount_is_real; then
   warn "ntfs-3g не смонтировал D: на запись; пробую remove_hiberfile (если том hibernated, сохранённая сессия Windows на нём будет потеряна)."
-  try_rw_mount "ntfs-3g (remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
+  try_rw_mount "ntfs-3g (recover,remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
+fi
+if ! mount_is_real; then
+  warn "ntfs-3g recover не помог; пробую force для dirty-флага после Windows."
+  try_rw_mount "ntfs-3g (force,recover)" ntfs-3g -o "${MOUNT_OPTS},force,recover" "$DEV" "$MOUNT_D"
+fi
+if ! mount_is_real; then
+  try_rw_mount "ntfs-3g (force,recover,remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},force,recover,remove_hiberfile" "$DEV" "$MOUNT_D"
 fi
 
 if ! mount_is_real; then
