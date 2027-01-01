@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-01.1"
+INSTALLER_BUILD="2027-01-01.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -85,6 +85,270 @@ status() {
 }
 
 die() { printf '\033[1;31m[%-5s]\033[0m %s \033[2m:: %s\033[0m\n' ERROR "$*" ABORTED >&2; exit 1; }
+
+# --- интерактивное меню / TTY ----------------------------------------------
+# get.sh запускает install.sh через pipe (stdin — не терминал), поэтому
+# вопросы читаем с /dev/tty. Без терминала (CI, перенаправленный ввод) меню
+# пропускается и выполняется обычная установка/обновление.
+TTY_FD=""
+open_tty() {
+  if [ -n "${TTY_FD:-}" ]; then
+    return 0
+  fi
+  if ( : </dev/tty >/dev/null 2>&1 ) 2>/dev/null; then
+    TTY_FD=1
+    return 0
+  fi
+  TTY_FD=""
+  return 1
+}
+tty_read() {
+  local __var="$1" __prompt="${2:-}" __line=""
+  [ -n "${TTY_FD:-}" ] || return 1
+  if [ -n "$__prompt" ]; then
+    printf '%s' "$__prompt"
+  fi
+  IFS= read -r __line </dev/tty || return 1
+  printf -v "$__var" '%s' "$__line"
+}
+d_mount_ready() {
+  [ -d /mnt/d ] || return 1
+  local opts probe
+  opts="$(findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
+  case ",$opts," in
+    *,rw,*) ;;
+    *) return 1 ;;
+  esac
+  probe="$(mktemp /mnt/d/.win98-menu-write.XXXXXX 2>/dev/null)" || return 1
+  rm -f "$probe" 2>/dev/null || true
+  return 0
+}
+opencode_running() {
+  pgrep -u "$(id -un)" -f 'libexec/opencode' >/dev/null 2>&1
+}
+run_repo_script() {
+  local name="$1"
+  shift
+  local stamp url tmp rc=0 ok=0
+  if [ -n "${FLAKE_SRC:-}" ] && [ -f "$FLAKE_SRC/$name" ]; then
+    bash "$FLAKE_SRC/$name" "$@" || rc=$?
+    return "$rc"
+  fi
+  if [ -f "$DEST/$name" ] \
+     && grep -q "^INSTALLER_BUILD=\"$INSTALLER_BUILD\"" "$DEST/install.sh" 2>/dev/null; then
+    bash "$DEST/$name" "$@" || rc=$?
+    return "$rc"
+  fi
+  command -v curl >/dev/null 2>&1 || { say ALERT "curl не найден" "ERROR"; return 1; }
+  tmp="$(mktemp)"
+  stamp="$(date +%s 2>/dev/null || printf '0')"
+  for url in \
+    "https://raw.githubusercontent.com/$REPO/$BRANCH/$name?cb=$stamp" \
+    "https://gh-proxy.com/https://raw.githubusercontent.com/$REPO/$BRANCH/$name?cb=$stamp" \
+    "https://gh-proxy.org/https://raw.githubusercontent.com/$REPO/$BRANCH/$name?cb=$stamp" \
+    "https://ghproxy.net/https://raw.githubusercontent.com/$REPO/$BRANCH/$name?cb=$stamp" \
+    "https://github.com/$REPO/raw/$BRANCH/$name?cb=$stamp" \
+    "https://raw.githack.com/$REPO/$BRANCH/$name?cb=$stamp" \
+    "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH/$name?cb=$stamp"
+  do
+    if curl -fsSL --connect-timeout 4 --max-time 90 \
+         --speed-time 8 --speed-limit 512 "$url" -o "$tmp" 2>/dev/null \
+       && bash -n "$tmp" 2>/dev/null; then
+      ok=1
+      break
+    fi
+  done
+  if [ "$ok" = 1 ]; then
+    bash "$tmp" "$@" || rc=$?
+    rm -f "$tmp"
+    return "$rc"
+  fi
+  rm -f "$tmp"
+  if [ -f "$DEST/$name" ]; then
+    say WARN "Не удалось скачать свежий $name; запускаю локальную копию" "LOCAL"
+    bash "$DEST/$name" "$@" || rc=$?
+    return "$rc"
+  fi
+  say ALERT "Не удалось скачать $name (проверь сеть)" "ERROR"
+  return 1
+}
+open_path() {
+  local target="$1"
+  if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    say WARN "Не найдено: $target" "SKIP"
+    return 0
+  fi
+  if [ -d "$target" ] && command -v pcmanfm >/dev/null 2>&1; then
+    setsid pcmanfm "$target" >/dev/null 2>&1 </dev/null &
+    say OK "Открываю: $target" "OPEN"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    setsid xdg-open "$target" >/dev/null 2>&1 </dev/null &
+    say OK "Открываю: $target" "OPEN"
+  else
+    say WARN "Нет xdg-open/pcmanfm для открытия $target" "SKIP"
+  fi
+}
+launch_opencode_terminal() {
+  if ! command -v xfce4-terminal >/dev/null 2>&1; then
+    say WARN "Не найден xfce4-terminal" "SKIP"
+    return 0
+  fi
+  if ! command -v opencode >/dev/null 2>&1; then
+    say WARN "Не найден opencode (сначала обнови конфиг)" "SKIP"
+    return 0
+  fi
+  setsid xfce4-terminal --title="OpenCode" -x opencode >/dev/null 2>&1 </dev/null &
+  say OK "Запускаю OpenCode в новом терминале" "OPEN"
+}
+launch_terminal() {
+  if command -v xfce4-terminal >/dev/null 2>&1; then
+    setsid xfce4-terminal >/dev/null 2>&1 </dev/null &
+    say OK "Открываю терминал" "OPEN"
+  else
+    say WARN "Не найден xfce4-terminal" "SKIP"
+  fi
+}
+open_opencode_config() {
+  local cfg="" f
+  for f in "$HOME/.config/opencode/opencode.jsonc" "$HOME/.config/opencode/opencode.json"; do
+    if [ -f "$f" ]; then
+      cfg="$f"
+      break
+    fi
+  done
+  if [ -n "$cfg" ]; then
+    open_path "$cfg"
+  else
+    say WARN "Конфиг OpenCode не найден" "SKIP"
+  fi
+}
+open_files_menu() {
+  if ! open_tty; then
+    say WARN "Меню открытия файлов доступно только в терминале" "SKIP"
+    return 0
+  fi
+  while :; do
+    printf '\n'
+    say INFO "Что открыть/запустить?" "MENU"
+    printf '  1 - OpenCode (в новом терминале)\n'
+    printf '  2 - Терминал (xfce4-terminal)\n'
+    printf '  3 - Папка общего диска D: (/mnt/d)\n'
+    printf '  4 - Папка конфига NixOS (%s)\n' "$DEST"
+    printf '  5 - README с инструкцией\n'
+    printf '  6 - Конфиг OpenCode (opencode.jsonc)\n'
+    printf '  7 - Данные OpenCode на D: (/mnt/d/opencode)\n'
+    printf '  0 - Назад\n'
+    local choice=""
+    printf '  Выбор [0-7] (Enter = назад): '
+    if ! tty_read choice; then
+      printf '\n'
+      return 0
+    fi
+    choice="${choice%$'\r'}"
+    case "$choice" in
+      1|o|opencode) launch_opencode_terminal ;;
+      2|t|terminal|term) launch_terminal ;;
+      3|d|d:) open_path "/mnt/d" ;;
+      4|c|config) open_path "$DEST" ;;
+      5|r|readme) open_path "$DEST/README.md" ;;
+      6|cfg|json) open_opencode_config ;;
+      7|od|data) open_path "/mnt/d/opencode" ;;
+      0|""|q|Q|back) return 0 ;;
+      *) say WARN "Неизвестный выбор: $choice" "RETRY" ;;
+    esac
+  done
+}
+move_opencode_to_d_action() {
+  if ! d_mount_ready; then
+    say INFO "D: не смонтирован на запись — сначала чиню монтирование" "D:"
+    run_repo_script mount-d.sh || true
+  fi
+  if ! d_mount_ready; then
+    say ALERT "D: всё ещё не готов (/mnt/d не на запись)" "D:"
+    return 1
+  fi
+  run_repo_script move-opencode-to-d.sh
+}
+fix_opencode_action() {
+  if opencode_running; then
+    say ALERT "OpenCode запущен — закрой его и повтори" "OPENCODE"
+    return 1
+  fi
+  if ! d_mount_ready \
+     && { [ -L "$HOME/.local/share/opencode" ] || [ -L "$HOME/.local/state/opencode" ]; }; then
+    say INFO "Данные OpenCode на D:, но /mnt/d не готов — чиню монтирование" "D:"
+    run_repo_script mount-d.sh || true
+  fi
+  local rc=0
+  run_repo_script fix-opencode-workspace.sh || rc=$?
+  run_repo_script fix-opencode-compaction.sh || rc=$?
+  return "$rc"
+}
+import_opencode_action() {
+  local rc=0
+  if ! d_mount_ready; then
+    say INFO "D: не смонтирован на запись — сначала чиню монтирование" "D:"
+    run_repo_script mount-d.sh || true
+  fi
+  run_repo_script migrate-opencode.sh || rc=$?
+  if [ "$rc" = 0 ]; then
+    if d_mount_ready; then
+      say INFO "Переношу импортированные данные OpenCode на D:..." "OPENCODE"
+      run_repo_script move-opencode-to-d.sh \
+        || say WARN "Импорт выполнен, но перенос на D: не удался — выбери пункт 3 позже" "OPENCODE"
+    else
+      say WARN "D: не готов — данные OpenCode остались локально; позже выбери пункт 3" "OPENCODE"
+    fi
+  fi
+  return "$rc"
+}
+show_main_menu() {
+  local choice
+  while :; do
+    printf '\n'
+    say INFO "Win98Dark installer (build $INSTALLER_BUILD): что делать?" "MENU"
+    printf '  1 - Установить/обновить систему (полная сборка)\n'
+    printf '  2 - Починить/перемонтировать D: в /mnt/d\n'
+    printf '  3 - Перенести сессию OpenCode на D:\n'
+    printf '  4 - Починить OpenCode (пути, зависшие сессии, Compaction)\n'
+    printf '  5 - Импортировать OpenCode с Windows (D:\\opencode-migration)\n'
+    printf '  6 - Открыть файлы / запустить приложения\n'
+    printf '  0 - Выход\n'
+    printf '  Выбор [0-6] (Enter = 1 — установить/обновить): '
+    choice=""
+    if ! tty_read choice; then
+      printf '\n'
+      return 1
+    fi
+    choice="${choice%$'\r'}"
+    case "${choice:-1}" in
+      1|i|install|update|rebuild)
+        return 0
+        ;;
+      2|d|mount-d|d:)
+        run_repo_script mount-d.sh || say ALERT "Не удалось починить D:" "D:"
+        ;;
+      3|o|opencode-to-d|move-opencode)
+        move_opencode_to_d_action || say ALERT "Не удалось перенести OpenCode на D:" "OPENCODE"
+        ;;
+      4|f|fix-opencode|opencode-fix)
+        fix_opencode_action || say ALERT "Не удалось починить OpenCode" "OPENCODE"
+        ;;
+      5|m|migrate-opencode|import)
+        import_opencode_action || say ALERT "Импорт OpenCode не удался" "OPENCODE"
+        ;;
+      6|l|open|launch)
+        open_files_menu
+        ;;
+      0|q|Q|exit|quit)
+        return 1
+        ;;
+      *)
+        say WARN "Неизвестный выбор: $choice" "RETRY"
+        ;;
+    esac
+  done
+}
 
 NIX_CONF="experimental-features = nix-command flakes
 connect-timeout = 8
@@ -437,11 +701,93 @@ ensure_live_swap() {
 [ "$(id -u)" -ne 0 ] || die "Run as a regular user, not via sudo."
 
 NO_UPDATE="${NO_UPDATE:-0}"
+INTERACTIVE="${INTERACTIVE:-}"
+ACTION="${WIN98_ACTION:-${WIN98_MODE:-}}"
 for arg in "$@"; do
   case "$arg" in
     --no-update|--no-check|--current) NO_UPDATE=1 ;;
+    --yes|-y|--non-interactive|--auto) INTERACTIVE=0 ;;
+    --menu|--interactive) INTERACTIVE=1 ;;
+    --install|--update|--rebuild) ACTION="${ACTION:-install}" ;;
+    --mount-d|--fix-d|--d) ACTION="${ACTION:-mount-d}" ;;
+    --opencode-to-d|--move-opencode-to-d) ACTION="${ACTION:-opencode-to-d}" ;;
+    --fix-opencode|--opencode-fix) ACTION="${ACTION:-fix-opencode}" ;;
+    --migrate-opencode) ACTION="${ACTION:-migrate-opencode}" ;;
+    --open|--launch|--files) ACTION="${ACTION:-open}" ;;
+    --help|-h)
+      cat <<'USAGE'
+Win98Dark installer:
+  curl .../get.sh | bash                 интерактивное меню в терминале
+  curl .../get.sh | bash -s -- --yes     сразу установка/обновление без меню
+Флаги:
+  --install / --yes      установить/обновить систему
+  --mount-d              починить монтирование D: (/mnt/d)
+  --opencode-to-d        перенести базу/сессию OpenCode на D:
+  --fix-opencode         починить пути/зависшие сессии/Compaction OpenCode
+  --migrate-opencode     импортировать OpenCode с Windows (D:\opencode-migration)
+  --open                 меню открытия файлов/запуска приложений
+  --no-update            не проверять свежий коммит (для локальной сборки)
+  --menu                 принудительно показать меню
+USAGE
+      exit 0
+      ;;
   esac
 done
+
+USE_MENU=0
+if [ -z "$ACTION" ]; then
+  if [ "$INTERACTIVE" = 0 ] \
+     || [ "${WIN98_NONINTERACTIVE:-0}" = 1 ] \
+     || [ "${NO_MENU:-0}" = 1 ]; then
+    ACTION=install
+  elif [ "$INTERACTIVE" = 1 ]; then
+    open_tty || die "Для меню нужен терминал (запусти команду в интерактивном терминале)."
+    USE_MENU=1
+  elif open_tty; then
+    USE_MENU=1
+  else
+    ACTION=install
+  fi
+fi
+
+if [ "$USE_MENU" = 1 ]; then
+  if ! show_main_menu; then
+    exit 0
+  fi
+  ACTION=install
+fi
+
+case "$ACTION" in
+  install) ;;
+  mount-d)
+    rc=0
+    run_repo_script mount-d.sh || rc=$?
+    exit "$rc"
+    ;;
+  opencode-to-d)
+    rc=0
+    move_opencode_to_d_action || rc=$?
+    exit "$rc"
+    ;;
+  fix-opencode)
+    rc=0
+    fix_opencode_action || rc=$?
+    exit "$rc"
+    ;;
+  migrate-opencode)
+    rc=0
+    import_opencode_action || rc=$?
+    exit "$rc"
+    ;;
+  open)
+    open_tty || die "Для меню открытия файлов нужен терминал."
+    open_files_menu
+    exit 0
+    ;;
+  *)
+    die "Неизвестное действие: $ACTION"
+    ;;
+esac
 
 REV_STATE="$HOME/.config/nixos-config/revision"
 REMOTE_REV="${REMOTE_REV:-}"
@@ -1190,6 +1536,26 @@ if command -v systemctl >/dev/null 2>&1 && systemctl cat mount-d-nixos.service >
   fi
 fi
 
+# OpenCode: база сессий и состояние TUI должны жить на общем D:, а
+# ~/.local/share/opencode и ~/.local/state/opencode — быть ссылками на
+# /mnt/d/opencode. Если перенос ещё не сделан и OpenCode закрыт — делаем
+# сразу после switch. Если OpenCode запущен, обёртка opencode перенесёт
+# данные при следующем запуске (когда процесс уже закрыт).
+oc_data="$HOME/.local/share/opencode"
+oc_state="$HOME/.local/state/opencode"
+if { [ ! -L "$oc_data" ] && [ -d "$oc_data" ]; } \
+   || { [ ! -L "$oc_state" ] && [ -d "$oc_state" ]; }; then
+  if ! d_mount_ready; then
+    say WARN "D: не готов — перенос сессии OpenCode на D: отложен (пункт 3 в меню)" "OPENCODE"
+  elif opencode_running; then
+    say WARN "OpenCode запущен — перенос сессии на D: выполнится при следующем запуске (или пункт 3 в меню)" "OPENCODE"
+  else
+    say INFO "Переношу сессию OpenCode на D: (/mnt/d/opencode)..." "OPENCODE"
+    run_repo_script move-opencode-to-d.sh \
+      || say WARN "Не удалось перенести OpenCode на D: — выбери пункт 3 в установщике" "OPENCODE"
+  fi
+fi
+
 # Spotify: дожимаем переустановку после пересборки. Гасим оставшийся старый
 # процесс (из прошлого поколения/ручной установки) и проверяем, что ярлык
 # ведёт на свежий spiced-бинарник, а не на старый Spotify.
@@ -1465,17 +1831,18 @@ fi
 
 # Never auto-relogin/reboot: finishing the installer from a graphical terminal
 # must leave Niri and the terminal alive until the user explicitly chooses.
-if [ -t 0 ] && [ -t 1 ]; then
+if open_tty; then
   while :; do
     printf '\n'
-    say INFO "Completion: 1 - reboot, 2 - relogin (exit to login screen), 3 - do nothing" "SELECT"
-    printf '  Choice [1/2/3] (Enter = do nothing): '
+    say INFO "Завершение: 1 - перезагрузка, 2 - выйти из сеанса (relogin), 3 - открыть файлы/приложения, 4 - ничего" "SELECT"
+    printf '  Выбор [1/2/3/4] (Enter = ничего): '
 
     action=""
-    if ! IFS= read -r action; then
-      action=3
+    if ! tty_read action; then
+      action=4
     fi
-    action="${action:-3}"
+    action="${action%$'\r'}"
+    action="${action:-4}"
 
     case "$action" in
       1|r|R|reboot|REBOOT)
@@ -1488,7 +1855,10 @@ if [ -t 0 ] && [ -t 1 ]; then
         loginctl terminate-user "$(id -un)"
         exit 0
         ;;
-      3|n|N|none|NONE|"")
+      3|o|O|open|OPEN)
+        open_files_menu
+        ;;
+      4|n|N|none|NONE|"")
         say OK "Skipped reboot and relogin" "SKIPPED"
         exit 0
         ;;

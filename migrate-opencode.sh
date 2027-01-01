@@ -273,6 +273,16 @@ bash -n "$BUNDLE/env.sh" || die "env.sh повреждён."
 CFG_DIR="$HOME/.config/opencode"
 DATA_DIR="$HOME/.local/share/opencode"
 STATE_DIR="$HOME/.local/state/opencode"
+# If OpenCode data/state already live on D: via symlinks, import into the
+# symlink target instead of replacing the symlink with a local directory.
+if [ -L "$DATA_DIR" ]; then
+  resolved="$(readlink -f "$DATA_DIR" 2>/dev/null || true)"
+  if [ -n "$resolved" ]; then DATA_DIR="$resolved"; fi
+fi
+if [ -L "$STATE_DIR" ]; then
+  resolved="$(readlink -f "$STATE_DIR" 2>/dev/null || true)"
+  if [ -n "$resolved" ]; then STATE_DIR="$resolved"; fi
+fi
 TS="$(date +%Y%m%d-%H%M%S)"
 
 for dir in "$CFG_DIR" "$DATA_DIR" "$STATE_DIR"; do

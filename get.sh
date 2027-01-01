@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # One-line installer bootstrap:
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | bash -s -- --yes
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | EXTRAS=1 bash
+#
+# На интерактивном терминале установщик показывает меню (установка/обновление,
+# починка D:, перенос сессии OpenCode на D:, починка/импорт OpenCode, открытие
+# файлов/запуск приложений). Без терминала или с --yes сразу идёт установка.
 #
 # Downloads the current install.sh from mirrors that work in Russia, validates
 # syntax, build marker and the end marker, then runs it. The build check rejects
@@ -11,7 +16,7 @@ set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
-MIN_BUILD="2027-01-01.1"
+MIN_BUILD="2027-01-01.2"
 
 f="$(mktemp)"
 valid="$(mktemp)"

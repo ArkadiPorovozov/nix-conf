@@ -35,7 +35,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/opencode-bin.nix` | OpenCode 2.6.6 из официального Linux-релиза (совместим с базой чатов с Windows; nixpkgs закреплён на 2.3.0) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
-| `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
+| `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, перенос OpenCode на D:, починка/импорт OpenCode, запуск файлов и приложений), копирует конфиг, подхватывает железо, делает switch |
 | `mount-d.sh` | NixOS: ручной ремонт/ремонт D: в `/mnt/d` без ребута (диагностика, если сервис не смог) |
 | `mount-d-boot.sh` | NixOS: systemd `mount-d-nixos` + watchdog: находит D: по UUID/метке/udev, монтирует на запись в `/mnt/d` и сам восстанавливает монтирование |
 | `hosts/nixos/disk-d.nix` | NixOS: UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт → поиск по метке) |
@@ -43,7 +43,8 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended/busy-сессии, прерывание in-flight jobs/инструментов/assistant/compaction, вкладки гигантских сессий) |
 | `fix-opencode-workspace.sh` | NixOS: ручная починка путей и состояния OpenCode после переноса с Windows |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
-| `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
+| `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` (если данные уже на D:, импортирует в цель ссылок) |
+| `move-opencode-to-d.sh` | NixOS: переносит базу/сессию OpenCode на D: (`/mnt/d/opencode/data` и `state`) и делает `~/.local/share/opencode`, `~/.local/state/opencode` ссылками (конфиг остаётся в `~/.config/opencode`) |
 | `fix-opencode-compaction.sh` | NixOS: ручная диагностика/починка зависания OpenCode на «Compacting» (обычно уже применено автоматически) |
 
 ## 1. Подготовка репозитория
@@ -202,6 +203,29 @@ jsdelivr последним), проверяет `bash -n` и маркер ко�
 `# WIN98_INSTALLER_EOF`, затем запускает его. Быстрый таймаут (4 с на
 соединение и обрыв, если 8 с скорость ниже 512 Б/с) не даёт зависнуть на
 заблокированном зеркале, но не убивает медленную рабочую загрузку.
+
+На интерактивном терминале установщик показывает меню (вопросы читаются с
+`/dev/tty`, поэтому работают и при запуске через `curl ... | bash`):
+
+1. установить/обновить систему (полная сборка);
+2. починить/перемонтировать D: в `/mnt/d`;
+3. перенести базу/сессию OpenCode на D:;
+4. починить OpenCode (пути, зависшие сессии, Compaction);
+5. импортировать OpenCode с Windows (`D:\opencode-migration`);
+6. открыть файлы/запустить приложения (OpenCode, терминал, папки, README,
+   конфиг OpenCode).
+
+Enter выбирает пункт 1 (обычное обновление). Для неинтерактивного запуска без
+меню (скрипты/автоматизация) добавь `--yes` (или `WIN98_NONINTERACTIVE=1`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | bash -s -- --yes
+```
+
+Отдельные действия доступны флагами `--mount-d`, `--opencode-to-d`,
+`--fix-opencode`, `--migrate-opencode`, `--open` (`--help` покажет список).
+После установки установщик спрашивает, перезагрузиться, выйти из сеанса,
+открыть файлы/приложения или ничего не делать.
 
 Если хочется без загрузчика — та же установка одним блоком:
 
@@ -773,7 +797,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2027-01-01.1+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-01.2+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -852,6 +876,31 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    opencode --version
    opencode run "hi" 2>&1 | tee /tmp/opencode-test.log
    ```
+
+#### OpenCode: сессия и база на D:
+
+Чтобы история чатов и состояние TUI жили на общем диске D: (а не занимали
+корневой раздел NixOS), используются ссылки:
+
+* `~/.local/share/opencode` → `/mnt/d/opencode/data` (включая `opencode.db`; если есть `auth.json`, он переезжает вместе с данными, как было в Windows);
+* `~/.local/state/opencode` → `/mnt/d/opencode/state`;
+* конфиг остаётся локально в `~/.config/opencode`.
+
+Перенос происходит автоматически: установщик после switch переносит данные,
+если OpenCode закрыт; если OpenCode был запущен при обновлении, обёртка
+`opencode` перенесёт их перед следующим запуском (когда процесс
+`libexec/opencode` уже не работает). Вручную — пункт 3 меню установщика или:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/move-opencode-to-d.sh | bash
+```
+
+Скрипт требует закрытый OpenCode и смонтированный на запись `/mnt/d`,
+копирует данные во временный каталог на D:, сверяет sha256 `opencode.db`
+(и `opencode.db-wal`, если есть) и число файлов, сохраняет старую копию на D:
+как `data.bak-*`/`state.bak-*`, затем меняет локальные каталоги на ссылки и
+удаляет старую локальную копию.
+Повторный запуск безопасен (уже перенесённое пропускается).
 
 ### Обход блокировок: zapret
 

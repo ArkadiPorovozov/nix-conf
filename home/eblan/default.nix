@@ -205,7 +205,19 @@ let
       . "$HOME/.config/opencode/env.sh"
       set +a
     fi
+    # Сессия/база OpenCode живут на общем D: (/mnt/d/opencode), а стандартные
+    # каталоги — ссылки на них. Если перенос ещё не сделан (например, rebuild
+    # прошёл при открытом OpenCode), безопасно переносим перед первым запуском,
+    # пока ни один процесс libexec/opencode не работает.
+    oc_data="$HOME/.local/share/opencode"
     oc_state="$HOME/.local/state/opencode"
+    if { [ ! -L "$oc_data" ] || [ ! -L "$oc_state" ]; } \
+      && [ -d /mnt/d ] && [ -w /mnt/d ] \
+      && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
+      printf 'OpenCode: переношу сессию/данные на D: (/mnt/d/opencode)...\n' >&2
+      ${pkgs.bash}/bin/bash ${../../move-opencode-to-d.sh} --quiet \
+        || printf 'OpenCode: не удалось перенести данные на D:, продолжаю с локальными данными.\n' >&2
+    fi
     if [ ! -e "$oc_state/.win98-state-fixed-v2" ] \
       && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
       ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet \
@@ -691,6 +703,10 @@ in
   home.activation.fixOpencodeWriteBits =
     lib.hm.dag.entryAfter [ "linkGeneration" ] ''
       for dir in "$HOME/.config/opencode" "$HOME/.local/share/opencode" "$HOME/.local/state/opencode"; do
+        if [ -L "$dir" ]; then
+          target="$(${pkgs.coreutils}/bin/readlink -f "$dir" 2>/dev/null || true)"
+          [ -n "$target" ] && dir="$target"
+        fi
         if [ -e "$dir" ]; then
           chmod -R u+rwX "$dir" 2>/dev/null || true
         fi
