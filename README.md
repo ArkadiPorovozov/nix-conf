@@ -36,8 +36,9 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
 | `install.sh` | установщик: копирует конфиг, подхватывает железо, делает switch |
-| `mount-d.sh` | NixOS: перемонтирует уже смонтированный D: в `/mnt/d` без ребута и ручного выбора в файловом менеджере |
-| `mount-d-boot.sh` | NixOS: systemd-сервис `mount-d-nixos`: при загрузке находит NTFS-раздел D:, монтирует на запись в `/mnt/d` |
+| `mount-d.sh` | NixOS: ручной ремонт/ремонт D: в `/mnt/d` без ребута (диагностика, если сервис не смог) |
+| `mount-d-boot.sh` | NixOS: systemd `mount-d-nixos` + watchdog: находит D: по UUID/метке/udev, монтирует на запись в `/mnt/d` и сам восстанавливает монтирование |
+| `hosts/nixos/disk-d.nix` | NixOS: UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт → поиск по метке) |
 | `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
 | `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended/busy-сессии, прерывание in-flight jobs/инструментов/assistant/compaction, вкладки гигантских сессий) |
 | `fix-opencode-workspace.sh` | NixOS: ручная починка путей и состояния OpenCode после переноса с Windows |
@@ -772,7 +773,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.19+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-01.1+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -881,24 +882,30 @@ journalctl -u zapret -f
 ### Dual-boot и диски
 
 Установщик не трогает и не форматирует разделы Windows, но общий D:
-(метка «Новый том») монтируется systemd-сервисом `mount-d-nixos`
-(`mount-d-boot.sh`) как обычный доступный на запись том `/mnt/d`: `ntfs3`
-с `force`, владелец `eblan` (uid 1000), права 755/644. Сервис не блокирует
-загрузку при ошибке, но сам находит NTFS-раздел D: по метке/udev, переносит
-его с `/run/media/...` в `/mnt/d`, пробует `ntfs3 force`, затем `ntfs-3g
-recover/remove_hiberfile`, проверяет реальную запись от пользователя и при
-неудаче отмонтирует раздел, не оставляя его read-only. `force` позволяет
+(метка «Новый том») постоянно смонтирован в `/mnt/d` как обычный доступный на
+запись том: `ntfs3` с `force`, владелец `eblan` (uid 1000), права 755/644.
+`install.sh` один раз определяет UUID/PARTUUID NTFS-раздела D: и записывает
+его в `hosts/nixos/disk-d.nix` — `mount-d-nixos` (`mount-d-boot.sh`) находит
+раздел по UUID, а если файл пустой/метка изменилась — по метке через
+`lsblk`/`blkid`/udev (с декодированием `\xHH` и кириллицы). Сервис стартует
+при загрузке и по udev-событию появления раздела, ждёт диск до 30 секунд,
+переносит его из `/run/media/...` в `/mnt/d`, пробует `ntfs3 force`, затем
+`ntfs-3g recover/remove_hiberfile`, проверяет реальную запись от пользователя
+и при неудаче отмонтирует раздел, не оставляя read-only. `force` позволяет
 монтировать на запись NTFS с dirty-флагом после Windows/Fast Startup.
-Home-manager при каждом rebuild создаёт/обновляет ссылку `~/D:` → `/mnt/d`,
-так что путь `~/D:/d/nix conf` указывает на тот же диск. Udisks2 этот
-раздел игнорирует, чтобы NTFS не монтировался дважды. После успешного switch
-установщик запускает `mount-d-nixos.service`, чтобы D: был смонтирован сразу,
-без ребута.
+Watchdog-таймер раз в 5 минут проверяет `/mnt/d` и возвращает монтирование,
+если оно пропало или стало read-only. Home-manager при каждом rebuild
+создаёт/обновляет ссылку `~/D:` → `/mnt/d`, так что путь `~/D:/d/nix conf`
+указывает на тот же диск. Udisks2 этот раздел игнорирует, чтобы NTFS не
+монтировался дважды. После успешного switch установщик перезапускает
+`mount-d-nixos.service` и включает watchdog, чтобы D: был смонтирован сразу,
+без ребута и без ручных действий.
 
 Важно: fstab-запись по метке с пробелом не используется — udev кодирует
 пробел в `/dev/disk/by-label` как `\x20`, а fstab как `\040`. Если D: уже
-смонтирован udisks в `/run/media/...` или оказался read-only, перемонтировать
-его в `/mnt/d` без ребута и ручных кликов можно так:
+смонтирован udisks в `/run/media/...` или оказался read-only (например,
+сервис ещё не успел после ручного вмешательства), перемонтировать его в
+`/mnt/d` без ребута и ручных кликов можно так:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount-d.sh | bash

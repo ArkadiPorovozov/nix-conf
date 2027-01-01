@@ -262,11 +262,11 @@ if ! mount_is_real; then
   try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
 fi
 if ! mount_is_real; then
-  try_rw_mount "ntfs-3g (recover)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
+  try_rw_mount "ntfs-3g (recover)" ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
 fi
 if ! mount_is_real; then
   warn "ntfs-3g не смонтировал D: на запись; пробую remove_hiberfile (если том hibernated, сохранённая сессия Windows на нём будет потеряна)."
-  try_rw_mount "ntfs-3g (remove_hiberfile)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
+  try_rw_mount "ntfs-3g (remove_hiberfile)" ntfs-3g -o "${MOUNT_OPTS},recover,remove_hiberfile" "$DEV" "$MOUNT_D"
 fi
 
 if ! mount_is_real; then

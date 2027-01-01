@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Root boot/update service for the shared Windows NTFS disk D:.
-# Finds the NTFS partition by label (Cyrillic/ASCII, decoded \xHH), mounts it
-# read-write at /mnt/d for eblan, and never leaves it mounted read-only or
-# half-working. Runs as systemd oneshot (mount-d-nixos.service) from NixOS.
+# Root boot/update/watchdog service for the shared Windows NTFS disk D:.
+# Finds the NTFS partition by saved UUID/PARTUUID or by label (Cyrillic/ASCII,
+# decoded \xHH), mounts it read-write at /mnt/d for eblan, and never leaves it
+# mounted read-only or half-working. Runs as systemd oneshot
+# (mount-d-nixos.service / mount-d-watchdog.service) from NixOS.
 set -u
 
-MOUNT_D="/mnt/d"
-USER_NAME="eblan"
+MOUNT_D="${MOUNT_D:-/mnt/d}"
+USER_NAME="${MOUNT_D_USER:-eblan}"
+QUIET="${MOUNT_D_QUIET:-0}"
+WAIT_SECS="${MOUNT_D_WAIT_SECS:-30}"
 DEV=""
 
-log() { printf 'mount-d-nixos: %s\n' "$*"; }
+log() { [ "$QUIET" = 1 ] || printf 'mount-d-nixos: %s\n' "$*"; }
 warn() { printf 'mount-d-nixos: warning: %s\n' "$*" >&2; }
 
 blk_field() {
@@ -47,7 +50,31 @@ is_d_label() {
   return 1
 }
 
+# Exact identity written by install.sh into hosts/nixos/disk-d.nix. Survives
+# label changes and avoids relying on udev's space encoding.
+find_by_identity() {
+  local dev=""
+  if [ -n "${MOUNT_D_UUID:-}" ]; then
+    if [ -e "/dev/disk/by-uuid/$MOUNT_D_UUID" ]; then
+      readlink -f "/dev/disk/by-uuid/$MOUNT_D_UUID"
+      return 0
+    fi
+    dev="$(blkid -U "$MOUNT_D_UUID" 2>/dev/null | sed -n '1p' || true)"
+    if [ -n "$dev" ] && [ -b "$dev" ]; then
+      printf '%s' "$dev"
+      return 0
+    fi
+  fi
+  if [ -n "${MOUNT_D_PARTUUID:-}" ] && [ -e "/dev/disk/by-partuuid/$MOUNT_D_PARTUUID" ]; then
+    readlink -f "/dev/disk/by-partuuid/$MOUNT_D_PARTUUID"
+    return 0
+  fi
+  return 1
+}
+
 find_d_device() {
+  find_by_identity && return 0
+
   local line dev label fstype mp real_label p base d name majmin file lbl
   while IFS= read -r line; do
     dev="$(blk_field "$line" NAME)"
@@ -152,13 +179,26 @@ detach_mount() {
   return 1
 }
 
+MOUNT_ERRORS=""
+try_mount() {
+  local desc="$1"
+  shift
+  local err
+  err="$(mktemp)"
+  if "$@" >/dev/null 2>"$err"; then
+    rm -f "$err"
+    return 0
+  fi
+  MOUNT_ERRORS="${MOUNT_ERRORS}${desc}: $(tr '\n' ' ' <"$err")"$'\n'
+  rm -f "$err"
+  return 1
+}
+
 try_rw_mount() {
   local desc="$1"
   shift
   log "trying $desc"
-  if ! "$@"; then
-    return 1
-  fi
+  try_mount "$desc" "$@" || true
   if mount_is_real && mount_is_rw && mount_is_writable; then
     return 0
   fi
@@ -176,7 +216,7 @@ try_rw_mount() {
 if mount_is_real; then
   if mount_is_rw && mount_is_writable; then
     log "D: already mounted read-write at $MOUNT_D"
-    findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true
+    [ "$QUIET" = 1 ] || findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true
     exit 0
   fi
   WAS_RO=0
@@ -192,10 +232,25 @@ if mount_is_real; then
   fi
 fi
 
-DEV="$(find_d_device || true)"
+# Make sure the NTFS drivers are loaded even if boot raced modules-load.
+if command -v modprobe >/dev/null 2>&1; then
+  modprobe ntfs3 2>/dev/null || true
+  modprobe fuse 2>/dev/null || true
+fi
+
+# At boot block devices/udev may still be settling. Wait a bit instead of
+# failing once and leaving D: unmounted for the whole session.
+deadline=$((SECONDS + WAIT_SECS))
+while :; do
+  DEV="$(find_d_device || true)"
+  [ -n "$DEV" ] && break
+  [ "$SECONDS" -ge "$deadline" ] && break
+  sleep 2
+done
+
 if [ -z "$DEV" ]; then
   warn "NTFS partition D: (label «Новый том» / «New Volume») not found"
-  lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true
+  [ "$QUIET" = 1 ] || lsblk -o NAME,SIZE,LABEL,FSTYPE,MOUNTPOINT 2>/dev/null || true
   exit 1
 fi
 
@@ -205,8 +260,11 @@ while IFS= read -r CUR; do
   mountpoint -q "$CUR" 2>/dev/null || continue
   log "D: ($DEV) is mounted at «$CUR»; moving it to $MOUNT_D"
   if ! umount "$CUR"; then
-    warn "cannot unmount $CUR (busy); not mounting a second copy"
-    exit 1
+    sleep 1
+    if ! umount "$CUR"; then
+      warn "cannot unmount $CUR (busy); not mounting a second copy"
+      exit 1
+    fi
   fi
 done < <(lsblk -nro MOUNTPOINT "$DEV" 2>/dev/null || true)
 
@@ -226,7 +284,12 @@ fi
 
 if ! mount_is_real; then
   warn "failed to mount $DEV at $MOUNT_D; see mount errors above"
-  lsblk -o NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT "$DEV" 2>/dev/null || true
+  if [ "$QUIET" != 1 ]; then
+    if [ -n "$MOUNT_ERRORS" ]; then
+      printf '%s' "$MOUNT_ERRORS" | sed 's/^/mount-d-nixos:   /' >&2
+    fi
+    lsblk -o NAME,LABEL,FSTYPE,SIZE,MOUNTPOINT "$DEV" 2>/dev/null || true
+  fi
   exit 1
 fi
 
@@ -237,5 +300,5 @@ if ! mount_is_rw || ! mount_is_writable; then
 fi
 
 log "D: mounted read-write at $MOUNT_D"
-findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true
+[ "$QUIET" = 1 ] || findmnt -n -o SOURCE,FSTYPE,OPTIONS --mountpoint "$MOUNT_D" 2>/dev/null || true
 exit 0

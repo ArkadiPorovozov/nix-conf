@@ -16,6 +16,7 @@
     ../../modules/noctalia.nix
     ../../modules/packages.nix
     ../../modules/zapret.nix
+    ./disk-d.nix
   ];
 
   # --- базовая система -------------------------------------------------------
@@ -158,37 +159,69 @@
   hardware.cpu.amd.updateMicrocode = lib.mkDefault true;
   # NTFS-раздел, общий с Windows: монтирование через ntfs3/ntfs-3g.
   boot.supportedFilesystems = [ "ntfs" ];
-  boot.kernelModules = [ "ntfs3" ];
+  boot.kernelModules = [ "ntfs3" "fuse" ];
 
   # Общий диск D: доступен как обычная рабочая директория /mnt/d.
   # Его монтирует mount-d-boot.sh (systemd oneshot), а не fileSystems.label:
   # udev кодирует пробел в /dev/disk/by-label как \x20, а NixOS fstab как
   # \040, из-за чего label="Новый том" не находил устройство и D: оставался
-  # несмонтированным. Скрипт сам находит NTFS-раздел D: по метке/udev,
-  # монтирует на запись (ntfs3 force, затем ntfs-3g recover/remove_hiberfile),
-  # проверяет реальную запись от eblan и никогда не оставляет read-only.
+  # несмонтированным. install.sh записывает точный UUID/PARTUUID раздела в
+  # disk-d.nix, скрипт находит его по UUID, затем по метке/udev, ждёт появления
+  # раздела при загрузке, монтирует на запись (ntfs3 force, затем ntfs-3g
+  # recover/remove_hiberfile), проверяет реальную запись от eblan и никогда
+  # не оставляет read-only. Udev запускает сервис при появлении раздела,
+  # watchdog-таймер раз в 5 минут возвращает D: на место, если он отвалился.
   # Udisks2 этот раздел игнорирует, чтобы NTFS не оказался смонтирован дважды.
   systemd.services.mount-d-nixos = {
     description = "Mount shared Windows disk D: read-write at /mnt/d";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
+    after = [
+      "local-fs.target"
+      "systemd-udevd.service"
+      "systemd-modules-load.service"
+    ];
     path = with pkgs; [
       bash
       coreutils
       util-linux
       gnused
+      kmod
       ntfs3g
     ];
     serviceConfig = {
       Type = "oneshot";
-      RemainAfterExit = true;
       ExecStart = "${pkgs.bash}/bin/bash ${../../mount-d-boot.sh}";
-      TimeoutStartSec = 90;
+      TimeoutStartSec = 120;
+    };
+  };
+  systemd.services.mount-d-watchdog = {
+    description = "Keep shared Windows disk D: mounted read-write at /mnt/d";
+    after = [ "mount-d-nixos.service" ];
+    path = config.systemd.services.mount-d-nixos.path;
+    environment = config.systemd.services.mount-d-nixos.environment // {
+      MOUNT_D_QUIET = "1";
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.bash}/bin/bash ${../../mount-d-boot.sh}";
+      TimeoutStartSec = 120;
+    };
+  };
+  systemd.timers.mount-d-watchdog = {
+    description = "Re-check shared D: mount every 5 minutes";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "1min";
+      OnUnitInactiveSec = "5min";
+      AccuracySec = "30s";
+      Unit = "mount-d-watchdog.service";
     };
   };
   services.udev.extraRules = ''
     SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ENV{UDISKS_IGNORE}="1"
     SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="New Volume", ENV{UDISKS_IGNORE}="1"
+    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="Новый том", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="mount-d-nixos.service"
+    SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_FS_LABEL}=="New Volume", ACTION=="add", TAG+="systemd", ENV{SYSTEMD_WANTS}+="mount-d-nixos.service"
   '';
 
   system.stateVersion = "26.11";
