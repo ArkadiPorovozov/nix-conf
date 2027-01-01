@@ -2,7 +2,8 @@
 # Fix OpenCode workspaces migrated from Windows: paths like D:\d\nix conf
 # become the NixOS mount point of D: -> /mnt/d/d/nix conf. Also clears stale
 # suspended-session markers (so startup does not auto-resume the last
-# interrupted/free-limit chat) and drops giant-session tabs (chat history in
+# interrupted/free-limit chat), interrupts in-flight sessions/jobs/tools/assistant
+# messages left by an abrupt close, and drops giant-session tabs (chat history in
 # the DB is kept). Close OpenCode first; sudo is used only to mount D: at /mnt/d.
 #
 # Usage:
@@ -285,7 +286,73 @@ function walkJson(value) {
 
 let total = 0;
 let suspended = 0;
+let staleSessions = 0;
+let staleCompactions = 0;
+let interruptedAssistants = 0;
+let interruptedTools = 0;
+let interruptedCompactions = 0;
+let interruptedShells = 0;
+let interruptedJobs = 0;
+const now = Date.now();
 const giantSessions = new Map();
+
+function parseJsonObject(text) {
+  if (typeof text !== 'string') return null;
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function completionStamp(time) {
+  let t = now;
+  if (time && typeof time === 'object') {
+    for (const v of Object.values(time)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > t) t = v;
+    }
+  }
+  return t;
+}
+
+function repairToolPart(part) {
+  if (!part || typeof part !== 'object' || part.type !== 'tool') return false;
+  const st = part.state;
+  if (!st || typeof st !== 'object') return false;
+  if (st.status !== 'running' && st.status !== 'streaming') return false;
+  part.state = {
+    ...st,
+    status: 'error',
+    input: st.input && typeof st.input === 'object' ? st.input : {},
+    error: { type: 'aborted', message: 'Tool execution interrupted' },
+  };
+  if (!part.time || typeof part.time !== 'object') part.time = { created: now };
+  if (part.time.completed == null) part.time.completed = completionStamp(part.time);
+  return true;
+}
+
+function repairAssistantData(data) {
+  let changed = false;
+  if (Array.isArray(data.content)) {
+    for (const item of data.content) {
+      if (repairToolPart(item)) {
+        interruptedTools++;
+        changed = true;
+      }
+    }
+  }
+  if (!data.time || typeof data.time !== 'object') data.time = { created: now };
+  if (data.time.completed == null) {
+    data.time.completed = completionStamp(data.time);
+    delete data.retry;
+    if (data.finish == null) data.finish = 'error';
+    if (data.error == null) data.error = { type: 'aborted', message: 'Step interrupted' };
+    interruptedAssistants++;
+    changed = true;
+  }
+  return changed;
+}
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA busy_timeout = 5000;');
 const tableExists = (name) =>
@@ -336,12 +403,97 @@ try {
     const res = db.prepare(`UPDATE "${table}" SET ${sets.join(', ')} WHERE ${conds.join(' OR ')}`).run();
     suspended += Number(res.changes || 0);
   }
+  if (tableExists('session_v2') && columnExists('session_v2', 'time_compacting')) {
+    const res = db.prepare('UPDATE session_v2 SET time_compacting = NULL WHERE time_compacting IS NOT NULL').run();
+    staleCompactions += Number(res.changes || 0);
+  }
+  if (tableExists('session_v2') && columnExists('session_v2', 'time_busy') && columnExists('session_v2', 'time_idle') && columnExists('session_v2', 'idle_outcome')) {
+    const sets = ['time_idle = max(?, coalesce(time_busy, ?))', "idle_outcome = 'interrupted'"];
+    if (columnExists('session_v2', 'time_compacting')) sets.push('time_compacting = NULL');
+    if (columnExists('session_v2', 'time_suspended')) sets.push('time_suspended = NULL');
+    if (columnExists('session_v2', 'resume_attempts')) sets.push('resume_attempts = 0');
+    if (columnExists('session_v2', 'doorbell')) sets.push('doorbell = 0');
+    const res = db.prepare(
+      `UPDATE session_v2 SET ${sets.join(', ')} \
+       WHERE time_busy IS NOT NULL AND (time_idle IS NULL OR time_busy > time_idle)`,
+    ).run(now, now);
+    staleSessions += Number(res.changes || 0);
+  }
+  if (tableExists('job') && columnExists('job', 'status')) {
+    const rows = db.prepare("SELECT notification_id, error FROM job WHERE status = 'running'").all();
+    const sets = ["status = 'error'", 'error = ?'];
+    if (columnExists('job', 'time_updated')) sets.push('time_updated = ?');
+    const upd = db.prepare(`UPDATE job SET ${sets.join(', ')} WHERE notification_id = ?`);
+    for (const r of rows) {
+      const msg = typeof r.error === 'string' && r.error.trim() ? r.error : 'Interrupted by server restart.';
+      if (columnExists('job', 'time_updated')) upd.run(msg, now, r.notification_id);
+      else upd.run(msg, r.notification_id);
+      interruptedJobs++;
+    }
+  }
+  if (tableExists('session_part') && columnExists('session_part', 'data')) {
+    const rows = db.prepare("SELECT rowid AS rid, data FROM session_part WHERE type = 'tool' AND json_valid(data) AND json_extract(data, '$.state.status') IN ('running', 'streaming')").all();
+    const hasUpdated = columnExists('session_part', 'time_updated');
+    const upd = hasUpdated
+      ? db.prepare('UPDATE session_part SET data = ?, time_updated = ? WHERE rowid = ?')
+      : db.prepare('UPDATE session_part SET data = ? WHERE rowid = ?');
+    for (const r of rows) {
+      const part = parseJsonObject(r.data);
+      if (!part || !repairToolPart(part)) continue;
+      if (hasUpdated) upd.run(JSON.stringify(part), now, r.rid);
+      else upd.run(JSON.stringify(part), r.rid);
+      interruptedTools++;
+    }
+  }
+  if (tableExists('session_message') && columnExists('session_message', 'data')) {
+    const msgQueries = [
+      `SELECT rowid AS rid, type, data FROM session_message
+       WHERE type = 'assistant' AND json_valid(data)
+         AND (json_extract(data, '$.time.completed') IS NULL
+           OR (json_type(data, '$.content') = 'array' AND EXISTS (
+             SELECT 1 FROM json_each(data, '$.content') j
+             WHERE json_extract(j.value, '$.state.status') IN ('running', 'streaming')
+           )))`,
+      `SELECT rowid AS rid, type, data FROM session_message
+       WHERE type = 'compaction' AND json_valid(data) AND json_extract(data, '$.status') = 'running'`,
+      `SELECT rowid AS rid, type, data FROM session_message
+       WHERE type = 'shell' AND json_valid(data) AND json_extract(data, '$.status') = 'running'`,
+    ];
+    const hasUpdated = columnExists('session_message', 'time_updated');
+    const upd = hasUpdated
+      ? db.prepare('UPDATE session_message SET data = ?, time_updated = ? WHERE rowid = ?')
+      : db.prepare('UPDATE session_message SET data = ? WHERE rowid = ?');
+    for (const sql of msgQueries) {
+      for (const r of db.prepare(sql).all()) {
+        const data = parseJsonObject(r.data);
+        if (!data) continue;
+        let changed = false;
+        if (r.type === 'assistant') {
+          changed = repairAssistantData(data);
+        } else if (r.type === 'compaction') {
+          data.status = 'failed';
+          if (data.error == null) data.error = { type: 'compaction.interrupted', message: 'Compaction was interrupted' };
+          interruptedCompactions++;
+          changed = true;
+        } else if (r.type === 'shell') {
+          data.status = 'killed';
+          if (!data.time || typeof data.time !== 'object') data.time = { created: now };
+          if (data.time.completed == null) data.time.completed = completionStamp(data.time);
+          interruptedShells++;
+          changed = true;
+        }
+        if (!changed) continue;
+        if (hasUpdated) upd.run(JSON.stringify(data), now, r.rid);
+        else upd.run(JSON.stringify(data), r.rid);
+      }
+    }
+  }
   if (tableExists('session_message') && columnExists('session_message', 'session_id')) {
     const rows = db.prepare('SELECT session_id, count(*) AS c FROM session_message GROUP BY session_id HAVING c > ?').all(maxTabMessages);
     for (const r of rows) if (r.session_id) giantSessions.set(r.session_id, r.c);
   }
   db.exec('COMMIT;');
-  console.log(`  DB: обновлено путей: ${total}; снято зависших сессий: ${suspended}; огромных сессий: ${giantSessions.size}`);
+  console.log(`  DB: ?????: ${total}; suspended: ${suspended}; ??????????? busy-??????: ${staleSessions}; ???????? assistant: ${interruptedAssistants}, ????????????: ${interruptedTools}, compaction: ${interruptedCompactions}, shell: ${interruptedShells}, jobs: ${interruptedJobs}; time_compacting: ${staleCompactions}; ???????? ??????: ${giantSessions.size}`);
   const rows = db.prepare("SELECT worktree FROM project WHERE worktree LIKE ? ORDER BY time_active DESC LIMIT 8").all(mountRoot + '/%');
   for (const r of rows) console.log('  проект: ' + r.worktree);
 } catch (err) {
@@ -418,7 +570,8 @@ function processDir(dir) {
 }
 processDir(stateDir);
 fs.mkdirSync(stateDir, { recursive: true });
-fs.writeFileSync(path.join(stateDir, '.win98-state-fixed-v1'), 'v1\n');
+fs.writeFileSync(path.join(stateDir, '.win98-state-fixed-v2'), 'v2\n');
+try { fs.unlinkSync(path.join(stateDir, '.win98-state-fixed-v1')); } catch {}
 console.log(`  Состояние: обновлено JSON-файлов: ${jsonFiles}; убрано вкладок: ${tabsRemoved}`);
 NODE
 

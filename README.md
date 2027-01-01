@@ -39,7 +39,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `mount-d.sh` | NixOS: перемонтирует уже смонтированный D: в `/mnt/d` без ребута и ручного выбора в файловом менеджере |
 | `mount-d-boot.sh` | NixOS: systemd-сервис `mount-d-nixos`: при загрузке находит NTFS-раздел D:, монтирует на запись в `/mnt/d` |
 | `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
-| `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended-сессии, вкладки гигантских сессий) |
+| `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended/busy-сессии, прерывание in-flight jobs/инструментов/assistant/compaction, вкладки гигантских сессий) |
 | `fix-opencode-workspace.sh` | NixOS: ручная починка путей и состояния OpenCode после переноса с Windows |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
 | `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` |
@@ -772,7 +772,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2026-12-31.18+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2026-12-31.19+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -801,11 +801,14 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    rebuild) автоматически чинит состояние: переписывает пути `D:/...` →
    `/mnt/d/...` в `opencode.db` и JSON-состоянии TUI, снимает зависшие
    `time_suspended`-маркеры (иначе OpenCode при старте сам продолжает
-   последний прерванный чат и упирается в лимит бесплатной модели) и убирает
-   из автооткрываемых вкладок гигантские сессии (>2500 сообщений), не удаляя
-   историю чатов. Если rebuild прошёл при открытом OpenCode, починка
-   выполнится при следующем запуске. Исходные JSON сохраняются как
-   `*.bak-workspace`.
+   последний прерванный чат и упирается в лимит бесплатной модели),
+   останавливает in-flight состояние после аварийного закрытия/ребута
+   (busy-сессии без `time_idle`, `job` со статусом `running`, tool-части
+   `running`/`streaming`, незавершённые assistant-сообщения и compaction) —
+   иначе TUI навсегда показывает «думает» — и убирает из автооткрываемых
+   вкладок гигантские сессии (>2500 сообщений), не удаляя историю чатов.
+   Если rebuild прошёл при открытом OpenCode, починка выполнится при
+   следующем запуске. Исходные JSON сохраняются как `*.bak-workspace`.
    После проверки удали `D:\opencode-migration` — там лежат ключи и база чатов.
 
 3. Если история уже перенесена, а OpenCode пишет, что не найден
@@ -818,9 +821,10 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
 
    Скрипт сам смонтирует D: в `/mnt/d` (при необходимости через sudo),
    обновит проекты/сессии в `opencode.db`, ключи `cwd` в состоянии TUI,
-   снимет зависшие suspended-сессии и уберёт вкладки гигантских сессий
-   (история чатов в базе сохраняется). Исходные JSON-файлы состояния
-   сохраняются рядом как `*.bak-workspace`.
+   снимет зависшие suspended-сессии, прервёт зависшие busy-сессии,
+   running-jobs/инструменты и незавершённые assistant/compaction и уберёт
+   вкладки гигантских сессий (история чатов в базе сохраняется). Исходные
+   JSON-файлы состояния сохраняются рядом как `*.bak-workspace`.
 
 4. Если OpenCode всё ещё зависает на «Compacting» (например, конфиг не
    обновился или нужно поправить Windows `node_modules`), закрой его и примени

@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2026-12-31.18"
+INSTALLER_BUILD="2026-12-31.19"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -920,13 +920,24 @@ write_skip_list() {
   } >"$SKIP_FILE"
 }
 
+clean_build_log() {
+  tr '\r' '\n' <"$1" 2>/dev/null \
+    | sed -E $'s/\x1B\\[[0-9;]*[A-Za-z]//g'
+}
+
 failed_all_names() {
-  tr '\r' '\n' <"$1" 2>/dev/null | awk '
-    /Cannot build/ && /\/nix\/store\// {
-      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); print n; next
-    }
-    /builder for/ && /\/nix\/store\// && /failed/ {
-      n=$0; sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n); sub(/\.drv.*/, "", n); print n
+  clean_build_log "$1" | awk '
+    /\/nix\/store\/[a-z0-9]+-[A-Za-z0-9+._?=-]+\.drv/ {
+      line=$0
+      if (line ~ /dependencies of derivation/) next
+      if (line !~ /(Cannot build|Failed to build|failed to build|builder for|build of|error:)/) next
+      while (match(line, /\/nix\/store\/[a-z0-9]+-[A-Za-z0-9+._?=-]+\.drv/)) {
+        n=substr(line, RSTART, RLENGTH)
+        sub(/^.*\/nix\/store\/[a-z0-9]+-/, "", n)
+        sub(/\.drv$/, "", n)
+        print n
+        line=substr(line, RSTART+RLENGTH)
+      }
     }
   ' | sort -u
 }
@@ -1022,6 +1033,16 @@ while [ "$BUILD_DONE" -eq 0 ]; do
       cnt=$(( ${cnt:-0} + 1 ))
       attempt_set "$pkg" "$cnt"
       say WARN "Build failed without a package name (attempt $cnt/$MAX_PKG_ATTEMPTS)" "RETRY"
+      if [ "$cnt" -eq 1 ]; then
+        say INFO "Last build log lines:" "LOG"
+        clean_build_log "$REBUILD_LOG" \
+          | grep -v '^[[:space:]]*$' | tail -n 25 | sed 's/^/    /' || true
+      fi
+      if clean_build_log "$REBUILD_LOG" \
+        | grep -Eq 'error: (syntax error|undefined variable|infinite recursion|attribute .* missing|The option .* does not exist|Failed assertions|path .* does not exist)'; then
+        say ALERT "Configuration/evaluation error (not a package build), aborting" "ABORT"
+        fatal_reason="configuration/evaluation error"
+      fi
       if [ "$cnt" -ge "$MAX_PKG_ATTEMPTS" ]; then
         fatal_reason="build failed $cnt times without a clear package name"
       fi

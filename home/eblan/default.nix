@@ -197,7 +197,8 @@ let
   # ~/.config/opencode/env.sh (в git не попадают). Работает и из терминала,
   # и при запуске из лаунчера Noctalia. Если rebuild прошёл при открытом
   # OpenCode (activation пропустил починку), перед первым запуском чиним
-  # пути/зависшие сессии/гигантские вкладки — только когда OpenCode закрыт.
+  # пути/зависшие сессии/in-flight состояние/гигантские вкладки — только
+  # когда OpenCode закрыт.
   opencodeWithEnv = pkgs.writeShellScriptBin "opencode" ''
     if [ -f "$HOME/.config/opencode/env.sh" ]; then
       set -a
@@ -205,7 +206,7 @@ let
       set +a
     fi
     oc_state="$HOME/.local/state/opencode"
-    if [ ! -e "$oc_state/.win98-state-fixed-v1" ] \
+    if [ ! -e "$oc_state/.win98-state-fixed-v2" ] \
       && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
       ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet \
         "$HOME/.local/share/opencode/opencode.db" "$oc_state" "/mnt/d" \
@@ -717,10 +718,13 @@ in
   # OpenCode после переноса с Windows: автоматически переписываем пути
   # D:/... -> /mnt/d/... в базе и состоянии TUI, снимаем зависшие suspended-
   # маркеры (иначе OpenCode при старте сам продолжает последний прерванный чат
-  # и упирается в лимит бесплатной модели) и убираем из автооткрываемых вкладок
-  # гигантские сессии (тысячи сообщений — TUI зависает). Историю чатов не
-  # удаляем. Запущенный OpenCode не трогаем: если он открыт, починка
-  # пропускается, а обёртка opencode выполнит её перед следующим запуском.
+  # и упирается в лимит бесплатной модели), прерываем зависшее in-flight
+  # состояние (busy-сессии, running jobs/инструменты, незавершённые assistant
+  # и compaction — иначе TUI навсегда показывает «думает») и убираем из
+  # автооткрываемых вкладок гигантские сессии (тысячи сообщений — TUI
+  # зависает). Историю чатов не удаляем. Запущенный OpenCode не трогаем: если
+  # он открыт, починка пропускается, а обёртка opencode выполнит её перед
+  # следующим запуском.
   home.activation.fixOpencodeState =
     lib.hm.dag.entryAfter [
       "linkGeneration"
