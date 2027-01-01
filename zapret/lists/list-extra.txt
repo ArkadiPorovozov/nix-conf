@@ -1,0 +1,11 @@
+# Локальные дополнения к list-general.txt (не из Flowseal):
+# торренты, GitHub и кэши NixOS — чтобы провайдер не резал загрузки.
+rutracker.org
+github.com
+codeload.github.com
+raw.githubusercontent.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+cache.nixos.org
+releases.nixos.org
+channels.nixos.org

@@ -21,7 +21,8 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/noctalia.nix` | пакет Noctalia |
 | `modules/packages.nix` | системные пакеты |
 | `modules/extras.nix` | необязательные приложения (Steam, Discord с Vencord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
-| `modules/zapret.nix` | обход DPI-блокировок (zapret / nfqws) |
+| `modules/zapret.nix` | обход DPI-блокировок (zapret2 / nfqws2, стратегия Flowseal general (ALT)) |
+| `zapret/` | Lua-скрипты, списки и fake-блобы для zapret2 из Flowseal/zapret-discord-youtube |
 | `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна), win98-winsize (запоминание размеров окон) |
 | `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin/win98-winsize — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
 | `home/eblan/win98-wheel.sh` | Mod+колесо/тачпад: вкладки Niri по кругу или вкладки приложения через wtype |
@@ -903,30 +904,30 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/move-
 удаляет старую локальную копию.
 Повторный запуск безопасен (уже перенесённое пропускается).
 
-### Обход блокировок: zapret
+### Обход блокировок: zapret2
 
-`modules/zapret.nix` включает [`services.zapret`](https://github.com/bol-van/zapret)
-из nixpkgs — DPI-обход через NFQUEUE (`nfqws`, zapret1). Профили повторяют
-legacy `general.bat` из [`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube):
-отдельные стратегии для YouTube/Google TLS (`seqovl=681`), Discord media,
-общего Domain TLS (`seqovl=568`), QUIC UDP 443 и голоса Discord
-(UDP 19294-19344/50000-50100). Домены задаются в профилях:
-YouTube/Google, Discord и его CDN, rutracker, GitHub и NixOS-кэши; остальной
-трафик идёт напрямую. Сам `general.bat` напрямую не подходит: он запускает
-`winws2.exe` (zapret2) с Lua и WinDivert, а в nixpkgs — legacy `nfqws` без Lua.
+`modules/zapret.nix` включает [`services.zapret2`](https://github.com/bol-van/zapret2)
+из nixpkgs — DPI-обход через NFQUEUE (`nfqws2`, zapret2) с Lua. Профили
+повторяют `general (ALT).bat` из
+[`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube):
+YouTube/Google TLS, YouTube WS (`ws-disorder` для googlevideo), Discord media
+и voice, Domain TLS/QUIC, IP TLS/QUIC. GameFilter из Flowseal отключён.
+Lua-скрипты, списки и нужные fake-блобы скопированы из Flowseal (commit
+`fa154614d65b663928d8d83d5349fa538ede7713`) в каталог `zapret/`; к общему
+списку доменов добавлены rutracker, GitHub и NixOS-кэши (`list-extra.txt`).
+Остальной трафик идёт напрямую.
 
-В legacy `nfqws` профиль для UDP выбирается до разбора полезной нагрузки,
-поэтому `--filter-l7=quic`/`discord,stun` и `--hostlist` для первого пакета не
-срабатывают. UDP-профили сделаны шире по портам, а режим `fakeknown` сам
-применяет fake только к распознанным QUIC Initial, Discord IP discovery и STUN
-(остальные UDP-пакеты идут без изменений): это чинит YouTube по QUIC и
-голос/стримы Discord. Параметры десинка зависят от провайдера: если не
-работает — подбери их от root и поправь `services.zapret.params`:
+Сервис слушает `nfqws2@default`, firewall на nftables (модуль сам включает
+`networking.nftables`): TCP 80/443/2053/2083/2087/2096/8443 и UDP
+443/19294-19344/50000-50100. `maxPackets = null`, потому что `wssize_fixer`
+для YouTube WS должен видеть пакеты на протяжении всего TCP-соединения.
+Параметры зависят от провайдера: если не работает — подбери стратегию от root
+и поправь `services.zapret2.profiles`:
 
 ```bash
-sudo nix-shell -p zapret iptables --command blockcheck
-systemctl status zapret
-journalctl -u zapret -f
+sudo nix-shell -p zapret2 --command blockcheck2
+systemctl status nfqws2@default
+journalctl -u nfqws2@default -f
 ```
 
 ### Dual-boot и диски
@@ -987,7 +988,7 @@ dirty/hibernated-тома), проверяет реальную запись о�
 включаются): uBlock Origin, Dark Reader, Return YouTube Dislike, YouTube
 NonStop, To Google Translate, TWP, Auto Tab Discard, FrankerFaceZ, Mod Portal
 Radar, AiBlock for YouTube. HTTP/3 в Firefox выключен (`network.http.http3.enable
-= false`), чтобы YouTube шёл по TCP 443, который обходит zapret.
+= false`), чтобы YouTube шёл по TCP 443, который обходит zapret2.
 
 Если панель осталась сверху или тема не применилась — значит GUI Noctalia
 записал старые настройки в `~/.local/state/noctalia/settings.toml` (этот файл
