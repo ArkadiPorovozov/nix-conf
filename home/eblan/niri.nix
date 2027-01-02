@@ -162,6 +162,13 @@ in
         open-floating true
     }
 
+    // Steam-игры (лучшее усилие по app_id): сразу открывать на столе "2".
+    // Для остальных игровых окон это делает win98-steamws по окружению Steam.
+    window-rule {
+        match app-id=r#"^steam_app_"#
+        open-on-workspace "2"
+    }
+
     // Нужен Noctalia для активации окон и действий из уведомлений
     debug {
         honor-xdg-activation-with-invalid-serial
@@ -278,8 +285,13 @@ in
         // --- воркспейсы ---
         Mod+U { focus-workspace-down; }
         Mod+I { focus-workspace-up; }
-        Mod+Ctrl+U { move-column-to-workspace-down; }
-        Mod+Ctrl+I { move-column-to-workspace-up; }
+        // Mod+Ctrl+U/I переносит активную вкладку/окно (в tabbed-колонке —
+        // только текущую вкладку, остальные остаются). Mod+Ctrl+Shift+U/I
+        // переносит всю колонку целиком.
+        Mod+Ctrl+U { move-window-to-workspace-down; }
+        Mod+Ctrl+I { move-window-to-workspace-up; }
+        Mod+Ctrl+Shift+U { move-column-to-workspace-down; }
+        Mod+Ctrl+Shift+I { move-column-to-workspace-up; }
 
         // Mod+Tab / Mod+Shift+Tab: HUD-переключатель рабочих столов wswitcher.
         // Niri только перехватывает клавиши (no-op), чтобы они не уходили
@@ -303,15 +315,27 @@ in
         Mod+8 { focus-workspace "8"; }
         Mod+9 { focus-workspace "9"; }
 
-        Mod+Ctrl+1 { move-column-to-workspace "1"; }
-        Mod+Ctrl+2 { move-column-to-workspace "2"; }
-        Mod+Ctrl+3 { move-column-to-workspace "3"; }
-        Mod+Ctrl+4 { move-column-to-workspace "4"; }
-        Mod+Ctrl+5 { move-column-to-workspace "5"; }
-        Mod+Ctrl+6 { move-column-to-workspace "6"; }
-        Mod+Ctrl+7 { move-column-to-workspace "7"; }
-        Mod+Ctrl+8 { move-column-to-workspace "8"; }
-        Mod+Ctrl+9 { move-column-to-workspace "9"; }
+        // Mod+Ctrl+1..9 переносит активную вкладку/окно на рабочий стол,
+        // Mod+Ctrl+Shift+1..9 — всю колонку (вместе со всеми вкладками).
+        Mod+Ctrl+1 { move-window-to-workspace "1"; }
+        Mod+Ctrl+2 { move-window-to-workspace "2"; }
+        Mod+Ctrl+3 { move-window-to-workspace "3"; }
+        Mod+Ctrl+4 { move-window-to-workspace "4"; }
+        Mod+Ctrl+5 { move-window-to-workspace "5"; }
+        Mod+Ctrl+6 { move-window-to-workspace "6"; }
+        Mod+Ctrl+7 { move-window-to-workspace "7"; }
+        Mod+Ctrl+8 { move-window-to-workspace "8"; }
+        Mod+Ctrl+9 { move-window-to-workspace "9"; }
+
+        Mod+Ctrl+Shift+1 { move-column-to-workspace "1"; }
+        Mod+Ctrl+Shift+2 { move-column-to-workspace "2"; }
+        Mod+Ctrl+Shift+3 { move-column-to-workspace "3"; }
+        Mod+Ctrl+Shift+4 { move-column-to-workspace "4"; }
+        Mod+Ctrl+Shift+5 { move-column-to-workspace "5"; }
+        Mod+Ctrl+Shift+6 { move-column-to-workspace "6"; }
+        Mod+Ctrl+Shift+7 { move-column-to-workspace "7"; }
+        Mod+Ctrl+Shift+8 { move-column-to-workspace "8"; }
+        Mod+Ctrl+Shift+9 { move-column-to-workspace "9"; }
 
         // Mod+wheel / Mod+touchpad вверх-вниз: вкладки Niri в текущей
         // колонке по кругу (focus-window-down-or-top/up-or-bottom), а если

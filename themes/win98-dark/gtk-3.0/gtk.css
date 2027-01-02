@@ -198,6 +198,28 @@ entry:disabled {
   color: @dim;
 }
 
+/* PCManFM: адресная строка (путь) с явной пунктирной рамкой. */
+#win98-location,
+entry#win98-location.entry {
+  border: 1px dotted @line;
+  box-shadow: none;
+  outline: none;
+  background-color: @bg;
+  color: @fg;
+}
+
+#win98-location:focus,
+entry#win98-location.entry:focus {
+  border: 1px dotted @fg;
+  box-shadow: none;
+  outline: none;
+}
+
+#win98-location selection {
+  background-color: @fg;
+  color: @bdark;
+}
+
 /* ── меню (тёмно-серые) ─────────────────────────────────────────────────── */
 menu,
 .menu,

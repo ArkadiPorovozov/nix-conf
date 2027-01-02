@@ -33,11 +33,56 @@ index 62cbfa2..4f06ef9 100644
  G_END_DECLS
  
  #endif
+diff --git a/src/gtk/fm-file-menu.c b/src/gtk/fm-file-menu.c
+index b7782a9..1dffa6a 100644
+--- a/src/gtk/fm-file-menu.c
++++ b/src/gtk/fm-file-menu.c
+@@ -500,11 +500,10 @@ _disable_open:
+     else
+         gtk_action_set_sensitive(act, fm_clipboard_have_files(GTK_WIDGET(parent)));
+ 
++    /* Native files (including .desktop entries) are renamed directly by
++       their real filename; shortcuts have no real file to rename. */
+     if (items_num != 1 || !fm_file_info_can_set_name(fi) ||
+-        /* unfortunately GIO doesn't support changing the .desktop files
+-           but treats them as usual files, we can rename only file names,
+-           not display names so we have no choice but disable this option */
+-        fm_file_info_is_shortcut(fi) || fm_file_info_is_desktop_entry(fi))
++        fm_file_info_is_shortcut(fi) || !fm_file_info_is_native(fi))
+     {
+         act = gtk_ui_manager_get_action(ui, "/popup/Rename");
+         gtk_action_set_visible(act, FALSE);
+diff --git a/src/gtk/fm-gtk-utils.c b/src/gtk/fm-gtk-utils.c
+index f2570d0..93f45a4 100644
+--- a/src/gtk/fm-gtk-utils.c
++++ b/src/gtk/fm-gtk-utils.c
+@@ -1087,9 +1087,12 @@ void fm_rename_file(GtkWindow* parent, FmPath* file)
+     FmPathList *files;
+     FmFileOpsJob *job;
+ 
+-    /* NOTE: it's better to use fm_file_info_get_edit_name() to get a name
+-       but we cannot get it from FmPath */
+-    old_name = fm_path_display_basename(file);
++    /* Use the real filesystem basename for native files: display basename
++       may be localized/unescaped and then doesn't match the file on disk. */
++    if (fm_path_is_native(file))
++        old_name = g_strdup(fm_path_get_basename(file));
++    else
++        old_name = fm_path_display_basename(file);
+     new_name = fm_get_user_input_rename(parent, _("Rename File"),
+                                         _("Please enter a new name:"),
+                                         old_name);
 diff --git a/src/job/fm-file-ops-job-change-attr.c b/src/job/fm-file-ops-job-change-attr.c
-index ff15e54..c494c05 100644
+index ff15e54..d82f20e 100644
 --- a/src/job/fm-file-ops-job-change-attr.c
 +++ b/src/job/fm-file-ops-job-change-attr.c
-@@ -29,6 +29,7 @@
+@@ -25,10 +25,13 @@
+ #include <config.h>
+ #endif
+ 
++#include <string.h>
++
+ #include <glib/gi18n-lib.h>
  
  #include "fm-file-ops-job-change-attr.h"
  #include "fm-folder.h"
@@ -45,7 +90,7 @@ index ff15e54..c494c05 100644
  
  static const char query[] =  G_FILE_ATTRIBUTE_STANDARD_TYPE","
                                 G_FILE_ATTRIBUTE_STANDARD_NAME","
-@@ -38,7 +39,8 @@ static const char query[] =  G_FILE_ATTRIBUTE_STANDARD_TYPE","
+@@ -38,7 +41,8 @@ static const char query[] =  G_FILE_ATTRIBUTE_STANDARD_TYPE","
                                 G_FILE_ATTRIBUTE_STANDARD_DISPLAY_NAME;
  
  static gboolean _fm_file_ops_job_change_attr_file(FmFileOpsJob* job, GFile* gf,
@@ -55,16 +100,91 @@ index ff15e54..c494c05 100644
  {
      GError* err = NULL;
      FmJob* fmjob = FM_JOB(job);
-@@ -153,6 +155,8 @@ _retry_disp_name:
+@@ -141,18 +145,75 @@ _retry_chmod:
+     /* change display name, icon, hidden, target */
+     if (!fm_job_is_cancelled(fmjob) && job->display_name)
+     {
+-        GFile *renamed;
+-_retry_disp_name:
+-        renamed = g_file_set_display_name(gf, job->display_name, cancellable, &err);
+-        if (renamed == NULL)
++        GFile *renamed = NULL;
++        gchar *native_src = g_file_get_path(gf);
++
++        if (native_src != NULL)
+         {
+-            FmJobErrorAction act = fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MILD);
+-            g_clear_error(&err);
+-            if(act == FM_JOB_RETRY)
+-                goto _retry_disp_name;
++            const gchar *new_name = job->display_name;
++            if (new_name[0] == '\0' || strchr(new_name, '/') != NULL)
++            {
++                err = g_error_new(G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
++                                  "Invalid file name: %s", new_name);
++                FmJobErrorAction act = fm_job_emit_error(fmjob, err, FM_JOB_ERROR_MILD);
++                g_clear_error(&err);
++                (void)act;
++            }
++            else
++            {
++                GFile *parent = g_file_get_parent(gf);
++                if (parent != NULL)
++                {
++                    GFile *dest = g_file_get_child(parent, new_name);
++                    for (;;)
++                    {
++                        renamed = g_file_move(gf, dest,
++                            G_FILE_COPY_NO_FALLBACK_FOR_MOVE,
++                            cancellable, NULL, NULL, &err)
++                            ? g_object_ref(dest) : NULL;
++                        if (renamed != NULL)
++                            break;
++                        FmJobErrorAction act = fm_job_emit_error(fmjob, err,
++                            FM_JOB_ERROR_MILD);
++                        g_clear_error(&err);
++                        if (act != FM_JOB_RETRY)
++                            break;
++                    }
++                    g_object_unref(dest);
++                    g_object_unref(parent);
++                }
++                else
++                {
++                    err = g_error_new(G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
++                                      "Cannot find parent directory");
++                    FmJobErrorAction act = fm_job_emit_error(fmjob, err,
++                        FM_JOB_ERROR_MILD);
++                    g_clear_error(&err);
++                    (void)act;
++                }
++            }
++            g_free(native_src);
          }
          else
          {
++            for (;;)
++            {
++                renamed = g_file_set_display_name(gf, job->display_name,
++                                                  cancellable, &err);
++                if (renamed != NULL)
++                    break;
++                FmJobErrorAction act = fm_job_emit_error(fmjob, err,
++                    FM_JOB_ERROR_MILD);
++                g_clear_error(&err);
++                if (act != FM_JOB_RETRY)
++                    break;
++            }
++        }
++
++        if (renamed != NULL)
++        {
 +            if (undo)
 +                fm_file_undo_batch_add_file(undo, gf, renamed);
              g_object_unref(renamed);
              changed = TRUE;
          }
-@@ -253,7 +257,7 @@ _retry_enum_children:
+@@ -253,7 +314,7 @@ _retry_enum_children:
              if(inf)
              {
                  GFile* sub = g_file_get_child(gf, g_file_info_get_name(inf));
@@ -73,7 +193,7 @@ index ff15e54..c494c05 100644
                  g_object_unref(sub);
                  g_object_unref(inf);
                  if(!ret) /* _fm_file_ops_job_change_attr_file() failed */
-@@ -286,6 +290,7 @@ _retry_enum_children:
+@@ -286,6 +347,7 @@ _retry_enum_children:
  gboolean _fm_file_ops_job_change_attr_run(FmFileOpsJob* job)
  {
      GList* l;
@@ -81,7 +201,7 @@ index ff15e54..c494c05 100644
  
      /* prepare the job, count total work needed with FmDeepCountJob */
      if(job->recursive)
-@@ -319,19 +324,27 @@ gboolean _fm_file_ops_job_change_attr_run(FmFileOpsJob* job)
+@@ -319,19 +381,27 @@ gboolean _fm_file_ops_job_change_attr_run(FmFileOpsJob* job)
          g_error_free(error);
          return FALSE;
      }

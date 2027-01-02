@@ -189,6 +189,11 @@ let
   # ~/.local/state/win98-winsize.state (переживает закрытие приложений и ребут).
   windowSize = pkgs.callPackage ../../pkgs/winsize.nix { };
 
+  # Игры из Steam всегда открываются на рабочем столе "2": демон слушает
+  # Niri IPC EventStream, находит игровые окна по окружению Steam в /proc
+  # и переносит их на стол "2" (MoveWindowToWorkspace).
+  steamWorkspace = pkgs.callPackage ../../pkgs/steamws.nix { };
+
   # OpenCode 2.6.6 (официальный Linux-релиз): в закреплённом nixpkgs 2.3.0,
   # а база чатов с Windows использует новую схему 2.6.6.
   opencodeBin = pkgs.callPackage ../../pkgs/opencode-bin.nix { };
@@ -538,6 +543,7 @@ in
     workspaceSwitcher
     windowPin
     windowSize
+    steamWorkspace
     brightnessctl
     playerctl
     # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
@@ -1402,6 +1408,29 @@ in
     };
     Service = {
       ExecStart = "${windowSize}/bin/win98-winsize";
+      KillMode = "process";
+      OOMPolicy = "continue";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
+  # win98-steamws — игры из Steam всегда открываются на рабочем столе "2".
+  # Демон слушает Niri IPC EventStream, проверяет /proc окружение окон на
+  # SteamAppId/SteamGameId/STEAM_COMPAT_APP_ID и переносит игровое окно на
+  # стол "2" (focus=false, чтобы не переключать пользователя).
+  systemd.user.services.win98-steamws = {
+    Unit = {
+      Description = "Open Steam game windows on Niri workspace 2 (win98-steamws)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      ExecStart = "${steamWorkspace}/bin/win98-steamws";
       KillMode = "process";
       OOMPolicy = "continue";
       Restart = "on-failure";

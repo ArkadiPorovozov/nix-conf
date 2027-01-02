@@ -23,8 +23,8 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/extras.nix` | необязательные приложения (Steam, Discord с Vencord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret2 / nfqws2, стратегия Flowseal general (ALT)) |
 | `zapret/` | Lua-скрипты, списки и fake-блобы для zapret2 из Flowseal/zapret-discord-youtube |
-| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна), win98-winsize (запоминание размеров окон) |
-| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin/win98-winsize — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
+| `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна), win98-winsize (запоминание размеров окон), win98-steamws (игры Steam на столе 2) |
+| `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin/win98-winsize/win98-steamws — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
 | `home/eblan/win98-wheel.sh` | Mod+колесо/тачпад: вкладки Niri по кругу или вкладки приложения через wtype |
 | `themes/win98-standard.nix` | единый стандарт окна (цвета, высота заголовка, шрифт) |
 | `themes/win98-dark` | тёмная GTK-тема в стиле Windows 98 (шаблоны стандарта) |
@@ -32,11 +32,12 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/wswitcher.nix` | всплывающий переключатель рабочих столов Niri (wswitcher, GTK3 + gtk-layer-shell) |
 | `pkgs/winpin.nix` | закрепление окна поверх остальных и на всех столах (win98-pin, GLib + json-glib, Mod+P) |
 | `pkgs/winsize.nix` | запоминание и восстановление размеров окон Niri по app_id (win98-winsize, GLib + json-glib, состояние в `~/.local/state/win98-winsize.state`) |
+| `pkgs/steamws.nix` | игры из Steam всегда открываются на рабочем столе «2» (win98-steamws, GLib + json-glib, окружение Steam в `/proc`) |
 | `pkgs/powermenu.nix` | Win98-диалог «Shut Down Windows» на Mod+Shift+Delete (GTK3 + gtk-layer-shell, подтверждения для Restart/Shut Down) |
 | `pkgs/opencode-bin.nix` | OpenCode 2.6.6 из официального Linux-релиза (совместим с базой чатов с Windows; nixpkgs закреплён на 2.3.0) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
-| `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, перенос OpenCode на D:, починка/импорт OpenCode, запуск файлов и приложений), копирует конфиг, подхватывает железо, делает switch |
+| `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, перенос OpenCode на D:, починка/импорт OpenCode, запуск файлов и приложений, проверка/перезапуск zapret2), копирует конфиг, подхватывает железо, делает switch |
 | `mount-d.sh` | NixOS: ручная диагностика/ремонт D: в `/mnt/d` без ребута (если штатный `mnt-d.mount` не поднялся) |
 | `hosts/nixos/disk-d.nix` | NixOS: штатный `fileSystems."/mnt/d"` с точным UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт) |
 | `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
@@ -215,7 +216,8 @@ jsdelivr последним), проверяет `bash -n` и маркер ко�
 4. починить OpenCode (пути, зависшие сессии, Compaction);
 5. импортировать OpenCode с Windows (`D:\opencode-migration`);
 6. открыть файлы/запустить приложения (OpenCode, терминал, папки, README,
-   конфиг OpenCode).
+   конфиг OpenCode);
+7. проверить/перезапустить zapret2 (`nfqws2@default`, обход YouTube/Discord).
 
 Enter выбирает пункт 1 (обычное обновление). Для неинтерактивного запуска без
 меню (скрипты/автоматизация) добавь `--yes` (или `WIN98_NONINTERACTIVE=1`):
@@ -225,9 +227,12 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.s
 ```
 
 Отдельные действия доступны флагами `--mount-d`, `--opencode-to-d`,
-`--fix-opencode`, `--migrate-opencode`, `--open` (`--help` покажет список).
-После установки установщик спрашивает, перезагрузиться, выйти из сеанса,
-открыть файлы/приложения или ничего не делать.
+`--fix-opencode`, `--migrate-opencode`, `--zapret`, `--open` (`--help`
+покажет список). После установки установщик спрашивает, перезагрузиться,
+выйти из сеанса, открыть файлы/приложения или ничего не делать.
+После `nixos-rebuild switch` установщик также останавливает старый
+`zapret.service`/`nfqws` (тот же NFQUEUE 200), проверяет `nfqws2@default` и
+перезапускает его при необходимости, показывая журнал при ошибке.
 
 Если хочется без загрузчика — та же установка одним блоком:
 
@@ -494,7 +499,8 @@ Lock, Log Off, Suspend, Restart, Shut Down; серый не-жирный заг�
 В Niri объявлены девять постоянных именованных столов (`"1"`…`"9"`):
 они существуют всегда, даже пустые, поэтому переключаться между ними
 можно в любом состоянии (`Mod + 1..9`, `Mod + U / I`, `Mod + Tab`);
-`Mod + Ctrl + 1..9` переносит колонку на выбранный стол. **wswitcher**
+`Mod + Ctrl + 1..9` переносит активную вкладку/окно на выбранный стол, а
+`Mod + Ctrl + Shift + 1..9` — всю колонку со всеми вкладками. **wswitcher**
 (`pkgs/wswitcher.c`, GTK3 + gtk-layer-shell, слой TOP, клавиатуру и фокус
 не забирает, клик просто скрывает) работает как классический Alt+Tab / Mod+Tab:
 зажми Alt и нажимай Tab — по центру экрана появляется карточка с серым
@@ -555,6 +561,22 @@ floating (Niri рисует плавающие окна поверх тайло�
 systemctl --user status win98-winsize
 journalctl --user -u win98-winsize -b
 WIN98_WINSIZE_DEBUG=1 win98-winsize   # отладочный лог (остановив сервис)
+```
+
+**Игры из Steam всегда на столе «2»** — `win98-steamws`
+(`pkgs/steamws.c`, сервис `win98-steamws.service`, GLib + json-glib): слушает
+Niri IPC EventStream, для новых окон читает окружение процесса и его
+родителей в `/proc` (`SteamAppId`, `SteamGameId`, `STEAM_COMPAT_APP_ID`), и
+если это игра Steam — переносит окно на рабочий стол `"2"` через
+`MoveWindowToWorkspace` (`focus=false`, фокус не переключается). Дополнительно
+Niri window-rule сразу открывает на столе `"2"` окна с `app_id`, начинающимся
+на `steam_app_`. После переноса игру можно вручную перетащить на другой стол.
+Диагностика:
+
+```bash
+systemctl --user status win98-steamws
+journalctl --user -u win98-steamws -b
+WIN98_STEAMWS_DEBUG=1 win98-steamws   # отладочный лог (остановив сервис)
 ```
 
 Терминал — **xfce4-terminal** (GTK3/VTE, запускается по `Mod + Return` и с
@@ -1022,8 +1044,11 @@ rm ~/.local/state/noctalia/settings.toml
 | `Mod + Alt + Minus / Equal` | ширина закреплённого окна −/+10% |
 | `Mod + Alt + Shift + Minus / Equal` | высота закреплённого окна −/+10% |
 | `Mod + 1..9` | рабочие столы |
-| `Mod + Ctrl + 1..9` | перенести колонку на стол |
+| `Mod + Ctrl + 1..9` | перенести активную вкладку/окно на стол |
+| `Mod + Ctrl + Shift + 1..9` | перенести всю колонку (со всеми вкладками) на стол |
 | `Mod + U / I` | стол вниз / вверх |
+| `Mod + Ctrl + U / I` | перенести активную вкладку/окно на стол вниз / вверх |
+| `Mod + Ctrl + Shift + U / I` | перенести всю колонку на стол вниз / вверх |
 | `Mod + Comma` | собрать окна в одну колонку (нужно для вкладок) |
 | `Mod + W` | включить/выключить вкладки в текущей колонке |
 | `Mod + Up / Down` | вкладки в колонке, а если вкладок нет — стол вниз / вверх |

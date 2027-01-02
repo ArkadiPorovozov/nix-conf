@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-01.5"
+INSTALLER_BUILD="2027-01-02.2"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -304,6 +304,71 @@ import_opencode_action() {
   fi
   return "$rc"
 }
+legacy_zapret_stop() {
+  if command -v systemctl >/dev/null 2>&1 \
+     && systemctl cat zapret.service >/dev/null 2>&1 \
+     && systemctl is-active --quiet zapret.service 2>/dev/null; then
+    say INFO "Останавливаю старый zapret.service (nfqws)" "ZAPRET"
+    sudo systemctl stop zapret.service >/dev/null 2>&1 || true
+  fi
+  if pgrep -x nfqws >/dev/null 2>&1; then
+    say INFO "Останавливаю старый процесс nfqws (освобождаю NFQUEUE 200)" "ZAPRET"
+    sudo pkill -TERM -x nfqws 2>/dev/null || true
+    sleep 1
+    sudo pkill -KILL -x nfqws 2>/dev/null || true
+  fi
+}
+zapret2_restart() {
+  if ! command -v systemctl >/dev/null 2>&1; then
+    say ALERT "systemctl не найден" "ZAPRET"
+    return 1
+  fi
+  if ! systemctl cat nfqws2@default.service >/dev/null 2>&1; then
+    say ALERT "nfqws2@default не установлен — сначала установи/обнови систему (пункт 1)" "ZAPRET"
+    return 1
+  fi
+  legacy_zapret_stop
+  sudo systemctl daemon-reload >/dev/null 2>&1 || true
+  sudo systemctl reset-failed nfqws2@default.service >/dev/null 2>&1 || true
+  say INFO "Перезапускаю zapret2 (nfqws2@default)" "ZAPRET"
+  if ! sudo systemctl restart nfqws2@default.service; then
+    say ALERT "Не удалось запустить nfqws2@default" "ZAPRET"
+    sudo systemctl status nfqws2@default.service --no-pager -l 2>/dev/null \
+      | tail -n 15 | sed 's/^/    /' || true
+    sudo journalctl -u nfqws2@default.service -n 15 --no-pager 2>/dev/null \
+      | sed 's/^/    /' || true
+    return 1
+  fi
+  local i state mainpid
+  state=""
+  for i in 1 2 3 4 5; do
+    state="$(systemctl is-active nfqws2@default.service 2>/dev/null || true)"
+    [ "$state" = active ] && break
+    sleep 1
+  done
+  mainpid="$(systemctl show -p MainPID --value nfqws2@default.service 2>/dev/null || true)"
+  if [ "$state" = active ] && [ -n "$mainpid" ] && [ "$mainpid" != 0 ]; then
+    say OK "zapret2 работает (nfqws2@default, PID $mainpid)" "ZAPRET"
+    return 0
+  fi
+  say ALERT "zapret2 не активен (state: ${state:-unknown})" "ZAPRET"
+  sudo journalctl -u nfqws2@default.service -n 15 --no-pager 2>/dev/null \
+    | sed 's/^/    /' || true
+  return 1
+}
+zapret_ensure_action() {
+  if ! command -v systemctl >/dev/null 2>&1; then
+    say WARN "systemctl не найден — zapret2 не проверить" "ZAPRET"
+    return 0
+  fi
+  if systemctl is-active --quiet nfqws2@default.service 2>/dev/null \
+     && ! pgrep -x nfqws >/dev/null 2>&1 \
+     && ! systemctl is-active --quiet zapret.service 2>/dev/null; then
+    say OK "zapret2 работает (nfqws2@default)" "ZAPRET"
+    return 0
+  fi
+  zapret2_restart
+}
 show_main_menu() {
   local choice
   while :; do
@@ -315,8 +380,9 @@ show_main_menu() {
     printf '  4 - Починить OpenCode (пути, зависшие сессии, Compaction)\n'
     printf '  5 - Импортировать OpenCode с Windows (D:\\opencode-migration)\n'
     printf '  6 - Открыть файлы / запустить приложения\n'
+    printf '  7 - Проверить/перезапустить zapret2 (обход YouTube/Discord)\n'
     printf '  0 - Выход\n'
-    printf '  Выбор [0-6] (Enter = 1 — установить/обновить): '
+    printf '  Выбор [0-7] (Enter = 1 — установить/обновить): '
     choice=""
     if ! tty_read choice; then
       printf '\n'
@@ -341,6 +407,9 @@ show_main_menu() {
         ;;
       6|l|open|launch)
         open_files_menu
+        ;;
+      7|z|zapret|zapret-restart|fix-zapret)
+        zapret2_restart || true
         ;;
       0|q|Q|exit|quit)
         return 1
@@ -715,6 +784,7 @@ for arg in "$@"; do
     --opencode-to-d|--move-opencode-to-d) ACTION="${ACTION:-opencode-to-d}" ;;
     --fix-opencode|--opencode-fix) ACTION="${ACTION:-fix-opencode}" ;;
     --migrate-opencode) ACTION="${ACTION:-migrate-opencode}" ;;
+    --zapret|--restart-zapret|--fix-zapret) ACTION="${ACTION:-zapret}" ;;
     --open|--launch|--files) ACTION="${ACTION:-open}" ;;
     --help|-h)
       cat <<'USAGE'
@@ -727,6 +797,7 @@ Win98Dark installer:
   --opencode-to-d        перенести базу/сессию OpenCode на D:
   --fix-opencode         починить пути/зависшие сессии/Compaction OpenCode
   --migrate-opencode     импортировать OpenCode с Windows (D:\opencode-migration)
+  --zapret               проверить/перезапустить zapret2 (nfqws2@default)
   --open                 меню открытия файлов/запуска приложений
   --no-update            не проверять свежий коммит (для локальной сборки)
   --menu                 принудительно показать меню
@@ -779,6 +850,11 @@ case "$ACTION" in
   migrate-opencode)
     rc=0
     import_opencode_action || rc=$?
+    exit "$rc"
+    ;;
+  zapret)
+    rc=0
+    zapret2_restart || rc=$?
     exit "$rc"
     ;;
   open)
@@ -1555,6 +1631,13 @@ fi
 
 say OK "System switched" "SUCCESSFUL"
 
+# Zapret2: останавливаем legacy zapret.service/nfqws (тот же NFQUEUE 200),
+# проверяем nfqws2@default и при необходимости перезапускаем. Ошибка обхода
+# DPI не должна прерывать установку — показываем статус/журнал и идём дальше.
+if command -v systemctl >/dev/null 2>&1; then
+  zapret_ensure_action || true
+fi
+
 # Общий диск D:: штатная запись fileSystems."/mnt/d" из disk-d.nix.
 # После switch systemd обычно уже поднял mnt-d.mount; если нет — стартуем
 # штатный mount unit (или обычный mount /mnt/d), ничего не перемонтируя,
@@ -1849,6 +1932,18 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   elif command -v win98-winsize >/dev/null 2>&1; then
     say INFO "Starting win98-winsize" "START"
     setsid win98-winsize >/dev/null 2>&1 < /dev/null &
+  fi
+
+  if pgrep -x win98-steamws >/dev/null 2>&1 || pgrep -f '/bin/win98-steamws' >/dev/null 2>&1; then
+    say INFO "win98-steamws left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat win98-steamws.service >/dev/null 2>&1; then
+    say INFO "Starting win98-steamws (systemd)" "START"
+    systemctl --user reset-failed win98-steamws.service >/dev/null 2>&1 || true
+    systemctl --user start win98-steamws.service >/dev/null 2>&1 || true
+  elif command -v win98-steamws >/dev/null 2>&1; then
+    say INFO "Starting win98-steamws" "START"
+    setsid win98-steamws >/dev/null 2>&1 < /dev/null &
   fi
 fi
 
