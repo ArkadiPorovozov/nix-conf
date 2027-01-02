@@ -103,12 +103,13 @@ in
         # OpenH264 в кэше Discord: приложение проверяет sha256 (пропатчен в
         # _app.asar на эту же библиотеку) и только тогда передаёт
         # --enable-libopenh264 --openh264-library-path. Файл должен быть
-        # обычным (не symlink), поэтому копируем содержимое install -L.
+        # обычным (не symlink): GNU install сам разыменовывает источник
+        # (опции -L у install нет).
         home.activation.installDiscordOpenH264 =
           lib.hm.dag.entryAfter [ "linkGeneration" ] ''
             openh264_file="${config.xdg.configHome}/discord/discord_asset_cache/openh264/libopenh264-2.7.0-linux64.8.so"
             ${pkgs.coreutils}/bin/rm -f "$openh264_file"
-            ${pkgs.coreutils}/bin/install -Dm444 -L \
+            ${pkgs.coreutils}/bin/install -Dm444 \
               ${openh264}/lib/libopenh264.so.8 \
               "$openh264_file"
           '';

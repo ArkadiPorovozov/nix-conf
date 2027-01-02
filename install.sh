@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-02.5"
+INSTALLER_BUILD="2027-01-02.6"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1415,7 +1415,7 @@ rebuild_system() {
 
 ATTEMPT_DB="$(mktemp)"
 SKIP_FILE="$DEST/hosts/nixos/skip-packages.nix"
-MAX_PKG_ATTEMPTS="${MAX_PKG_ATTEMPTS:-10}"
+MAX_PKG_ATTEMPTS="${MAX_PKG_ATTEMPTS:-4}"
 SKIP_LIST=()
 PERM_SKIPPED=()
 
