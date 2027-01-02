@@ -194,9 +194,10 @@ let
   # и переносит их на стол "2" (MoveWindowToWorkspace).
   steamWorkspace = pkgs.callPackage ../../pkgs/steamws.nix { };
 
-  # Лок 60 Гц для монитора и виртуального EVDI-выхода: Niri выбирает
-  # предпочтительный режим (~74.9 Гц), скрипт переключает на 60 Гц с тем же
-  # разрешением и следит, чтобы режим не вернулся после переподключения.
+  # Лок 60 Гц для монитора и виртуальных выходов (аналог выбора 60 Гц в
+  # панели NVIDIA, но для Wayland/Niri): Niri выбирает предпочтительный режим
+  # (~74.9 Гц), скрипт переключает на 60 Гц с тем же разрешением и следит,
+  # чтобы режим не вернулся после переподключения.
   display60 = pkgs.writeShellScriptBin "win98-display60" ''
     export PATH="${
       lib.makeBinPath (with pkgs; [
@@ -1483,12 +1484,12 @@ in
     Install.WantedBy = [ "niri.service" ];
   };
 
-  # win98-display60 — лок 60 Гц на всех выходах Niri (монитор + EVDI):
+  # win98-display60 — лок 60 Гц на всех выходах Niri (монитор + виртуальные):
   # переключает ~74.9 Гц на 60 Гц с тем же разрешением и проверяет снова,
   # если выход переподключили или конфиг Niri перезагрузился.
   systemd.user.services.win98-display60 = {
     Unit = {
-      Description = "Lock monitor and EVDI outputs at 60 Hz (win98-display60)";
+      Description = "Lock monitor and virtual outputs at 60 Hz (win98-display60)";
       PartOf = [ "graphical-session.target" ];
       After = [ "graphical-session.target" "niri.service" ];
       Requisite = [ "graphical-session.target" ];

@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-02.4"
+INSTALLER_BUILD="2027-01-02.5"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1925,6 +1925,17 @@ if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   elif command -v win98-steamws >/dev/null 2>&1; then
     say INFO "Starting win98-steamws" "START"
     setsid win98-steamws >/dev/null 2>&1 < /dev/null &
+  fi
+
+  # 60 Гц: при первом обновлении/логине сразу переключаем монитор (и
+  # виртуальные выходы), не дожидаясь перелогина.
+  if pgrep -f 'win98-display60' >/dev/null 2>&1; then
+    say INFO "win98-display60 left running (updates after re-login)" "KEEP"
+  elif command -v systemctl >/dev/null 2>&1 \
+       && systemctl --user cat win98-display60.service >/dev/null 2>&1; then
+    say INFO "Starting win98-display60 (systemd)" "START"
+    systemctl --user reset-failed win98-display60.service >/dev/null 2>&1 || true
+    systemctl --user start win98-display60.service >/dev/null 2>&1 || true
   fi
 fi
 
