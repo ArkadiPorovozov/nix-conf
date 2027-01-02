@@ -1773,7 +1773,7 @@ if [ -f "$NOCTALIA_STATE" ]; then
   if grep -Eq '^\[widget\.taskbar\]' "$NOCTALIA_STATE" 2>/dev/null; then
     awk '
       /^\[/ { in_taskbar = ($0 ~ /^\[widget\.taskbar\]/) }
-      in_taskbar && /^[[:space:]]*(pinned|pinned_opacity|active_opacity|inactive_opacity|show_active_indicator|capsule(_[a-z_]+)?)[[:space:]]*=/ { next }
+      in_taskbar && /^[[:space:]]*(pinned_opacity|active_opacity|inactive_opacity|show_active_indicator|capsule(_[a-z_]+)?)[[:space:]]*=/ { next }
       { print }
     ' "$NOCTALIA_STATE" > "$NOCTALIA_STATE.tmp" \
       && mv "$NOCTALIA_STATE.tmp" "$NOCTALIA_STATE" \
