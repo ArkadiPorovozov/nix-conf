@@ -1,0 +1,25 @@
+-- Generated with Luie @ https://lua.tools/
+-- 2861590 - Machine Mind
+-- Generated 2026-12-19 08:52:57 UTC
+-- # Depots (Total/DLC/Shared): 5/3/0
+
+-- Main AppID
+addappid(2861590, 1, "7e9eb80835df7281aaabcb265d059d966b2d2e444c04b6c78dff3d5d10c2c7a7")
+
+-- Main Depots
+addappid(2861591, 1, "1c784228f415554f3c6dee72dbf711a0870a4a8b981d262f43ca889a522eac9f") -- (windows)
+-- setManifestid(2861591, "216068827591167190", 1583973272)
+addappid(2861592, 1, "a8331157f9baae76d574c92a5eda724090da9667dafa82a9b515e5db07144915") -- (macos)
+-- setManifestid(2861592, "5896824419324376827", 1571828569)
+
+-- DLC's (with depot keys)
+-- Machine Mind Soundtrack (AppID: 4282690)
+addappid(4282690)
+addappid(4282691, 1, "920819264a30697c7324219824e6049a58c00d06714ad81c31b7e48ae91973e4")
+-- setManifestid(4282691, "135174913213362415", 66748066)
+addappid(4282692, 1, "45b2b6514640063354864cf08e028ad1985f22b96f6e8135e6443516f6cc8548")
+-- setManifestid(4282692, "5090690668030037841", 123682902)
+-- Machine Mind Digital Artbook (AppID: 4282980)
+addappid(4282980)
+addappid(4282980, 1, "649f63aa2ecfb122798fa637eb423510c095738d515a4953d14dc36b236596f1")
+-- setManifestid(4282980, "1355540556458881645", 68711367)

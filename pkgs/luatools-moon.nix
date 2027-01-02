@@ -4,6 +4,10 @@
 # slsteam-moon, Lumen и плагин LuaTools, прописывает инъекцию в Steam и
 # systemd-юнит Lumen. Здесь этот скрипт обёрнут в команду с уже готовыми
 # зависимостями, чтобы на NixOS не пришлось ставить их вручную.
+#
+# После установки копируем в нативный Steam манифесты <appid>.lua, перенесённые
+# с Windows (luatools/manifests/): без них Steam не видит скачанные игры.
+# Уже существующие файлы не перезаписываем — их может обновлять сам плагин.
 {
   lib,
   writeShellApplication,
@@ -67,6 +71,21 @@ writeShellApplication {
 
     echo "==> install: slsteam-moon + Lumen + LuaTools"
     bash "$tmp" --unattended --nolaunch "$@"
+
+    manifests="${../luatools/manifests}"
+    echo "==> install: LuaTools manifests ($manifests)"
+    for steam_dir in "$HOME/.steam/steam" "$HOME/.steam/debian-installation" "$HOME/.local/share/Steam"; do
+      [ -d "$steam_dir" ] || continue
+      mkdir -p "$steam_dir/config/stplug-in"
+      for src in "$manifests"/*.lua; do
+        [ -f "$src" ] || continue
+        dst="$steam_dir/config/stplug-in/$(basename "$src")"
+        if [ ! -e "$dst" ]; then
+          cp "$src" "$dst"
+        fi
+      done
+      echo "    $steam_dir/config/stplug-in"
+    done
   '';
 
   meta = {

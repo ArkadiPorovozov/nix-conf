@@ -1,5 +1,6 @@
 {
   lib,
+  pkgs,
   ...
 }:
 # Zapret2 (github.com/bol-van/zapret2) — обход DPI-блокировок РКН.
@@ -49,6 +50,28 @@ let
     name: file: "--blob=${name}:@${assets}/blobs/${file}"
   ) blobFiles;
 
+  # В pinned nixpkgs лежит zapret2 1.0.7, а Lua-скрипты в zapret/lua —
+  # из 1.0.9. Берём 1.0.9 и сам движок: в нём wssize_fixer/wssize и фиксы
+  # wssize, нужные для GooglevideoWS.
+  zapret2 = pkgs.zapret2.overrideAttrs (old: {
+    version = "1.0.9";
+    src = pkgs.fetchFromGitHub {
+      owner = "bol-van";
+      repo = "zapret2";
+      tag = "v1.0.9";
+      hash = "sha256-OpaseykaTLx+HAHWnqVfJH9NHy2dQkzmQG/KP6bh8a4=";
+      leaveDotGit = true;
+      postFetch = ''
+        cd "$out"
+        git rev-parse --short=12 HEAD > COMMIT
+        find "$out" -name .git -print0 | xargs -0 rm -rf
+      '';
+    };
+    preBuild = ''
+      makeFlagsArray+=("CFLAGS=-DZAPRET_GH_VER=v1.0.9 -DZAPRET_GH_HASH=`cat $src/COMMIT`")
+    '';
+  });
+
   # Общие действия профилей Domain TLS и IP TLS (TLS ClientHello + HTTP).
   tlsHttpDesync = [
     "--payload=tls_client_hello"
@@ -63,28 +86,36 @@ in
 {
   services.zapret2 = {
     enable = true;
+    package = zapret2;
 
     files = [
       "${assets}/lua/zapret-lib.lua"
       "${assets}/lua/zapret-antidpi.lua"
+      "${assets}/lua/wssize-compensate.lua"
       "${assets}/lua/wssize-retry.lua"
     ];
 
     # Порядок важен: первый совпавший профиль выигрывает.
-    # GooglevideoWS должен идти до Youtube (googlevideo.com входит в
-    # list-google.txt). GameFilter из general (ALT) отключён, как и по
-    # умолчанию у Flowseal (его порты 1024-65535 в firewall не заведены).
+    # GameFilter из general (ALT) отключён, как и по умолчанию у Flowseal
+    # (его порты 1024-65535 в firewall не заведены).
+    #
+    # GooglevideoWS — штатный профиль Flowseal (режим ws-disorder): лечит
+    # зависание/обрывы видео YouTube на googlevideo.com. В отличие от прошлой
+    # попытки использует wssize_first_retry + wssize_compensate из
+    # wssize-retry.lua/wssize-compensate.lua и встроенный wssize движка,
+    # а не wssize_fixer.
     profiles = {
-      # YouTube WS (режим ws-disorder по умолчанию в service.bat):
-      # ограничение окна + обход троттлинга googlevideo.com.
       "GooglevideoWS" = {
-        priority = 10;
+        priority = 15;
         parameters = [
           "--filter-tcp=443"
           "--hostlist-domains=googlevideo.com"
           "--payload=all"
+          "--in-range=-s1"
           "--lua-desync=wssize_first_retry"
-          "--lua-desync=wssize_fixer:wsize=1:scale=1"
+          "--lua-desync=wssize_compensate"
+          "--in-range=x"
+          "--lua-desync=wssize:wsize=1:scale=1"
           "--payload=tls_client_hello"
           "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero"
         ];
@@ -178,8 +209,9 @@ in
       };
     };
 
-    # --ipcache-hostname нужен для wssize_first_retry (проверка hostname).
-    extraOptions = blobArgs ++ [ "--ipcache-hostname=1" ];
+    # --ipcache-hostname нужен wssize-retry.lua (b_ipcache_hostname), как в
+    # Flowseal при включённом YouTube WS.
+    extraOptions = [ "--ipcache-hostname=1" ] ++ blobArgs;
 
     firewall = {
       tcpPorts = [
@@ -193,8 +225,8 @@ in
       ];
       udpPorts = [ 443 ] ++ lib.range 19294 19344 ++ lib.range 50000 50100;
 
-      # wssize_fixer меняет TCP window на протяжении всего соединения, поэтому
-      # нельзя ограничиваться первыми 16 пакетами (дефолт модуля).
+      # Не ограничиваем обработку первыми 16 пакетами соединения: TLS-сессия
+      # с googlevideo может начаться не сразу (редиректы/повторные хендшейки).
       maxPackets = null;
     };
   };

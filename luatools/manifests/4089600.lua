@@ -1,0 +1,15 @@
+-- Generated with Luie @ https://lua.tools/
+-- 4089600 - Camelot 10000CE
+-- Generated 2026-11-04 13:18:48 UTC
+-- # Depots (Total/DLC/Shared): 3/0/0
+
+-- Main AppID
+addappid(4089600, 1, "aa5dba943c14c83a909facd39bec60eb0909b52831239fd55310f64e4caf74ce")
+
+-- Main Depots
+addappid(4089601, 1, "56cd5b4220051f60c94fa866d62b8722e6f81551b4e1421e2dd72f3a854c2293") -- (windows)
+-- setManifestid(4089601, "7120986187666676755", 340980059)
+addappid(4089602, 1, "db22e84cc0b974f76a4f46c2edd34b582e44a56190ea6dd44111476aec56dee7") -- (macos)
+-- setManifestid(4089602, "4041978671244892604", 516745698)
+addappid(4089603, 1, "66b6b7e1ddf0267d03da623d4ea02f2df4c39872f5cef9f1cf640bc3a4445e4e") -- (linux)
+-- setManifestid(4089603, "4055279375505558082", 282043543)

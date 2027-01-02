@@ -86,9 +86,16 @@ in
     # --- рантаймы -----------------------------------------------------------
     nodejs       # node + npm + npx
     lua5_4
-    jdk          # javac + java
     python3
   ]);
+
+  # Java 21 (java + javac + JAVA_HOME) и binfmt для .jar/.class: можно
+  # запускать ./Mindustry.jar напрямую, а двойной клик по .jar в PCManFM
+  # открывает игру через java-jar.desktop (см. home/eblan/default.nix).
+  programs.java = {
+    enable = true;
+    binfmt = true;
+  };
 
   # Throne: прокси-клиент, TUN-режим через setcap (модуль NixOS).
   programs.throne = {

@@ -58,3 +58,9 @@ localizeapi.com
 klipy.com
 live-video.net
 googlevideo.com
+twitch.tv
+ttvnw.net
+jtvnw.net
+twitchcdn.net
+ext-twitch.tv
+twitchsvc.net

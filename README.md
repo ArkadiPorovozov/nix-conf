@@ -23,6 +23,7 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `modules/extras.nix` | необязательные приложения (Steam, Discord с Vencord, PineconeMC, PhotoCraft, LuaTools, VSCord) |
 | `modules/zapret.nix` | обход DPI-блокировок (zapret2 / nfqws2, стратегия Flowseal general (ALT)) |
 | `zapret/` | Lua-скрипты, списки и fake-блобы для zapret2 из Flowseal/zapret-discord-youtube |
+| `luatools/manifests/` | 107 манифестов `<appid>.lua` LuaTools, перенесённых с Windows (копируются в `config/stplug-in` нативного Steam) |
 | `home/eblan/default.nix` | home-manager: git, xfce4-terminal, bash, starship, gtk, PCManFM, dicons (рабочий стол), wswitcher (переключатель столов), win98-pin (закрепление окна), win98-winsize (запоминание размеров окон), win98-steamws (игры Steam на столе 2) |
 | `home/eblan/niri.nix` | конфиг Niri и бинды (Noctalia/dicons/wswitcher/win98-pin/win98-winsize/win98-steamws — systemd user services, Mod+P — закрепить окно, Mod+Shift+Delete — меню выключения) |
 | `home/eblan/win98-wheel.sh` | Mod+колесо/тачпад: вкладки Niri по кругу или вкладки приложения через wtype |
@@ -737,6 +738,9 @@ nodejs/npm, lua 5.4, JDK, python3.
 изменится. Весь UI (включая заголовок и панели) принудительно на Monocraft
 через патч workbench CSS, кнопки окна рисуются в DOM (`window.controlsStyle`
 = `custom`): заголовок не жирный, close — буквальная тонкая `x`.
+После патча CSS пересчитываются `checksums` в `resources/app/product.json`
+(MD5 → base64 без `=`), поэтому VSCodium не показывает жёлтое
+«Your Code installation appears to be corrupt».
 
 ### Оптимизация под слабое железо и VM
 
@@ -779,7 +783,11 @@ nodejs/npm, lua 5.4, JDK, python3.
 * **Steam** (`programs.steam.enable`) — с 32-битной графикой и Steam Runtime;
 * **Discord** — клиент из nixpkgs с патчем **Vencord**
   (`discord.override { withVencord = true; }`): плагины, темы, фиксы. Ванильный
-  Discord не ставится;
+  Discord не ставится. В `_app.asar` пропатчен sha256 OpenH264 на собранную в
+  Nix библиотеку 2.7.0, а home-manager кладёт её в
+  `~/.config/discord/discord_asset_cache/openh264/` — иначе Discord скачивает
+  OpenH264 с `ciscobinary.openh264.org` (403) и не декодирует H.264 в звонках,
+  трансляциях и видео-вложениях;
 * **PineconeMC** — форк PrismLauncher с Ely.by (пакет `pkgs.pineconemc`);
 * **PhotoCraft** — бесплатный открытый фоторедактор в духе Photoshop на Rust
   из ArtCraft/Craft Apps (слои, маски, корректирующие слои, PSD/PSB);
@@ -789,10 +797,25 @@ nodejs/npm, lua 5.4, JDK, python3.
   `codium --list-extensions`, чтобы VSCord появился в уже существующем
   изменяемом каталоге расширений;
 * **LuaTools** — установщик `luatools-moon-setup`, который ставит
-  slsteam-moon + Lumen + плагин LuaTools в домашний каталог.
+  slsteam-moon + Lumen + плагин LuaTools в домашний каталог и докладывает
+  перенесённые с Windows манифесты из `luatools/manifests/` (см. ниже).
 
 Steam и Minecraft занимают много места: extras лучше включать не на 20-гиговой
 VM, а на обычном диске.
+
+**Мышь в Discord (Push-to-Talk):** боковые кнопки мыши (`09da:f613`) через
+`services.keyd` отдаются системе как клавиши: Mouse5 (`BTN_EXTRA`, в keyd —
+`mouse2`) → `F13`, Mouse4 (`BTN_SIDE`, `mouse1`) → `F14`. Выбери в Discord
+«Настройки → Голос и видео → Режим рации» и нажми нужную боковую кнопку
+(или назначь `F13`/`F14` вручную) — Discord увидит клавишу и запишет её в PTT.
+Левая/правая/средняя кнопки и прокрутка не меняются.
+
+**Частота экранов 60 Гц:** сервис `win98-display60` держит все выходы Niri
+(физический монитор и виртуальный EVDI) в режиме 60 Гц вместо
+предпочтительных ~74.9 Гц. Он выбирает режим 60 Гц с тем же разрешением, что
+и текущий, переключает через `niri msg output` и повторяет проверку каждые
+3 секунды — после переподключения монитора, создания EVDI-выхода или
+перезагрузки конфига Niri лок возвращается сам.
 
 LuaTools ставится после первого запуска Steam (иначе установщик не найдёт
 нативный Steam). Перед запуском закрой Steam — установщик не стартует его
@@ -804,6 +827,11 @@ luatools-moon-setup
 
 Скрипт запускается от обычного пользователя, ничего в NixOS не меняет и
 ставит стек в `~/.local/share/Lumen` + конфиг SLSsteam в `~/.config`.
+Манифесты игр `<appid>.lua` из Windows лежат в `luatools/manifests/` (107 шт.);
+и активация home-manager, и `luatools-moon-setup` копируют отсутствующие файлы
+в `<Steam>/config/stplug-in/` (`~/.steam/steam`, `~/.steam/debian-installation`,
+`~/.local/share/Steam`), не перезаписывая уже существующие — их может обновлять
+сам плагин LuaTools.
 
 ### OpenCode: перенос с Windows
 
@@ -823,7 +851,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2027-01-02.3+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-02.4+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -932,20 +960,26 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/move-
 ### Обход блокировок: zapret2
 
 `modules/zapret.nix` включает [`services.zapret2`](https://github.com/bol-van/zapret2)
-из nixpkgs — DPI-обход через NFQUEUE (`nfqws2`, zapret2) с Lua. Профили
-повторяют `general (ALT).bat` из
+— DPI-обход через NFQUEUE (`nfqws2`, zapret2) с Lua. В pinned nixpkgs лежит
+zapret2 1.0.7, поэтому пакет переопределён на 1.0.9 (в нём есть нужные
+`wssize`/`wssize_fixer` и фиксы `wssize`). Профили повторяют
+`general (ALT).bat` из
 [`Flowseal/zapret-discord-youtube`](https://github.com/Flowseal/zapret-discord-youtube):
-YouTube/Google TLS, YouTube WS (`ws-disorder` для googlevideo), Discord media
-и voice, Domain TLS/QUIC, IP TLS/QUIC. GameFilter из Flowseal отключён.
-Lua-скрипты, списки и нужные fake-блобы скопированы из Flowseal (commit
-`fa154614d65b663928d8d83d5349fa538ede7713`) в каталог `zapret/`; к общему
-списку доменов добавлены rutracker, GitHub и NixOS-кэши (`list-extra.txt`).
-Остальной трафик идёт напрямую.
+`GooglevideoWS` (штатный режим `ws-disorder`: `wssize_first_retry`,
+`wssize_compensate`, `wssize:wsize=1:scale=1`, `multidisorder`), YouTube/Google
+TLS, Discord media и voice, Domain TLS/QUIC, IP TLS/QUIC. Глобально включён
+`--ipcache-hostname=1` (нужен `wssize-retry.lua`). GameFilter из Flowseal
+отключён.
+Lua-скрипты (включая `wssize-compensate.lua`), списки и нужные fake-блобы
+скопированы из Flowseal (commit `fa154614d65b663928d8d83d5349fa538ede7713`)
+в каталог `zapret/`; к общему списку доменов добавлены rutracker, GitHub и
+NixOS-кэши (`list-extra.txt`). Остальной трафик идёт напрямую.
 
 Сервис слушает `nfqws2@default`, firewall на nftables (модуль сам включает
 `networking.nftables`): TCP 80/443/2053/2083/2087/2096/8443 и UDP
-443/19294-19344/50000-50100. `maxPackets = null`, потому что `wssize_fixer`
-для YouTube WS должен видеть пакеты на протяжении всего TCP-соединения.
+443/19294-19344/50000-50100. `maxPackets = null`, потому что `wssize`
+для `GooglevideoWS` должен видеть пакеты на протяжении всего TCP-соединения,
+а не только первые 16.
 Параметры зависят от провайдера: если не работает — подбери стратегию от root
 и поправь `services.zapret2.profiles`:
 

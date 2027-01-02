@@ -12,8 +12,10 @@
 //     messages: they freeze the TUI and endless "Compacting" hits free-tier
 //     limits). Chat history in the DB is kept intact.
 //
-// Usage: node opencode-state-fix.js [--quiet] <opencode.db> <stateDir> <mountRoot>
-// On success writes <stateDir>/.win98-state-fixed-v2 (used by the opencode wrapper).
+// Usage: node opencode-state-fix.js [--quiet] [--quick] <opencode.db> <stateDir> <mountRoot>
+// --quick scans only in-flight rows around the newest message; used by the
+// opencode wrapper on every launch after an abrupt close. Full mode is kept
+// for rebuild/repair scripts. On success writes <stateDir>/.win98-state-fixed-v2.
 const fs = require('fs');
 const path = require('path');
 
@@ -21,13 +23,15 @@ const MARKER = '.win98-state-fixed-v2';
 
 const args = process.argv.slice(2);
 let quiet = false;
+let quick = false;
 const pos = [];
 for (const arg of args) {
   if (arg === '--quiet') quiet = true;
+  else if (arg === '--quick') quick = true;
   else pos.push(arg);
 }
 if (pos.length !== 3) {
-  console.error('usage: opencode-state-fix.js [--quiet] <opencode.db> <stateDir> <mountRoot>');
+  console.error('usage: opencode-state-fix.js [--quiet] [--quick] <opencode.db> <stateDir> <mountRoot>');
   process.exit(2);
 }
 const [dbPath, stateDir, mountArg] = pos;
@@ -156,6 +160,21 @@ if (fs.existsSync(dbPath)) {
         .all()
         .some((c) => c.name === column);
 
+    // In-flight state from an abrupt close always sits near the newest
+    // message, so --quick can restrict the expensive JSON scans to the last
+    // week relative to the DB's own newest message (works even after long
+    // idle periods and avoids multi-second startup delays on giant chats).
+    let quickCutoff = null;
+    if (
+      quick &&
+      tableExists('session_message') &&
+      columnExists('session_message', 'time_created')
+    ) {
+      const mx = db.prepare('SELECT max(time_created) AS mx FROM session_message').get();
+      const newest = mx && typeof mx.mx === 'number' ? mx.mx : now;
+      quickCutoff = newest - 7 * 24 * 60 * 60 * 1000;
+    }
+
     const targets = [
       ['project', 'worktree'],
       ['worktree', 'directory'],
@@ -263,11 +282,23 @@ if (fs.existsSync(dbPath)) {
 
       // Tool parts stored in the V2 parts table.
       if (tableExists('session_part') && columnExists('session_part', 'data')) {
-        const rows = db
-          .prepare(
-            "SELECT rowid AS rid, data FROM session_part WHERE type = 'tool' AND json_valid(data) AND json_extract(data, '$.state.status') IN ('running', 'streaming')",
-          )
-          .all();
+        const useRecent =
+          quickCutoff != null &&
+          columnExists('session_part', 'session_id') &&
+          tableExists('session_message') &&
+          columnExists('session_message', 'time_created') &&
+          columnExists('session_message', 'session_id');
+        const rows = useRecent
+          ? db
+              .prepare(
+                "SELECT rowid AS rid, data FROM session_part WHERE type = 'tool' AND session_id IN (SELECT DISTINCT session_id FROM session_message WHERE time_created > ?) AND json_valid(data) AND json_extract(data, '$.state.status') IN ('running', 'streaming')",
+              )
+              .all(quickCutoff)
+          : db
+              .prepare(
+                "SELECT rowid AS rid, data FROM session_part WHERE type = 'tool' AND json_valid(data) AND json_extract(data, '$.state.status') IN ('running', 'streaming')",
+              )
+              .all();
         const upd = columnExists('session_part', 'time_updated')
           ? db.prepare('UPDATE session_part SET data = ?, time_updated = ? WHERE rowid = ?')
           : db.prepare('UPDATE session_part SET data = ? WHERE rowid = ?');
@@ -286,24 +317,26 @@ if (fs.existsSync(dbPath)) {
       // Messages: incomplete assistants (with embedded running tools),
       // running compactions and running shell records.
       if (tableExists('session_message') && columnExists('session_message', 'data')) {
+        const recentCond = quickCutoff != null ? ' AND time_created > ?' : '';
         const msgQueries = [
           `SELECT rowid AS rid, type, data FROM session_message
-           WHERE type = 'assistant' AND json_valid(data)
+           WHERE type = 'assistant' AND json_valid(data)${recentCond}
              AND (json_extract(data, '$.time.completed') IS NULL
                OR (json_type(data, '$.content') = 'array' AND EXISTS (
                  SELECT 1 FROM json_each(data, '$.content') j
                  WHERE json_extract(j.value, '$.state.status') IN ('running', 'streaming')
                )))`,
           `SELECT rowid AS rid, type, data FROM session_message
-           WHERE type = 'compaction' AND json_valid(data) AND json_extract(data, '$.status') = 'running'`,
+           WHERE type = 'compaction' AND json_valid(data) AND json_extract(data, '$.status') = 'running'${recentCond}`,
           `SELECT rowid AS rid, type, data FROM session_message
-           WHERE type = 'shell' AND json_valid(data) AND json_extract(data, '$.status') = 'running'`,
+           WHERE type = 'shell' AND json_valid(data) AND json_extract(data, '$.status') = 'running'${recentCond}`,
         ];
         const upd = columnExists('session_message', 'time_updated')
           ? db.prepare('UPDATE session_message SET data = ?, time_updated = ? WHERE rowid = ?')
           : db.prepare('UPDATE session_message SET data = ? WHERE rowid = ?');
         for (const sql of msgQueries) {
-          for (const r of db.prepare(sql).all()) {
+          const bound = quickCutoff != null ? db.prepare(sql).all(quickCutoff) : db.prepare(sql).all();
+          for (const r of bound) {
             const data = parseJsonObject(r.data);
             if (!data) continue;
             let changed = false;

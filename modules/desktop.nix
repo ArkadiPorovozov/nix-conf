@@ -30,6 +30,24 @@ in
   # из PCManFM и через udisksctl; пакет udisks несёт ntfs-3g/exfat.
   services.udisks2.enable = true;
 
+  # Мышь (09da:f613): боковые кнопки отдаются системе как F13/F14, чтобы их
+  # можно было назначить на Push-to-Talk в Discord (сама Discord боковые
+  # кнопки мыши в PTT не принимает). keyd: mouse2 = BTN_EXTRA (Mouse5) -> F13,
+  # mouse1 = BTN_SIDE (Mouse4) -> F14. keyd работает на уровне evdev/uinput,
+  # поэтому F13/F14 видят и XWayland, и нативный Wayland. Левая/правая/
+  # средняя кнопки и прокрутка не меняются.
+  services.keyd = {
+    enable = true;
+    keyboards.mouse = {
+      ids = [ "m:09da:f613" ];
+      settings.main = {
+        mouse1 = "f14";
+        mouse2 = "f13";
+      };
+    };
+  };
+  hardware.uinput.enable = true;
+
   security.rtkit.enable = true;
 
   # --- звук -----------------------------------------------------------------

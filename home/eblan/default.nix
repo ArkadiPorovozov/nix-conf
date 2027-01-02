@@ -194,16 +194,30 @@ let
   # и переносит их на стол "2" (MoveWindowToWorkspace).
   steamWorkspace = pkgs.callPackage ../../pkgs/steamws.nix { };
 
+  # Лок 60 Гц для монитора и виртуального EVDI-выхода: Niri выбирает
+  # предпочтительный режим (~74.9 Гц), скрипт переключает на 60 Гц с тем же
+  # разрешением и следит, чтобы режим не вернулся после переподключения.
+  display60 = pkgs.writeShellScriptBin "win98-display60" ''
+    export PATH="${
+      lib.makeBinPath (with pkgs; [
+        niri
+        nodejs
+      ])
+    }:$PATH"
+    exec ${pkgs.nodejs}/bin/node ${./win98-display60.js} "$@"
+  '';
+
   # OpenCode 2.6.6 (официальный Linux-релиз): в закреплённом nixpkgs 2.3.0,
   # а база чатов с Windows использует новую схему 2.6.6.
   opencodeBin = pkgs.callPackage ../../pkgs/opencode-bin.nix { };
 
   # OpenCode: обёртка подхватывает API-ключи, перенесённые с Windows в
   # ~/.config/opencode/env.sh (в git не попадают). Работает и из терминала,
-  # и при запуске из лаунчера Noctalia. Если rebuild прошёл при открытом
-  # OpenCode (activation пропустил починку), перед первым запуском чиним
-  # пути/зависшие сессии/in-flight состояние/гигантские вкладки — только
-  # когда OpenCode закрыт.
+  # и при запуске из лаунчера Noctalia. Перед каждым запуском при закрытом
+  # OpenCode быстро чиним in-flight состояние (--quick): после аварийного
+  # закрытия/падения иначе остаются busy-сессии и running-инструменты, и TUI
+  # навсегда показывает «думает». Полная починка путей/вкладок остаётся в
+  # activation при rebuild.
   opencodeWithEnv = pkgs.writeShellScriptBin "opencode" ''
     if [ -f "$HOME/.config/opencode/env.sh" ]; then
       set -a
@@ -237,9 +251,8 @@ let
       printf 'OpenCode: каталог данных на D: недоступен для записи — проверь D: (пункт 2 в установщике).\n' >&2
       exit 1
     fi
-    if [ ! -e "$oc_state/.win98-state-fixed-v2" ] \
-      && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
-      ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet \
+    if ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
+      ${pkgs.nodejs}/bin/node ${../../opencode-state-fix.js} --quiet --quick \
         "$HOME/.local/share/opencode/opencode.db" "$oc_state" "/mnt/d" \
         >/dev/null 2>&1 || true
     fi
@@ -422,6 +435,11 @@ let
   # стиле Win98 (серый, заголовок не жирный, close — буквальный строчный x).
   # Кнопки из DOM рисуются при window.controlsStyle = "custom" (см. settings).
   vscodiumWin98 = pkgs.vscodium.overrideAttrs (old: {
+    # Для пересчёта checksums в product.json (MD5 base64 без '=').
+    nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+      pkgs.jq
+      pkgs.openssl
+    ];
     postInstall = (old.postInstall or "") + ''
       for css in "$out"/lib/*/resources/app/out/vs/workbench/workbench*.css; do
         [ -f "$css" ] || continue
@@ -491,6 +509,27 @@ let
 }
 VSC_WIN98_CSS
       done
+
+      # Мы дописываем CSS в workbench, поэтому штатные checksums VSCodium
+      # перестают совпадать и редактор показывает «Your Code installation
+      # appears to be corrupt» (жёлтое предупреждение). Пересчитываем их в
+      # product.json тем же способом, что и расширение Fix VSCode Checksums.
+      for appDir in "$out"/lib/*/resources/app; do
+        [ -f "$appDir/product.json" ] || continue
+        checksumKeys="$(${pkgs.jq}/bin/jq -r '.checksums // {} | keys[]' "$appDir/product.json")"
+        [ -n "$checksumKeys" ] || continue
+        while IFS= read -r rel; do
+          [ -n "$rel" ] || continue
+          file="$appDir/out/$rel"
+          [ -f "$file" ] || continue
+          sum="$(${pkgs.openssl}/bin/openssl dgst -md5 -binary "$file" \
+            | ${pkgs.coreutils}/bin/base64 -w0 | ${pkgs.gnused}/bin/sed 's/=*$//')"
+          tmpJson="$(mktemp)"
+          ${pkgs.jq}/bin/jq --arg key "$rel" --arg sum "$sum" \
+            '.checksums[$key] = $sum' "$appDir/product.json" > "$tmpJson"
+          mv "$tmpJson" "$appDir/product.json"
+        done <<< "$checksumKeys"
+      done
     '';
   });
 in
@@ -532,6 +571,7 @@ in
     windowPin
     windowSize
     steamWorkspace
+    display60
     brightnessctl
     playerctl
     # Терминал и файловый менеджер в стиле Проводника 98 и просмотрщики.
@@ -1059,6 +1099,22 @@ in
     StartupWMClass=spotify
   '';
 
+  # .jar-игры (Mindustry и т.п.): двойной клик в PCManFM запускает java -jar.
+  # Для запуска из терминала ./Game.jar работает через programs.java.binfmt,
+  # либо обычный `java -jar Game.jar`.
+  xdg.dataFile."applications/java-jar.desktop".text = ''
+    [Desktop Entry]
+    Type=Application
+    Version=1.0
+    Name=Java Game (.jar)
+    Comment=Run JAR archive with Java 21
+    Exec=${pkgs.jdk}/bin/java -jar %f
+    Icon=applications-games
+    Terminal=false
+    Categories=Game;
+    MimeType=application/java-archive;
+  '';
+
   # VSCodium: сюда перенесён рабочий settings.json (Monocraft, тёмные цвета,
   # подсветка Lua и т.д.). mutableUserSettings — чтобы можно было править из GUI.
   # Тема Win98 X целиком задаётся настройками поверх встроенной Visual Studio Dark:
@@ -1427,6 +1483,28 @@ in
     Install.WantedBy = [ "niri.service" ];
   };
 
+  # win98-display60 — лок 60 Гц на всех выходах Niri (монитор + EVDI):
+  # переключает ~74.9 Гц на 60 Гц с тем же разрешением и проверяет снова,
+  # если выход переподключили или конфиг Niri перезагрузился.
+  systemd.user.services.win98-display60 = {
+    Unit = {
+      Description = "Lock monitor and EVDI outputs at 60 Hz (win98-display60)";
+      PartOf = [ "graphical-session.target" ];
+      After = [ "graphical-session.target" "niri.service" ];
+      Requisite = [ "graphical-session.target" ];
+      StartLimitIntervalSec = 0;
+      X-SwitchMethod = "keep-old";
+    };
+    Service = {
+      ExecStart = "${display60}/bin/win98-display60";
+      KillMode = "process";
+      OOMPolicy = "continue";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "niri.service" ];
+  };
+
   xdg.mimeApps = {
     enable = true;
     defaultApplications = {
@@ -1441,6 +1519,7 @@ in
       "x-scheme-handler/http" = "firefox.desktop";
       "x-scheme-handler/https" = "firefox.desktop";
       "application/pdf" = "firefox.desktop";
+      "application/java-archive" = "java-jar.desktop";
     };
   };
 }
