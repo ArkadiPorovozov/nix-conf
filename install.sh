@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-02.6"
+INSTALLER_BUILD="2027-01-02.7"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -1537,24 +1537,22 @@ while [ "$BUILD_DONE" -eq 0 ]; do
   fatal_reason=""
   for pkg in "${failed_leaf[@]}"; do
     if [ "$pkg" = "system-build" ]; then
-      cnt="$(attempt_get "$pkg")"
-      cnt=$(( ${cnt:-0} + 1 ))
-      attempt_set "$pkg" "$cnt"
-      say WARN "Build failed without a package name (attempt $cnt/$MAX_PKG_ATTEMPTS)" "RETRY"
-      if [ "$cnt" -eq 1 ]; then
-        say INFO "Last build log lines:" "LOG"
-        clean_build_log "$REBUILD_LOG" \
-          | grep -v '^[[:space:]]*$' | tail -n 25 | sed 's/^/    /' || true
-      fi
+      # Ошибка без имени пакета — это активация/конфиг/сборка системы, а не
+      # пакет, который можно пропустить и пересобрать. Повторять её бессмысленно:
+      # сразу показываем реальный хвост лога и выходим.
+      say INFO "Last build log lines:" "LOG"
+      clean_build_log "$REBUILD_LOG" \
+        | grep -v '^[[:space:]]*$' | tail -n 25 | sed 's/^/    /' || true
       if clean_build_log "$REBUILD_LOG" \
+        | grep -Eq 'home-manager-.*service: Failed|Failed to start Home Manager environment|nixos-rebuild-switch-to-configuration\.service: Failed|switch-to-configuration.*failed'; then
+        fatal_reason="system activation failed (configuration built, service failed)"
+      elif clean_build_log "$REBUILD_LOG" \
         | grep -Eq 'error: (syntax error|undefined variable|infinite recursion|attribute .* missing|The option .* does not exist|Failed assertions|path .* does not exist)'; then
-        say ALERT "Configuration/evaluation error (not a package build), aborting" "ABORT"
         fatal_reason="configuration/evaluation error"
+      else
+        fatal_reason="system build failed without a failing package in log"
       fi
-      if [ "$cnt" -ge "$MAX_PKG_ATTEMPTS" ]; then
-        fatal_reason="build failed $cnt times without a clear package name"
-      fi
-      continue
+      break
     fi
 
     if is_skipped_pkg "$pkg"; then
