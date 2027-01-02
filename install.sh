@@ -5,7 +5,7 @@ REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
 
 # Версия — дата и номер сборки за этот день (YYYY-MM-DD.N).
-INSTALLER_BUILD="2027-01-02.2"
+INSTALLER_BUILD="2027-01-02.3"
 
 DEST="${DEST:-$HOME/nixos-config}"
 SRC="${FLAKE_SRC:-}"
@@ -238,7 +238,7 @@ open_files_menu() {
     printf '  4 - Папка конфига NixOS (%s)\n' "$DEST"
     printf '  5 - README с инструкцией\n'
     printf '  6 - Конфиг OpenCode (opencode.jsonc)\n'
-    printf '  7 - Данные OpenCode на D: (/mnt/d/opencode)\n'
+    printf '  7 - Резервная копия данных OpenCode на D: (/mnt/d/opencode)\n'
     printf '  0 - Назад\n'
     local choice=""
     printf '  Выбор [0-7] (Enter = назад): '
@@ -260,16 +260,17 @@ open_files_menu() {
     esac
   done
 }
-move_opencode_to_d_action() {
-  if ! d_mount_ready; then
-    say INFO "D: не смонтирован на запись — сначала чиню монтирование" "D:"
-    run_repo_script mount-d.sh || true
-  fi
-  if ! d_mount_ready; then
-    say ALERT "D: всё ещё не готов (/mnt/d не на запись)" "D:"
+move_opencode_local_action() {
+  if opencode_running; then
+    say ALERT "OpenCode запущен — закрой его и повтори" "OPENCODE"
     return 1
   fi
-  run_repo_script move-opencode-to-d.sh
+  if ! d_mount_ready \
+     && { [ -L "$HOME/.local/share/opencode" ] || [ -L "$HOME/.local/state/opencode" ]; }; then
+    say INFO "Данные OpenCode ещё на D:, но /mnt/d не готов — чиню монтирование" "D:"
+    run_repo_script mount-d.sh || true
+  fi
+  run_repo_script move-opencode-to-local.sh
 }
 fix_opencode_action() {
   if opencode_running; then
@@ -294,13 +295,7 @@ import_opencode_action() {
   fi
   run_repo_script migrate-opencode.sh || rc=$?
   if [ "$rc" = 0 ]; then
-    if d_mount_ready; then
-      say INFO "Переношу импортированные данные OpenCode на D:..." "OPENCODE"
-      run_repo_script move-opencode-to-d.sh \
-        || say WARN "Импорт выполнен, но перенос на D: не удался — выбери пункт 3 позже" "OPENCODE"
-    else
-      say WARN "D: не готов — данные OpenCode остались локально; позже выбери пункт 3" "OPENCODE"
-    fi
+    say INFO "Данные OpenCode импортированы локально (ext4)" "OPENCODE"
   fi
   return "$rc"
 }
@@ -376,7 +371,7 @@ show_main_menu() {
     say INFO "Win98Dark installer (build $INSTALLER_BUILD): что делать?" "MENU"
     printf '  1 - Установить/обновить систему (полная сборка)\n'
     printf '  2 - Починить/перемонтировать D: в /mnt/d\n'
-    printf '  3 - Перенести сессию OpenCode на D:\n'
+    printf '  3 - Вернуть данные OpenCode с D: на локальный диск (ext4)\n'
     printf '  4 - Починить OpenCode (пути, зависшие сессии, Compaction)\n'
     printf '  5 - Импортировать OpenCode с Windows (D:\\opencode-migration)\n'
     printf '  6 - Открыть файлы / запустить приложения\n'
@@ -396,8 +391,8 @@ show_main_menu() {
       2|d|mount-d|d:)
         run_repo_script mount-d.sh || say ALERT "Не удалось починить D:" "D:"
         ;;
-      3|o|opencode-to-d|move-opencode)
-        move_opencode_to_d_action || say ALERT "Не удалось перенести OpenCode на D:" "OPENCODE"
+      3|o|opencode-local|move-opencode)
+        move_opencode_local_action || say ALERT "Не удалось перенести OpenCode на локальный диск" "OPENCODE"
         ;;
       4|f|fix-opencode|opencode-fix)
         fix_opencode_action || say ALERT "Не удалось починить OpenCode" "OPENCODE"
@@ -781,7 +776,7 @@ for arg in "$@"; do
     --menu|--interactive) INTERACTIVE=1 ;;
     --install|--update|--rebuild) ACTION="${ACTION:-install}" ;;
     --mount-d|--fix-d|--d) ACTION="${ACTION:-mount-d}" ;;
-    --opencode-to-d|--move-opencode-to-d) ACTION="${ACTION:-opencode-to-d}" ;;
+    --opencode-to-local|--move-opencode-local) ACTION="${ACTION:-opencode-to-local}" ;;
     --fix-opencode|--opencode-fix) ACTION="${ACTION:-fix-opencode}" ;;
     --migrate-opencode) ACTION="${ACTION:-migrate-opencode}" ;;
     --zapret|--restart-zapret|--fix-zapret) ACTION="${ACTION:-zapret}" ;;
@@ -794,7 +789,7 @@ Win98Dark installer:
 Флаги:
   --install / --yes      установить/обновить систему
   --mount-d              починить монтирование D: (/mnt/d)
-  --opencode-to-d        перенести базу/сессию OpenCode на D:
+  --opencode-to-local    перенести базу/сессию OpenCode с D: на локальный ext4
   --fix-opencode         починить пути/зависшие сессии/Compaction OpenCode
   --migrate-opencode     импортировать OpenCode с Windows (D:\opencode-migration)
   --zapret               проверить/перезапустить zapret2 (nfqws2@default)
@@ -837,9 +832,9 @@ case "$ACTION" in
     run_repo_script mount-d.sh || rc=$?
     exit "$rc"
     ;;
-  opencode-to-d)
+  opencode-to-local)
     rc=0
-    move_opencode_to_d_action || rc=$?
+    move_opencode_local_action || rc=$?
     exit "$rc"
     ;;
   fix-opencode)
@@ -953,8 +948,7 @@ if [ "$SRC_TEMP" -eq 1 ] && ! grep -q "^INSTALLER_BUILD=\"$INSTALLER_BUILD\"" "$
   die "Source archive did not match installer build; retry the update"
 fi
 
-# Save the D: UUID/PARTUUID from the previous install (new fileSystems or
-# old service format) and from the legacy runtime cache before copying a
+# Save the D: UUID/PARTUUID from the previous disk-d.nix before copying a
 # fresh tree over $DEST. Even if the Windows label was changed, the
 # regenerated disk-d.nix keeps the exact partition identity.
 OLD_D_UUID=""
@@ -962,10 +956,6 @@ OLD_D_PARTUUID=""
 if [ -f "$DEST/hosts/nixos/disk-d.nix" ]; then
   OLD_D_UUID="$(sed -n 's/^[[:space:]]*MOUNT_D_UUID = "\([A-Za-z0-9-]*\)".*/\1/p; s/^[[:space:]]*device = "\/dev\/disk\/by-uuid\/\([A-Za-z0-9-]*\)".*/\1/p' "$DEST/hosts/nixos/disk-d.nix" 2>/dev/null | sed -n '1p' || true)"
   OLD_D_PARTUUID="$(sed -n 's/^[[:space:]]*MOUNT_D_PARTUUID = "\([A-Za-z0-9-]*\)".*/\1/p; s/^[[:space:]]*device = "\/dev\/disk\/by-partuuid\/\([A-Za-z0-9-]*\)".*/\1/p' "$DEST/hosts/nixos/disk-d.nix" 2>/dev/null | sed -n '1p' || true)"
-fi
-if [ -z "$OLD_D_UUID$OLD_D_PARTUUID" ] && [ -r /var/lib/mount-d-nixos/d-identity ]; then
-  OLD_D_UUID="$(sed -n 's/^MOUNT_D_UUID=//p' /var/lib/mount-d-nixos/d-identity 2>/dev/null | sed -n '1p' || true)"
-  OLD_D_PARTUUID="$(sed -n 's/^MOUNT_D_PARTUUID=//p' /var/lib/mount-d-nixos/d-identity 2>/dev/null | sed -n '1p' || true)"
 fi
 
 if [ "$SRC" != "$DEST" ]; then
@@ -995,8 +985,9 @@ fi
 
 # --- D: identity -----------------------------------------------------------
 # Сохраняем UUID/PARTUUID общего NTFS-раздела D: в hosts/nixos/disk-d.nix
-# как штатную NixOS-запись fileSystems."/mnt/d" (systemd сам монтирует её
-# при загрузке, без отдельных сервисов и watchdog).
+# как штатную NixOS-запись fileSystems."/mnt/d". ntfs3 на этом разделе
+# отказывается писать (Filesystem size > volume size, mount read-only),
+# поэтому используем ntfs-3g с recover и правами пользователя.
 DISK_D_NIX="$DEST/hosts/nixos/disk-d.nix"
 detect_d_identity() {
   local line dev label fstype uuid partuuid
@@ -1055,13 +1046,13 @@ write_d_identity() {
     printf '{ ... }:\n{\n'
     printf '  fileSystems."/mnt/d" = {\n'
     printf '    device = "%s";\n' "$device"
-    printf '    fsType = "ntfs3";\n'
+    printf '    fsType = "ntfs-3g";\n'
     printf '    options = [\n'
     printf '      "rw"\n'
-    printf '      "force"\n'
     printf '      "uid=1000"\n'
     printf '      "gid=100"\n'
     printf '      "umask=022"\n'
+    printf '      "recover"\n'
     printf '      "nofail"\n'
     printf '      "x-systemd.device-timeout=30s"\n'
     printf '    ];\n'
@@ -1649,6 +1640,9 @@ fi
 if ! d_mount_ready && command -v mount >/dev/null 2>&1; then
   sudo mount /mnt/d >/dev/null 2>&1 || true
 fi
+if ! d_mount_ready; then
+  run_repo_script mount-d.sh || true
+fi
 if d_mount_ready; then
   say OK "Shared disk D: mounted read-write at /mnt/d" "D:"
 else
@@ -1659,32 +1653,19 @@ else
   fi
 fi
 
-# OpenCode: база сессий и состояние TUI должны жить на общем D:, а
-# ~/.local/share/opencode и ~/.local/state/opencode — быть ссылками на
-# /mnt/d/opencode. Переносим локальные каталоги и чиним висячие ссылки,
-# если OpenCode закрыт. Если OpenCode запущен, обёртка opencode сделает это
-# при следующем запуске (когда процесс libexec/opencode уже не работает).
+# OpenCode: база сессий и состояние TUI должны жить на локальном ext4.
+# Старые ссылки на /mnt/d/opencode (NTFS/FUSE) переносим обратно — иначе
+# SQLite WAL подвисает и чаты зависают. При запущенном OpenCode перенос
+# откладывается до следующего запуска (обёртка opencode сделает это сама).
 oc_data="$HOME/.local/share/opencode"
 oc_state="$HOME/.local/state/opencode"
-oc_on_d=0
-oc_present=0
-if [ -L "$oc_data" ] && [ -L "$oc_state" ] \
-   && [ -d "$oc_data" ] && [ -d "$oc_state" ]; then
-  oc_on_d=1
-fi
-if [ -L "$oc_data" ] || [ -L "$oc_state" ] \
-   || [ -d "$oc_data" ] || [ -d "$oc_state" ]; then
-  oc_present=1
-fi
-if [ "$oc_on_d" = 0 ] && [ "$oc_present" = 1 ]; then
-  if ! d_mount_ready; then
-    say WARN "D: не готов — перенос/починка OpenCode отложены (пункт 2/3 в меню)" "OPENCODE"
-  elif opencode_running; then
-    say WARN "OpenCode запущен — перенос/починка ссылок выполнится при следующем запуске (или пункт 3 в меню)" "OPENCODE"
+if [ -L "$oc_data" ] || [ -L "$oc_state" ]; then
+  if opencode_running; then
+    say WARN "OpenCode запущен — перенос данных с D: на локальный диск выполнится при следующем запуске (или пункт 3 в меню)" "OPENCODE"
   else
-    say INFO "Переношу/проверяю данные OpenCode на D: (/mnt/d/opencode)..." "OPENCODE"
-    run_repo_script move-opencode-to-d.sh --quiet \
-      || say WARN "Не удалось перенести OpenCode на D: — выбери пункт 3 в установщике" "OPENCODE"
+    say INFO "Переношу данные OpenCode с D: (NTFS/FUSE) на локальный диск..." "OPENCODE"
+    run_repo_script move-opencode-to-local.sh --quiet \
+      || say WARN "Не удалось перенести OpenCode с D: — выбери пункт 3 в установщике" "OPENCODE"
   fi
 fi
 

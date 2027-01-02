@@ -37,15 +37,15 @@ UEFI + ESP в `/boot` → systemd-boot, BIOS → GRUB, UEFI с ESP в `/boot/efi
 | `pkgs/opencode-bin.nix` | OpenCode 2.6.6 из официального Linux-релиза (совместим с базой чатов с Windows; nixpkgs закреплён на 2.3.0) |
 | `pkgs/greet98.nix` | лёгкий C-greeter для greetd: Win98-рамка `+-----+` и ASCII-фон (снежинка / DOS / анимация) |
 | `pkgs/monocraft-console.nix` | PSF2-шрифт Monocraft 12x24 для TTY-логина (C + FreeType) |
-| `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, перенос OpenCode на D:, починка/импорт OpenCode, запуск файлов и приложений, проверка/перезапуск zapret2), копирует конфиг, подхватывает железо, делает switch |
-| `mount-d.sh` | NixOS: ручная диагностика/ремонт D: в `/mnt/d` без ребута (если штатный `mnt-d.mount` не поднялся) |
+| `install.sh` | установщик: интерактивное меню (обновление/сборка, починка D:, возврат данных OpenCode с D: на локальный ext4, починка/импорт OpenCode, запуск файлов и приложений, проверка/перезапуск zapret2), копирует конфиг, подхватывает железо, делает switch |
+| `mount-d.sh` | NixOS: ручная диагностика/ремонт D: в `/mnt/d` без ребута (если штатный `mnt-d.mount` не поднялся; ntfs-3g с `recover`) |
 | `hosts/nixos/disk-d.nix` | NixOS: штатный `fileSystems."/mnt/d"` с точным UUID/PARTUUID общего D: (генерируется `install.sh` на машине; пустой дефолт) |
 | `opencode-config-fix.js` | NixOS: автоматически чинит конфиг OpenCode при каждом rebuild (обе схемы V1/V2) |
 | `opencode-state-fix.js` | NixOS: автопочинка состояния OpenCode (пути `D:/...` → `/mnt/d/...`, зависшие suspended/busy-сессии, прерывание in-flight jobs/инструментов/assistant/compaction, вкладки гигантских сессий) |
 | `fix-opencode-workspace.sh` | NixOS: ручная починка путей и состояния OpenCode после переноса с Windows |
 | `prepare-opencode-migration.js` | Windows: собирает бандл OpenCode (конфиг, ключи, online-backup базы чатов) в `D:\opencode-migration` |
-| `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` (если данные уже на D:, импортирует в цель ссылок) |
-| `move-opencode-to-d.sh` | NixOS: переносит базу/сессию OpenCode на D: (`/mnt/d/opencode/data` и `state`) и делает `~/.local/share/opencode`, `~/.local/state/opencode` ссылками (конфиг остаётся в `~/.config/opencode`) |
+| `migrate-opencode.sh` | NixOS: переносит бандл с D: в `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` (если данные уже на D:, импортирует на локальный ext4) |
+| `move-opencode-to-local.sh` | NixOS: возвращает базу/состояние OpenCode с D: (NTFS/FUSE) на локальный ext4 (`~/.local/share/opencode`, `~/.local/state/opencode`), копия на D: остаётся резервом |
 | `fix-opencode-compaction.sh` | NixOS: ручная диагностика/починка зависания OpenCode на «Compacting» (обычно уже применено автоматически) |
 
 ## 1. Подготовка репозитория
@@ -130,10 +130,12 @@ manage-bde -status C:
   Для NTFS установлены `ntfs-3g`/`ntfsfix`, поддержка `ntfs` включена в NixOS.
 * После обновления конфига D: монтируется при загрузке в `/mnt/d` штатной
   записью NixOS `fileSystems."/mnt/d"` (systemd-юнит `mnt-d.mount`):
-  `ntfs3`, `rw,force,uid=1000,gid=100,umask=022,nofail`, ожидание устройства
-  до 30 с. `force` позволяет писать после Windows/Fast Startup с dirty-флагом,
-  `nofail` не блокирует загрузку, если диска нет. Отдельных сервисов,
-  watchdog и udev-правил для D: нет.
+  `ntfs-3g`, `rw,uid=1000,gid=100,umask=022,recover,nofail`, ожидание
+  устройства до 30 с. `ntfs-3g` выбран потому, что `ntfs3` на этом разделе
+  отказывается писать (`RAW NTFS volume: Filesystem size > volume size`) и
+  монтирует его read-only. `recover` чинит dirty-флаг после Windows, `nofail`
+  не блокирует загрузку, если диска нет. Отдельных сервисов, watchdog и
+  udev-правил для D: нет.
 * Перед выключением/перезагрузкой NixOS закрывай файлы на D: и делай
   штатное завершение (меню `Mod+Shift+Delete` → Shut Down/Restart), не
   выключай питание. Не гибернируй NixOS с примонтированным D:.
@@ -149,8 +151,8 @@ manage-bde -status C:
 
 * **chkdsk / «Scan and fix drive D:»** — быстрый запуск/гибернация Windows или
   аварийное выключение NixOS с примонтированным NTFS. Помогает `powercfg /h off`
-  и штатное выключение; на доступность D: на запись в NixOS это больше не
-  влияет — конфиг и `mount-d.sh` монтируют его rw даже после Windows.
+  и штатное выключение; конфиг (`ntfs-3g` с `recover`) и `mount-d.sh`
+  монтируют D: на запись даже после dirty-флага Windows.
 * **Запрос BitLocker recovery key** — шифрование C: + смена загрузочной записи.
   Отключи/приостанови BitLocker до установки, ключ сохрани.
 * **«Пропал Windows Boot Manager» / Windows Update поменял загрузку** — при
@@ -212,7 +214,7 @@ jsdelivr последним), проверяет `bash -n` и маркер ко�
 
 1. установить/обновить систему (полная сборка);
 2. починить/перемонтировать D: в `/mnt/d`;
-3. перенести базу/сессию OpenCode на D:;
+3. вернуть данные OpenCode с D: на локальный диск (ext4);
 4. починить OpenCode (пути, зависшие сессии, Compaction);
 5. импортировать OpenCode с Windows (`D:\opencode-migration`);
 6. открыть файлы/запустить приложения (OpenCode, терминал, папки, README,
@@ -226,7 +228,7 @@ Enter выбирает пункт 1 (обычное обновление). Дл�
 curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | bash -s -- --yes
 ```
 
-Отдельные действия доступны флагами `--mount-d`, `--opencode-to-d`,
+Отдельные действия доступны флагами `--mount-d`, `--opencode-to-local`,
 `--fix-opencode`, `--migrate-opencode`, `--zapret`, `--open` (`--help`
 покажет список). После установки установщик спрашивает, перезагрузиться,
 выйти из сеанса, открыть файлы/приложения или ничего не делать.
@@ -821,7 +823,7 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    состояние TUI и известные API-переменные окружения в `env.sh`. В бандл не
    попадают `service.json`, Windows `node_modules`, логи, WAL/SHM, locks/pty.
 
-2. В NixOS обнови конфиг (сборка `2027-01-01.5+`) и выполни:
+2. В NixOS обнови конфиг (сборка `2027-01-02.3+`) и выполни:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/migrate-opencode.sh | bash
@@ -901,30 +903,31 @@ OpenCode уже установлен в профиль (сборка 2.6.6 из 
    opencode run "hi" 2>&1 | tee /tmp/opencode-test.log
    ```
 
-#### OpenCode: сессия и база на D:
+#### OpenCode: данные на локальном ext4
 
-Чтобы история чатов и состояние TUI жили на общем диске D: (а не занимали
-корневой раздел NixOS), используются ссылки:
+База чатов и состояние TUI OpenCode должны жить на локальном ext4, а не на
+NTFS/FUSE (D:): SQLite WAL на FUSE периодически подвисает, из-за чего агент
+бесконечно «думает» и не отвечает на сообщения.
 
-* `~/.local/share/opencode` → `/mnt/d/opencode/data` (включая `opencode.db`; если есть `auth.json`, он переезжает вместе с данными, как было в Windows);
-* `~/.local/state/opencode` → `/mnt/d/opencode/state`;
-* конфиг остаётся локально в `~/.config/opencode`.
+* `~/.local/share/opencode` — обычный локальный каталог (`opencode.db`, сессии);
+* `~/.local/state/opencode` — обычный локальный каталог (состояние TUI);
+* конфиг остаётся локально в `~/.config/opencode`;
+* старая копия на D: (`/mnt/d/opencode`) остаётся только как резерв.
 
-Перенос происходит автоматически: установщик после switch переносит данные,
-если OpenCode закрыт; если OpenCode был запущен при обновлении, обёртка
-`opencode` перенесёт их перед следующим запуском (когда процесс
-`libexec/opencode` уже не работает). Вручную — пункт 3 меню установщика или:
+Если остались старые ссылки на `/mnt/d/opencode/data` и `/mnt/d/opencode/state`,
+установщик после switch переносит данные обратно на локальный ext4, если
+OpenCode закрыт; если OpenCode был запущен при обновлении, обёртка `opencode`
+сделает это перед следующим запуском (когда процесс `libexec/opencode` уже не
+работает). Вручную — пункт 3 меню установщика или:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/move-opencode-to-d.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/move-opencode-to-local.sh | bash
 ```
 
-Скрипт требует закрытый OpenCode и смонтированный на запись `/mnt/d`,
-копирует данные во временный каталог на D:, сверяет sha256 `opencode.db`
-(и `opencode.db-wal`, если есть) и число файлов, сохраняет старую копию на D:
-как `data.bak-*`/`state.bak-*`, затем меняет локальные каталоги на ссылки и
-удаляет старую локальную копию.
-Повторный запуск безопасен (уже перенесённое пропускается).
+Скрипт требует закрытый OpenCode, копирует данные с D: во временный каталог на
+локальном диске, сверяет sha256 `opencode.db` (и `opencode.db-wal`, если есть)
+и число файлов, затем заменяет ссылки настоящими каталогами. Копия на D: не
+удаляется. Повторный запуск безопасен (уже локальные данные пропускаются).
 
 ### Обход блокировок: zapret2
 
@@ -962,27 +965,26 @@ journalctl -u nfqws2@default -f
 
 * `device = "/dev/disk/by-uuid/..."` (или `by-partuuid`, если UUID пуст) —
   метка с пробелом/кириллицей больше ни на что не влияет;
-* `fsType = "ntfs3"`, опции `rw`, `force`, `uid=1000`, `gid=100`,
-  `umask=022`, `nofail`, `x-systemd.device-timeout=30s`;
+* `fsType = "ntfs-3g"`, опции `rw`, `uid=1000`, `gid=100`, `umask=022`,
+  `recover`, `nofail`, `x-systemd.device-timeout=30s`;
 * systemd сам создаёт `mnt-d.mount` и поднимает `/mnt/d` при загрузке до
   входа в сессию; `nofail` не блокирует загрузку, если диска нет;
-* `force` позволяет монтировать NTFS на запись после Windows/Fast Startup
-  с dirty-флагом;
-* при обновлении установщик сохраняет UUID/PARTUUID из старого `disk-d.nix`
-  (и из старого кэша `/var/lib/mount-d-nixos/d-identity`), даже если метка
-  изменилась или раздел не найден по метке.
+* `recover` чинит dirty-флаг NTFS после Windows/Fast Startup;
+* при обновлении установщик сохраняет UUID/PARTUUID из старого `disk-d.nix`,
+  даже если метка изменилась или раздел не найден по метке.
 
 Home-manager при каждом rebuild создаёт/обновляет ссылку `~/D:` → `/mnt/d`,
 так что путь `~/D:/d/nix conf` указывает на тот же диск. После успешного
 switch установщик, если `/mnt/d` ещё не смонтирован, запускает штатный
-`mnt-d.mount` (или `sudo mount /mnt/d`) и выводит статус при ошибке.
+`mnt-d.mount`, `sudo mount /mnt/d` или `mount-d.sh` и выводит статус при
+ошибке.
 
-Обёртка `opencode` перед запуском проверяет, что `/mnt/d` реально смонтирован
-на запись, и при необходимости переносит/чинит ссылки `~/.local/share/opencode`
-и `~/.local/state/opencode` на `/mnt/d/opencode`. Если диск не смонтирован,
-выводится понятное сообщение вместо `ENOENT ... mkdir .../opencode/log`;
-висячая ссылка не отдаётся OpenCode. Никаких перезапусков сервисов обёртка
-не делает.
+Обёртка `opencode` перед запуском переносит старые ссылки
+`~/.local/share/opencode` и `~/.local/state/opencode` с `/mnt/d/opencode`
+обратно на локальный ext4 (`move-opencode-to-local.sh`), если OpenCode закрыт.
+Висячая ссылка не отдаётся OpenCode: выводится понятное сообщение вместо
+`ENOENT ... mkdir .../opencode/log`. Никаких перезапусков сервисов обёртка не
+делает.
 
 Если D: уже смонтирован udisks в `/run/media/...` или штатный `mnt-d.mount`
 не поднялся, можно вручную перемонтировать его в `/mnt/d` без ребута:
@@ -992,10 +994,10 @@ curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/mount
 ```
 
 Скрипт создаёт ссылку `~/D:` → `/mnt/d`, переносит занятое монтирование через
-`mount --move`, не оставляет read-only: пробует `ntfs3` с `force`, затем
-`ntfs-3g` с `recover`, `remove_hiberfile` и `force` (крайний случай для
-dirty/hibernated-тома), проверяет реальную запись от пользователя и при
-неудаче отмонтирует раздел, показав ошибки драйверов. Метка «Новый том»
+`mount --move`, не оставляет read-only: монтирует через `ntfs-3g` с `recover`,
+затем `remove_hiberfile` и `force` (крайний случай для dirty/hibernated-тома),
+проверяет реальную запись от пользователя и при неудаче отмонтирует раздел,
+показав ошибки. Метка «Новый том»
 ищется в `lsblk`/`blkid`/udev с декодированием `\xHH`; если автоопределение
 не сработало, скрипт печатает `lsblk`, а раздел можно указать вручную:
 `MOUNT_D_DEV=/dev/nvme0n1p3 bash <(curl -fsSL ...)`. `services.udisks2`,

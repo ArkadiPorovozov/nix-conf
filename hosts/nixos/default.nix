@@ -155,18 +155,18 @@
   # Микрокод AMD (Ryzen 5 5600 и другие); mkDefault, чтобы не спорить с
   # hardware-configuration.nix, который установщик копирует с машины.
   hardware.cpu.amd.updateMicrocode = lib.mkDefault true;
-  # NTFS-раздел, общий с Windows: монтирование через ntfs3/ntfs-3g.
+  # NTFS-раздел, общий с Windows: монтирование через ntfs-3g (FUSE).
+  # ntfs3 на этом разделе отказывается писать и монтирует только read-only.
   boot.supportedFilesystems = [ "ntfs" ];
-  boot.kernelModules = [ "ntfs3" "fuse" ];
+  boot.kernelModules = [ "fuse" ];
 
   # Общий диск D: монтируется штатной записью fileSystems."/mnt/d" из
   # hosts/nixos/disk-d.nix: install.sh записывает туда точный UUID/PARTUUID
   # NTFS-раздела, поэтому метка с пробелом/кириллицей ни на что не влияет.
   # systemd сам создаёт mnt-d.mount и поднимает его при загрузке до входа
-  # в сессию. Опции rw,force,uid/gid,umask,nofail заданы в disk-d.nix:
-  # force позволяет писать после Windows/Fast Startup с dirty-флагом, а
-  # nofail не блокирует загрузку, если диска нет. Отдельных сервисов,
-  # watchdog и udev-правил для D: нет.
+  # в сессию. Опции rw,uid/gid,umask,recover,nofail заданы в disk-d.nix:
+  # recover чинит dirty-флаг после Windows, а nofail не блокирует загрузку,
+  # если диска нет. Отдельных сервисов, watchdog и udev-правил для D: нет.
 
   system.stateVersion = "26.11";
 }

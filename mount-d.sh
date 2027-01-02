@@ -260,7 +260,6 @@ if mount_is_real && { ! mount_is_rw || ! mount_is_writable; }; then
 fi
 
 MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
-NTFS3_OPTS="${MOUNT_OPTS},force"
 MOUNT_ERRORS=""
 try_mount() {
   local desc="$1"; shift
@@ -278,12 +277,9 @@ try_mount() {
 if ! mount_is_real; then
   say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
 fi
-# Сначала ntfs3 с force (обход dirty-флага после Windows), затем ntfs-3g
-# с recover и, если том всё же hibernated, с remove_hiberfile.
+# Сначала ntfs-3g с recover (ntfs3 на этом NTFS-разделе умеет только
+# read-only), затем remove_hiberfile, если том hibernated.
 # Read-only никогда не оставляем.
-if ! mount_is_real; then
-  try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
-fi
 if ! mount_is_real; then
   try_rw_mount "ntfs-3g (recover)" ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
 fi
@@ -310,7 +306,7 @@ if ! mount_is_real; then
   if command -v dmesg >/dev/null 2>&1; then
     sudo dmesg 2>/dev/null | grep -iE 'ntfs|I/O error|nvme' | tail -n 20 | sed 's/^/  dmesg: /' >&2 || true
   fi
-  die "D: не оставлен в read-only (он не смонтирован). Отправь вывод выше — по ошибке ntfs3/ntfs-3g видно точную причину."
+  die "D: не оставлен в read-only (он не смонтирован). Отправь вывод выше — по ошибке ntfs-3g видно точную причину."
 fi
 
 show_result

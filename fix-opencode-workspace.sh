@@ -184,7 +184,6 @@ if ! mount_is_real; then
   say "Монтирую D: ($DEV) в $MOUNT_D на запись..."
   sudo mkdir -p "$MOUNT_D"
   MOUNT_OPTS="uid=$(id -u),gid=$(id -g),umask=022"
-  NTFS3_OPTS="${MOUNT_OPTS},force"
   MOUNT_ERRORS=""
   try_mount() {
     local desc="$1"; shift
@@ -209,9 +208,6 @@ if ! mount_is_real; then
       detach_mount 0 || true
     fi
   }
-  if ! mount_is_real; then
-    try_rw_mount "ntfs3 (force)" mount -t ntfs3 -o "$NTFS3_OPTS" "$DEV" "$MOUNT_D"
-  fi
   if ! mount_is_real; then
     try_rw_mount "ntfs-3g (recover)" mount -t ntfs-3g -o "${MOUNT_OPTS},recover" "$DEV" "$MOUNT_D"
   fi

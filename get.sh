@@ -5,9 +5,9 @@
 #   curl -fsSL https://raw.githubusercontent.com/ArkadiPorovozov/nix-conf/main/get.sh | EXTRAS=1 bash
 #
 # На интерактивном терминале установщик показывает меню (установка/обновление,
-# починка D:, перенос сессии OpenCode на D:, починка/импорт OpenCode, открытие
-# файлов/запуск приложений, проверка/перезапуск zapret2). Без терминала или
-# с --yes сразу идёт установка.
+# починка D:, возврат данных OpenCode с D: на локальный ext4, починка/импорт
+# OpenCode, открытие файлов/запуск приложений, проверка/перезапуск zapret2).
+# Без терминала или с --yes сразу идёт установка.
 #
 # Downloads the current install.sh from mirrors that work in Russia, validates
 # syntax, build marker and the end marker, then runs it. The build check rejects
@@ -17,7 +17,7 @@ set -u
 
 REPO="${REPO:-ArkadiPorovozov/nix-conf}"
 BRANCH="${BRANCH:-main}"
-MIN_BUILD="2027-01-02.2"
+MIN_BUILD="2027-01-02.3"
 
 f="$(mktemp)"
 valid="$(mktemp)"

@@ -210,37 +210,25 @@ let
       . "$HOME/.config/opencode/env.sh"
       set +a
     fi
-    # Сессия/база OpenCode живут на общем D: (/mnt/d/opencode), а стандартные
-    # каталоги — ссылки на них. D: монтируется штатно при загрузке
-    # (fileSystems."/mnt/d" → mnt-d.mount); обёртка только проверяет, что
-    # /mnt/d реально смонтирован на запись, и не отдаёт висячую ссылку.
+    # База/состояние OpenCode должны жить на локальном ext4: SQLite WAL на
+    # NTFS/FUSE (D:) периодически подвисает, из-за чего чаты «думают» вечно.
+    # Если остались старые ссылки на /mnt/d/opencode — переносим данные
+    # обратно на локальный диск при закрытом OpenCode (копия на D: остаётся
+    # резервом). Сами ссылки на D: больше не создаём.
     oc_data="$HOME/.local/share/opencode"
     oc_state="$HOME/.local/state/opencode"
-    d_ready() {
-      [ -d /mnt/d ] || return 1
-      oc_d_fs="$(${pkgs.util-linux}/bin/findmnt -n -o FSTYPE --mountpoint /mnt/d 2>/dev/null || true)"
-      [ -n "$oc_d_fs" ] && [ "$oc_d_fs" != "autofs" ] || return 1
-      oc_d_opts="$(${pkgs.util-linux}/bin/findmnt -n -o OPTIONS --mountpoint /mnt/d 2>/dev/null || true)"
-      case ",$oc_d_opts," in
-        *,rw,*) ;;
-        *) return 1 ;;
-      esac
-      [ -w /mnt/d ]
-    }
-    if [ ! -L "$oc_data" ] || [ ! -L "$oc_state" ] \
-       || [ ! -d "$oc_data" ] || [ ! -d "$oc_state" ]; then
-      if d_ready \
-         && ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
-        printf 'OpenCode: переношу/проверяю данные на D: (/mnt/d/opencode)...\n' >&2
-        ${pkgs.bash}/bin/bash ${../../move-opencode-to-d.sh} --quiet \
-          || printf 'OpenCode: не удалось перенести данные на D:, продолжаю с локальными данными.\n' >&2
+    if [ -L "$oc_data" ] || [ -L "$oc_state" ]; then
+      if ! ${pkgs.procps}/bin/pgrep -u "$(${pkgs.coreutils}/bin/id -u)" -f 'libexec/opencode' >/dev/null 2>&1; then
+        printf 'OpenCode: переношу данные с D: (NTFS/FUSE) на локальный диск...\n' >&2
+        ${pkgs.bash}/bin/bash ${../../move-opencode-to-local.sh} --quiet \
+          || printf 'OpenCode: не удалось перенести данные с D: на локальный диск, продолжаю как есть.\n' >&2
       fi
     fi
     # Не отдаём OpenCode висячую ссылку: вместо непонятного ENOENT показываем
     # причину. Если D: не смонтирован, данные на диске не трогаем.
     if { [ -L "$oc_data" ] && [ ! -d "$oc_data" ]; } \
        || { [ -L "$oc_state" ] && [ ! -d "$oc_state" ]; }; then
-      printf 'OpenCode: D: не смонтирован на запись в /mnt/d — ссылка на данные ведёт в пустоту.\n' >&2
+      printf 'OpenCode: ссылка на данные ведёт в пустоту (D: не смонтирован?).\n' >&2
       printf 'OpenCode: проверь: sudo systemctl status mnt-d.mount && sudo mount /mnt/d\n' >&2
       exit 1
     fi
